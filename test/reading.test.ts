@@ -71,6 +71,20 @@ test('a scan shows a fitting posting once, leaves out the rest and says why', as
   const second = await scan(hunt, { limit: 10 }, get)
   assert.deepEqual([second.found.length, second.seen_before], [0, 1])
 })
+test('someone whose exact title hardly anyone uses sees the plainer ones too, after their own and every time', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Commercial HVAC Service Technician'], places: ['Phoenix'] })
+  const job = (id: number, title: string, place = 'Phoenix, AZ') => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, location: { name: place }, content: '' })
+  const jobs = [job(1, 'HVAC Service Technician II'), job(2, 'HVAC Technician', 'Reno, NV'), job(3, 'HVAC Sales Manager'), job(4, 'Technician'), job(5, 'Commercial HVAC Service Technician'), job(6, 'Service Technician')]
+  const get = answerWith({ 'boards/acme': { jobs } })
+  await addBoards(hunt, ['greenhouse/acme'], get)
+  const first = await scan(hunt, { limit: 10 }, get), later = await scan(hunt, { limit: 10 }, answerWith({ 'boards/acme': { jobs: [...jobs, job(7, 'HVAC Service Technician')] } }))
+  assert.deepEqual(first.found.map(f => [f.role, f.broader]), [['Commercial HVAC Service Technician', false], ['HVAC Service Technician II', true], ['Service Technician', true]])
+  assert.deepEqual(later.found.map(f => f.role), ['HVAC Service Technician'])
+  const plenty = answerWith({ 'boards/acme': { jobs: [...jobs, ...[11, 12, 13, 14].map(n => job(n, 'Commercial HVAC Service Technician'))] } })
+  const full = await scan(hunt, { limit: 20, again: true }, plenty)
+  assert.deepEqual([full.exact, full.found.filter(f => f.broader).length], [5, 0])
+})
 test('titles that were passed over are named once, the closest first, and only where the place and pay would do', async () => {
   const { hunt } = aHunt()
   hunt.setRules({ titles: ['Payroll Specialist'], places: ['United States'], pay_floor: 50_000 })

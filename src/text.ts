@@ -32,6 +32,11 @@ export function titleAt(role: string, titles: string[]): number {
   return closest === 0 ? -1 : titles.findIndex(t => size(t) === closest)
 }
 
+export function broader(role: string, titles: string[]): boolean {
+  const has = titleWords(plainTitle(role))
+  return has.length >= 2 && titles.some((t) => { const w = titleWords(plainTitle(t)); return w.length >= 2 && ((w.at(-1) === has.at(-1) && has.every(x => w.includes(x))) || w.every(x => has.includes(x))) })
+}
+
 export function likeness(a: string, b: string): number {
   const x = new Set(words(a)), y = new Set(words(b))
   if (x.size === 0 || y.size === 0) return 0
