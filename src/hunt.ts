@@ -35,7 +35,7 @@ const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the bigg
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null }
@@ -73,6 +73,7 @@ const STAGE_AFTER: Partial<Record<AnyKind, Stage>> = {
 }
 const DEPTH: Record<Stage, number> = { saved: 0, skipped: 0, closed: 0, applied: 1, talking: 2, interviewing: 3, offer: 4, accepted: 5, rejected: 9, withdrawn: 9 }
 const ENDS = new Set<AnyKind>(['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'])
+const THEIR_WORD = new Set<AnyKind>([...ENDS, 'reply', 'interviewed', 'booked', 'offer', 'follow_up'])
 
 const step = (stage: Stage, kind: AnyKind): Stage => {
   const next = STAGE_AFTER[kind]
@@ -273,7 +274,19 @@ export class Hunt {
     const id = this.run('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref) values (?,?,?,?,?,?,?,?,?)',
       e.job_id, e.at, this.stamp(), e.kind, e.text, e.who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null)
     if (e.job_id !== null) this.run(LAST_WORD, e.job_id)
+    if (e.job_id !== null && THEIR_WORD.has(e.kind) && !this.jobEvents(e.job_id).some(x => x.at > e.at && THEIR_WORD.has(x.kind))) this.run('update jobs set hear_by = null where id = ? and (? <> \'follow_up\' or hear_by < ?)', e.job_id, e.kind, this.today())
     return id
+  }
+  private today(): string { return localDate(this.clock(), this.rules().time_zone) }
+  hearBy(jobId: number, day: string, since = this.stamp()): void {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new Refusal('hear_by is a day, like 2026-03-06.')
+    if (day < localDate(new Date(since), this.rules().time_zone)) throw new Refusal(`They can't have promised an answer by ${day}, which is before they said it.`)
+    this.run('update jobs set hear_by = ? where id = ?', day, this.job(jobId).id)
+  }
+  brokenWord(): { job: Job, person: string | null }[] {
+    const ours = new Set([...this.openAsks().filter(a => a.kind === 'reply').flatMap(a => a.jobs.map(j => j.id)), ...this.repliesToSend().map(r => r.job.id), ...this.toNudge().map(n => n.job.id), ...this.upcomingJobs()])
+    return this.all<Job>(`select * from jobs where hear_by < ? and stage in ('applied', 'talking', 'interviewing', 'offer') order by hear_by`, this.today())
+      .filter(j => !ours.has(j.id)).map(job => ({ job, person: this.jobEvents(job.id).findLast(e => e.person)?.person ?? null }))
   }
 
   underFloor(pay: number | null | undefined, per: string | null | undefined): string | null {
@@ -316,7 +329,7 @@ export class Hunt {
     return { verdict, reasons, same_posting: same, at_company: atCompany.filter(j => j.id !== same?.id).slice(0, 10) }
   }
 
-  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string }): { event: number, job: Job } {
+  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string, asked?: string, hear_by?: string }): { event: number, job: Job } {
     const job = this.job(e.job_id), zone = this.rules().time_zone
     const at = e.at ? parseWhen(e.at, zone).toISOString() : this.stamp()
     if (new Date(at).getTime() > this.clock().getTime() + 5 * 60_000) throw new Refusal(`${sayWhen(at, zone)} hasn't happened yet. log_event is for what has happened; book is for what will.`)
@@ -325,8 +338,16 @@ export class Hunt {
       if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
       if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
     }
+    const asked = e.kind === 'interviewed' ? e.asked?.trim() ?? '' : '', booked = e.kind === 'interviewed' ? this.unfinishedMeetings().find(m => m.job_id === job.id && Math.abs(Date.parse(m.starts) - Date.parse(at)) < 36 * 3_600_000) : undefined
+    if (booked) {
+      this.finishMeeting(booked.id, 'done', e.text, e.who, asked, e.hear_by)
+      return { event: this.jobEvents(job.id).findLast(x => x.kind === 'interviewed')!.id, job: this.job(job.id) }
+    }
     return inTx(this.db, () => {
-      const event = this.addEvent({ ...e, at, needs_reply: e.kind === 'reply' && (e.needs_reply ?? false) })
+      const event = this.addEvent({ ...e, text: asked ? `${e.text}\nThey asked:\n${asked}` : e.text, at, needs_reply: e.kind === 'reply' && (e.needs_reply ?? false) })
+      if (e.kind === 'interviewed') this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, with_whom, alerts, state, made_at, cal_state, outcome, asked) values (?,?,?,'call',?,?,?,'[]','done',?,'none',?,?)`,
+        `${randomUUID()}@job-hunter-mcp`, job.id, `${job.company}, call`, new Date(Date.parse(at) - 30 * 60_000).toISOString(), at, e.person ?? null, this.stamp(), e.text, asked || null)
+      if (e.hear_by) this.hearBy(job.id, e.hear_by, at)
       if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
       if (e.kind === 'answered') this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
@@ -351,6 +372,7 @@ export class Hunt {
       this.run('delete from events where id = ?', id)
       this.run(LAST_WORD, job.id)
       if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null where id = ?', job.id)
+      if (e.kind === 'interviewed') this.run(`delete from meetings where job_id = ? and ends = ? and state = 'done' and cal_state = 'none'`, job.id, e.at)
       if (e.kind === 'answered') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
       if (STAGE_AFTER[e.kind]) this.run('update jobs set stage = ? where id = ?', this.jobEvents(job.id).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), job.id)
       if (who !== 'you') this.addEvent({ job_id: job.id, at: this.stamp(), kind: 'note', text: `Took back "${e.kind}" from ${sayWhen(e.at, zone)}, which said: ${e.text}${why ? `. Why: ${why}` : ''}`, who })
@@ -641,11 +663,12 @@ export class Hunt {
   asked(): { company: string, title: string, at: string, asked: string, job_id: number | null }[] {
     return this.all(`select coalesce(j.company, m.title) company, m.title, m.ends at, m.asked, m.job_id from meetings m left join jobs j on j.id = m.job_id where m.asked is not null order by m.ends desc limit 12`)
   }
-  finishMeeting(id: number, how: 'done' | 'missed', text: string, who: string, asked = ''): Meeting {
+  finishMeeting(id: number, how: 'done' | 'missed', text: string, who: string, asked = '', hearBy = ''): Meeting {
     const m = this.meeting(id)
     if (new Date(m.starts) > this.clock()) throw new Refusal(`${m.title} hasn't started yet.`)
     if (m.state === 'done' && how === 'done' && asked.trim()) {
       return inTx(this.db, () => {
+        if (hearBy && m.job_id !== null) this.hearBy(m.job_id, hearBy, m.ends)
         this.run('update meetings set asked = ? where id = ?', asked.trim(), id)
         if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'note', text: `They asked: ${asked.trim()}`, who })
         return this.meeting(id)
@@ -653,7 +676,8 @@ export class Hunt {
     }
     return inTx(this.db, () => {
       this.run('update meetings set state = ?, outcome = ?, asked = ? where id = ?', how, text, asked.trim() || null, id)
-      if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: how === 'done' ? m.ends < this.stamp() ? m.ends : this.stamp() : this.stamp(), kind: how === 'done' ? 'interviewed' : 'missed', text: asked.trim() ? `${text}\nThey asked: ${asked.trim()}` : text, who })
+      if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: how === 'done' ? m.ends < this.stamp() ? m.ends : this.stamp() : this.stamp(), kind: how === 'done' ? 'interviewed' : 'missed', text: asked.trim() ? `${text}\nThey asked:\n${asked.trim()}` : text, who })
+      if (hearBy && m.job_id !== null) this.hearBy(m.job_id, hearBy, m.ends)
       return this.meeting(id)
     })
   }

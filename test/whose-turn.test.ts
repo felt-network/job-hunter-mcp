@@ -54,3 +54,33 @@ test('an import dates each conversation by its last word too', () => {
   importData(two, JSON.parse(JSON.stringify(exportJson(one))))
   assert.equal(two.allJobs()[0]!.last_at, one.jobEvents(id).find(e => e.kind === 'reply')!.at)
 })
+test('the day they said they would answer is kept, nobody is nudged before it, and it is said when it passes', () => {
+  const { hunt, clock } = aHunt(), { job } = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent')
+  hunt.log({ job_id: job.id, kind: 'applied', text: 'Thanks for applying', who: 'agent' })
+  hunt.log({ job_id: job.id, kind: 'interviewed', text: 'Half an hour by phone', person: 'Dana', asked: 'Why are you leaving?', hear_by: '2026-03-06', who: 'agent' })
+  assert.throws(() => hunt.log({ job_id: job.id, kind: 'interviewed', text: 'Again', hear_by: '2026-01-06', who: 'agent' }), /before they said it/)
+  assert.deepEqual([hunt.job(job.id).hear_by, hunt.brokenWord().length], ['2026-03-06', 0])
+  hunt.log({ job_id: job.id, kind: 'answered', text: 'Sent a thank-you', who: 'you' })
+  hunt.log({ job_id: job.id, kind: 'reply', text: 'An older email, found late', at: '2026-03-01T09:00', needs_reply: false, who: 'agent' })
+  clock.now = '2026-03-07T18:00:00.000Z'
+  assert.deepEqual(hunt.brokenWord().map(b => [b.job.company, b.person]), [['Acme', 'Dana']])
+  hunt.log({ job_id: job.id, kind: 'follow_up', text: 'Asked where things stand', who: 'agent' })
+  assert.deepEqual([hunt.job(job.id).hear_by, hunt.brokenWord().length], [null, 0])
+})
+test('a call nobody booked is kept like a booked one, with what they asked, and goes when it is taken back', () => {
+  const { hunt } = aHunt(), { job } = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent')
+  const { event } = hunt.log({ job_id: job.id, kind: 'interviewed', text: 'She called back', person: 'Dana', asked: 'Why are you leaving?', who: 'agent' })
+  assert.deepEqual(hunt.asked().map(a => [a.company, a.asked]), [['Acme', 'Why are you leaving?']])
+  assert.deepEqual(hunt.jobMeetings(job.id).map(m => [m.title, m.state, m.with_whom]), [['Acme, call', 'done', 'Dana']])
+  assert.deepEqual([hunt.unfinishedMeetings().length, hunt.pendingForCalendar().length], [0, 0])
+  hunt.takeBack(event, 'you')
+  assert.equal(hunt.jobMeetings(job.id).length, 0)
+})
+test('saying a booked interview happened finishes that meeting instead of making a second one', () => {
+  const { hunt, clock } = aHunt(), { job } = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent')
+  hunt.book({ title: 'Acme, first call', starts: '2026-03-05T11:00', minutes: 30, who: 'agent', job_id: job.id })
+  clock.now = '2026-03-06T00:00:00.000Z'
+  hunt.log({ job_id: job.id, kind: 'interviewed', text: 'Went well', asked: 'Shifts?', hear_by: '2026-03-09', who: 'agent' })
+  assert.deepEqual(hunt.jobMeetings(job.id).map(m => [m.title, m.state, m.asked]), [['Acme, first call', 'done', 'Shifts?']])
+  assert.deepEqual([hunt.job(job.id).hear_by, hunt.jobEvents(job.id).filter(e => e.kind === 'interviewed').length], ['2026-03-09', 1])
+})

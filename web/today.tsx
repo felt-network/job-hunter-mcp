@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { clock, count, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
+import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
 import { Area, Field, formData, Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -72,8 +72,8 @@ function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
     <li class="ask">
       <h3>How did {m.title} go?</h3>
       <p>{shortDay(m.starts)} at {clock(m.starts)}. Write down what they asked while you remember it. Your notes for the next interview are made from it.</p>
-      <form class="went" onSubmit={(e) => { const d = formData(e); void run('finish_meeting', { id: m.id, how: 'done', text: d.text, asked: d.asked }) }}>
-        <Area label="What did they ask?" name="asked" rows={4} hint="One on each line. Say if one was hard." /><Field label="How did it go?" name="text" autocomplete="off" />
+      <form class="went" onSubmit={(e) => { const d = formData(e); void run('finish_meeting', { id: m.id, how: 'done', text: d.text, asked: d.asked, hear_by: d.hear_by }) }}>
+        <Area label="What did they ask?" name="asked" rows={4} hint="One on each line. Say if one was hard." /><Field label="How did it go?" name="text" autocomplete="off" /><Field label="When did they say you'd hear?" name="hear_by" type="date" hint="If they said. Nobody is nudged before then." />
         <div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('finish_meeting', { id: m.id, how: 'missed', text: '' }) }}>It didn't happen</button></div>
       </form>
       <Problem>{problem}</Problem>
@@ -136,7 +136,7 @@ function InPlay({ s }: { s: State }) {
   const owed = new Map(s.owed.map(o => [o.job.id, o])), asked = new Set(s.unsettled.map(e => e.job.id)), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m])), task = new Map([...s.tasks].reverse().map(t => [t.job.id, t]))
   const turn = (j: Job) => (owed.has(j.id) || task.has(j.id) ? 0 : next.has(j.id) ? 1 : 2), soonest = (j: Job) => owed.get(j.id)?.at ?? task.get(j.id)?.due ?? next.get(j.id)?.starts ?? ''
   const all = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => turn(a) - turn(b) || soonest(a).localeCompare(soonest(b)) || b.last_at.localeCompare(a.last_at))
-  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && !asked.has(j.id) && daysSince(j.last_at, s.now) >= SILENT), rows = all.filter(j => !silent.includes(j))
+  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && !asked.has(j.id) && (j.hear_by ? j.hear_by < dateKey(s.now) : daysSince(j.last_at, s.now) >= SILENT)), rows = all.filter(j => !silent.includes(j))
   if (all.length === 0) return null
   const where = (j: Job) => {
     const o = owed.get(j.id), m = next.get(j.id), t = task.get(j.id)
@@ -145,6 +145,7 @@ function InPlay({ s }: { s: State }) {
     if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${dayWord(t.due, s.now)}` : 'Yours to do'}</b>
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
     if (asked.has(j.id)) return <b>They wrote last, {since(j.last_at, s.now)} ago</b>
+    if (j.hear_by) return <span class="mute">You should hear by {byDay(j.hear_by, s.now)}</span>
     return <span class="mute">Their turn, {since(j.last_at, s.now)}</span>
   }
   return (
@@ -163,7 +164,7 @@ function Silent({ rows, s }: { rows: Job[], s: State }) {
   const { run, busy, problem } = useAct(), shows = s.rules.agent_replies === 'asks'
   return (
     <div class="silent"><h3>Gone silent on you</h3>
-      <ul class="then">{rows.map(j => <li key={j.id}><span><a href={`#/jobs/${j.id}`}>{j.company}</a> <span class="mute">{since(j.last_at, s.now)}</span></span>
+      <ul class="then">{rows.map(j => <li key={j.id}><span><a href={`#/jobs/${j.id}`}>{j.company}</a> <span class="mute">{j.hear_by ? `said you'd hear by ${byDay(j.hear_by, s.now)}` : since(j.last_at, s.now)}</span></span>
         {s.to_nudge.includes(j.id) ? <span role="status">{shows ? 'You\'ll see it first.' : 'Your agent will.'} <button class="link" disabled={busy} onClick={() => { void run('nudge', { job_id: j.id, on: false }) }}>Undo</button></span> : <button class="link" disabled={busy} aria-label={`Nudge ${j.company}`} onClick={() => { void run('nudge', { job_id: j.id, on: true }) }}>Nudge</button>}</li>)}</ul><Problem>{problem}</Problem></div>
   )
 }

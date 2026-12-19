@@ -73,6 +73,10 @@ export function dayWord(at: string, now: string): string {
   if (days === -1) return 'Yesterday'
   return days > 1 && days < 7 ? weekdayName(at) : shortDay(at)
 }
+export function byDay(day: string, now: string): string {
+  const at = Date.parse(`${day}T12:00Z`), days = Math.round((at - Date.parse(`${dateKey(now)}T12:00Z`)) / 86_400_000)
+  return days === 0 ? 'today' : days === 1 ? 'tomorrow' : new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...(Math.abs(days) < 7 ? { weekday: 'long' } : { weekday: 'short', month: 'short', day: 'numeric' }) }).format(at)
+}
 export function since(at: string, now: string | Date): string {
   const min = Math.max(0, (new Date(now).getTime() - new Date(at).getTime()) / 60_000)
   if (min < 2) return 'just now'
