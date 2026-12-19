@@ -27,7 +27,7 @@ function Words({ s, was, onSaid }: { s: State, was?: string, onSaid?: () => void
 
 const WHY: [string, (r: Rules) => string][] = [['title', () => 'other work'], ['place', () => 'too far away'], ['pay', r => `under ${floorText(r) ?? 'your pay'}`]]
 function Looks({ s }: { s: State }) {
-  const [again, setAgain] = useState(false), w = s.wish!, l = s.looking && s.looking.at >= w.at ? s.looking : null, d = l?.done ?? null, head = useRef<HTMLHeadingElement>(null)
+  const [again, setAgain] = useState(false), w = s.wish!, l = s.looking && s.looking.at >= w.at ? s.looking : null, said = s.just_said && s.just_said.at > (l?.at ?? w.at) ? s.just_said : null, d = l?.done ?? null, head = useRef<HTMLHeadingElement>(null)
   useEffect(() => { scrollTo(0, 0); head.current?.focus() }, [again])
   if (again) return <Words s={s} was={w.text} onSaid={() => setAgain(false)} />
   const known = WHY.map(([k, say]) => [d?.left_out[k] ?? 0, say(s.rules)] as const).filter(([n]) => n > 0), rest = d ? Object.values(d.left_out).reduce((a, b) => a + b, 0) - known.reduce((a, [n]) => a + n, 0) : 0
@@ -39,7 +39,8 @@ function Looks({ s }: { s: State }) {
         <li class={w.read ? 'ticked' : 'now'}>{w.read ? 'Read what you wrote' : `Started ${since(w.at, s.now) === 'just now' ? 'just now' : `${since(w.at, s.now)} ago`}`}</li>
         {w.read && (d ? <li class="ticked">Looked through {count(d.open, 'open job')}</li> : <li class="now">{l ? 'Going through employers\' job lists' : 'Finding employers near you'}</li>)}
         {d && gone && <li class="ticked">Left out {gone}</li>}
-        {d && <li class="now">{d.left > 0 ? `Reading the ${d.left === 1 ? 'one' : d.left.toLocaleString('en-US')} that could fit` : 'None of those fit. Working out where to look next'}</li>}
+        {said && <><li class="ticked">{said.question} <b>{said.answer}</b></li><li class="now">Looking again with that in mind</li></>}
+        {d && !said && <li class="now">{d.left > 0 ? `Reading the ${d.left === 1 ? 'one' : d.left.toLocaleString('en-US')} that could fit` : 'None of those fit. Working out where to look next'}</li>}
       </ul></section>
   )
 }

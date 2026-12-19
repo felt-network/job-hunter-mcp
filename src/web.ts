@@ -61,7 +61,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), listening: hunt.ear.listening, wish: hunt.wish(), looking: hunt.looking(), went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), listening: hunt.ear.listening, wish: hunt.wish(), looking: hunt.looking(), just_said: hunt.justSaid(), went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
       holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
@@ -310,14 +310,15 @@ export const portTaken = (port: number, host: string): Promise<boolean> => new P
 export const huntAt = (home: string): string => createHash('sha256').update(home).digest('hex').slice(0, 16)
 export type Neighbour = 'stepping aside' | 'staying' | 'another hunt' | null
 export async function askAside(port: number, token: string | null, home: string): Promise<Neighbour> {
-  const at = `http://127.0.0.1:${port}`, signal = () => AbortSignal.timeout(1500)
+  const at = `http://127.0.0.1:${port}`, quiet = new AbortController(), timer = setTimeout(() => quiet.abort(), 3000)
   try {
-    const hello = await (await fetch(`${at}/api/hello`, { signal: signal() })).json() as { app?: string, version?: string, hunt?: string }
+    const hello = await (await fetch(`${at}/api/hello`, { signal: quiet.signal })).json() as { app?: string, version?: string, hunt?: string }
     if (hello.app !== 'job-hunter-mcp') return null
     if (hello.hunt && hello.hunt !== huntAt(home)) return 'another hunt'
     if (!hello.version || !newer(VERSION, hello.version)) return 'staying'
-    const r = await fetch(`${at}/api/step-aside`, { method: 'POST', signal: signal(), headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ version: VERSION, home }) })
+    const r = await fetch(`${at}/api/step-aside`, { method: 'POST', signal: quiet.signal, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ version: VERSION, home }) })
     return r.ok ? 'stepping aside' : hello.hunt ? 'staying' : 'another hunt'
   }
   catch { return null }
+  finally { clearTimeout(timer) }
 }

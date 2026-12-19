@@ -40,15 +40,22 @@ test('an approval taken back before the agent is told wakes nobody', async () =>
   hunt.decide(job.id, 'Apply'); hunt.decide(job.id, null); await press()
   assert.deepEqual(told, [])
 })
-test('what was approved while no agent was listening is told when one arrives, and not again to the next', async () => {
-  const { hunt, client, told, press, job } = await listening()
+test('what nobody has read is told again to the next agent, and what was read is not', async () => {
+  const { hunt, client, told, press, job } = await listening(), again = async () => { await client.unsubscribeResource({ uri: TODAY }); assert.equal(hunt.ear.listening, false); await client.subscribeResource({ uri: TODAY }); await settle() }
   hunt.decide(job.id, 'Apply'); await press()
   assert.deepEqual(told, [])
   await client.subscribeResource({ uri: TODAY }); await settle()
-  assert.deepEqual(told, [TODAY])
-  await client.unsubscribeResource({ uri: TODAY }); assert.equal(hunt.ear.listening, false)
-  await client.subscribeResource({ uri: TODAY }); await settle()
   assert.equal(told.length, 1)
+  await again(); assert.equal(told.length, 2)
+  await client.readResource({ uri: TODAY }); await again(); assert.equal(told.length, 2)
+})
+test('calling today counts as reading, and approving again after a change of mind is told again', async () => {
+  const { hunt, client, told, press, job } = await listening()
+  await client.subscribeResource({ uri: TODAY })
+  hunt.decide(job.id, 'Apply'); await press(); await client.callTool({ name: 'today', arguments: {} }); await press()
+  assert.equal(told.length, 1)
+  hunt.decide(job.id, null); await press(); hunt.decide(job.id, 'Apply'); await press()
+  assert.equal(told.length, 2)
 })
 test('an agent that goes away is no longer counted as listening', async () => {
   const { hunt, client } = await listening()
@@ -68,4 +75,12 @@ test('what the person says they want reaches the agent at once, stays until it i
 })
 test('a word or two is too little to look with', () => {
   assert.throws(() => aHunt().hunt.wishFor('a job'), /Say a little more/)
+})
+
+test('the page knows the last thing they answered since they said what they want, and nothing from before', () => {
+  const { hunt, clock } = aHunt(), ask = (question: string) => hunt.answerAsk(hunt.ask({ kind: 'question', question, why: '', jobs: [] }).id, 'Yes')
+  ask('Do you drive?'); assert.equal(hunt.justSaid(), null)
+  clock.now = '2026-03-04T16:05:00.000Z'; hunt.wishFor('Ran a dental office in Pueblo.'); assert.equal(hunt.justSaid(), null)
+  clock.now = '2026-03-04T16:06:00.000Z'; ask('Would you drive to Colorado Springs?')
+  assert.deepEqual(hunt.justSaid(), { question: 'Would you drive to Colorado Springs?', answer: 'Yes', at: '2026-03-04T16:06:00.000Z' })
 })

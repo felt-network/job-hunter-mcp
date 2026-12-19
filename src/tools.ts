@@ -79,7 +79,7 @@ export function todayText(c: Context): string {
   const wish = hunt.wish(), newWish = wish !== null && !wish.read
   if (newWish) out.push(`THE PERSON JUST TOLD YOU WHAT THEY WANT, on their dashboard: "${wish.text}"
 They are looking at that page now, and they see what you save, not what you write here. So, in this order and without asking them anything first:
-1. rules, with what they said: titles, best first, places with the state, the lowest pay, their name if they gave it. The page shows it back to them at once.
+1. rules, with what they said: titles, best first, places with the state, the lowest pay, their name if they gave it. If they'd take a job paid by the hour, set hourly_floor too: the yearly pay divided by 2,080. The page shows it back to them at once.
 2. scan_boards with ready, and in add a dozen employers near them who hire for this work, each with its website. The page shows the counts.
 3. Read the best few whole, and save_jobs the ones that fit, the best first. In fit_why say what about THIS person fits, in words that wouldn't fit anyone else. Never save a closed job, one too far away or one under their pay.
 4. If nothing fits, don't leave them an empty page: ask_person ONE question that would change the search, like a town further out or a lower pay, with the choices, and how many jobs each would add if the scan told you.`)
@@ -191,7 +191,7 @@ export function hunterServer(c: Context): McpServer {
     return after.cal_state === 'synced' ? 'It is on their calendar.' : `It did NOT reach their calendar: ${after.cal_error ?? sync.status().error ?? 'it will be tried again'}`
   }
 
-  tool('today', 'Today', 'Where the hunt stands and what to do next, most urgent first: people waiting for an answer, what the person just decided, interviews coming up, times promised to people, applications that may not have arrived. Call it at the start of every session and after a long gap.', {}, { readOnlyHint: true }, () => todayText(c))
+  tool('today', 'Today', 'Where the hunt stands and what to do next, most urgent first: people waiting for an answer, what the person just decided, interviews coming up, times promised to people, applications that may not have arrived. Call it at the start of every session and after a long gap.', {}, { readOnlyHint: true }, () => { const now = todayText(c); hunt.ear.wasRead(); return now })
 
   tool('find_jobs', 'Find jobs', 'Look up jobs in the hunt by company, role, or anything written in their history, a person\'s name for example. With id, the whole story of one job: the posting, every event and every meeting. Look here before you answer an email about a job. With companies, it says which of them have no application here, and where the others stand, so a refusal nobody wrote down shows: use it after reading a mailbox or an old list.', {
     companies: z.array(z.string()).max(500).optional().describe('Every employer that wrote to them, or that is on an old list, by name. It answers for all of them at once'),
@@ -606,7 +606,7 @@ const unkept = (prep: string): string => {
 
   let stop: (() => void) | null = null
   const deaf = () => { stop?.(); stop = null }
-  server.registerResource('today', TODAY, { title: 'Today', description: 'What the today tool says. Subscribe, and you are told a few seconds after the person approves, answers or adds something on their dashboard. While you are subscribed, their buttons say Send and Apply, so only subscribe if you act on it at once.', mimeType: 'text/plain' }, () => ({ contents: [{ uri: TODAY, mimeType: 'text/plain', text: todayText(c) }] }))
+  server.registerResource('today', TODAY, { title: 'Today', description: 'What the today tool says. Subscribe, and you are told a few seconds after the person approves, answers or adds something on their dashboard, and again until you read this or call today. While you are subscribed, their buttons say Send and Apply, so only subscribe if you act on it at once.', mimeType: 'text/plain' }, () => { const now = todayText(c); hunt.ear.wasRead(); return { contents: [{ uri: TODAY, mimeType: 'text/plain', text: now }] } })
   server.server.registerCapabilities({ resources: { subscribe: true } })
   server.server.setRequestHandler(SubscribeRequestSchema, ({ params }) => {
     if (params.uri !== TODAY) throw new Error(`There is nothing to subscribe to at ${params.uri}. The one there is: ${TODAY}`)
@@ -625,4 +625,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.93.0'
+export const VERSION = '0.94.0'

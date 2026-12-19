@@ -1,7 +1,7 @@
 import { Answered, AskCard, type Done } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
-import { atTime, byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
+import { atTime, byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payFor, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
 import { Hand, YourFile, Match, needsOf, Told } from './match.tsx'
 import { offerOf } from '../src/offer.ts'
 import { sponsors } from '../src/sponsor.ts'
@@ -52,7 +52,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
   const row = (j: Job & Partial<No>) => (
     <li key={j.id}><a class={heldBy(j) || SLIM.has(j.stage) && !next.has(j.id) ? 'slim' : ''} href={`#/jobs/${j.id}${tail}`}>
       <span class="who"><b>{j.company}</b> <span>{j.role}</span></span>
-      <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && !heldBy(j) && <Age j={j} now={s.now} />}</span>
+      <span class="facts">{[payFor(j, s.rules), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && !heldBy(j) && <Age j={j} now={s.now} />}</span>
       <span class="state">{state(j)}{j.stage !== 'saved' && openAsks(s, j.id).length > 0 && <span class="needs-you">Needs your answer</span>}</span>
       {j.stage === 'saved' && j.fit_why && !heldBy(j) && <span class="why">{j.fit_why}</span>}
       {(j.got_to === 'talked' || j.got_to === 'wrote') && j.said && <span class="why">{without(j.said, j.company)}</span>}
@@ -138,7 +138,7 @@ export function ToDecide({ s }: { s: State }) {
       {s.rules.agent_applies === 'never' && s.has_resume && s.hand.length === 0 && <YourFile />}
       {rows.some(changed) && <p class="fine">You've said something new about yourself, so your agent judges these again next time it runs.</p>}
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Visa j={j} s={s} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payFor(j, s.rules), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Visa j={j} s={s} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
       {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
   </>)
 }
@@ -174,7 +174,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
   if (!data || data.job.id !== id) return null
   const { job: j, events, others } = data, now = s.now, open = s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id))
   if (mode === 'book') return <NewMeeting job={j} onClose={() => setMode('read')} />
-  const talks = j.notes !== null || ((j.stage === 'talking' || j.stage === 'interviewing') && !data.meetings.some(m => m.state === 'booked' && m.ends > now)), facts = [payText(j), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
+  const talks = j.notes !== null || ((j.stage === 'talking' || j.stage === 'interviewing') && !data.meetings.some(m => m.state === 'booked' && m.ends > now)), facts = [payFor(j, s.rules), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
   return (
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>

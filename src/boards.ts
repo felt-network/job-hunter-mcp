@@ -115,8 +115,9 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       const host = siteHost(link), jobs = host && await trySite(hunt, get, host)
       const readable = (ats: Ats | 'site', board: string, n: number | null) => { hunt.db.prepare('delete from pages where company = ? collate nocase or url = ?').run(company, link); put(ats, board, company, n) }
       if (host && jobs) { readable('site', host, jobs); return }
-      const door = await frontDoor(get, link), theirs = door.board && await readBoard(get, door.board.ats, door.board.board).catch(() => 'busy' as const)
+      const door = await frontDoor(get, link.replace(/^http:/i, 'https:'), company), theirs = door.board && await readBoard(get, door.board.ats, door.board.board).catch(() => 'busy' as const)
       if (theirs) { readable(door.board!.ats, door.board!.board, theirs === 'busy' ? null : theirs.length); return }
+      if (door.stranger) { hunt.db.prepare('delete from pages where url = ?').run(link); missing.push(`${company}: ${link} now goes to ${door.stranger}, a different site that never mentions them, so it was left out. Don't send anyone there. Find the address they use now`); return }
       for (const h of door.hosts) { const n = h !== host && siteHost(`https://${h}/`) ? await trySite(hunt, get, h) : null; if (n) { readable('site', h, n); return } }
       const page = door.page ?? link
       hunt.db.prepare('delete from pages where company = ? collate nocase and url <> ?').run(company, page)

@@ -145,6 +145,10 @@ export class Hunt {
     this.set('wish', JSON.stringify({ text: text.trim(), at: this.stamp(), read: false } satisfies Wish)); return this.wish()!
   }
   readWish(): void { const w = this.wish(); if (w && !w.read) this.set('wish', JSON.stringify({ ...w, read: true })) }
+  justSaid(): { question: string, answer: string, at: string } | null {
+    const w = this.wish(), a = w && this.answeredSince(w.at).findLast(x => x.kind === 'question')
+    return a ? { question: a.question, answer: a.answer!, at: a.answered_at! } : null
+  }
   looking(): Looking | null { const l = this.setting('looking'); return l === null ? null : JSON.parse(l) as Looking }
   startLooking(): void { this.set('looking', JSON.stringify({ at: this.stamp(), done: null } satisfies Looking)) }
   looked(done: NonNullable<Looking['done']>): void { this.set('looking', JSON.stringify({ at: this.stamp(), done } satisfies Looking)) }

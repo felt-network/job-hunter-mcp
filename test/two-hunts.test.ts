@@ -66,3 +66,11 @@ test('hunts that start at the same moment each get a page', async () => {
   assert.equal(pages.includes(null), false); assert.equal(new Set(pages).size, all.length)
   assert.deepEqual(await Promise.all(pages.map(p => names(p!))), all.map((_, i) => [`Person ${i}`]))
 })
+
+test('a connection that dies without a word doesn\'t end the program', async () => {
+  const p = spawn(process.execPath, [fileURLToPath(new URL('alone.ts', import.meta.url))], { stdio: ['ignore', 'pipe', 'ignore'] })
+  let said = ''
+  p.stdout.on('data', (d: Buffer) => { said += d })
+  await new Promise((r) => { p.once('close', r) })
+  assert.match(said, /answered null/)
+})

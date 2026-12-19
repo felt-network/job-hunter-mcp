@@ -141,3 +141,14 @@ test('from a company\'s home page, the way to its jobs is found, whoever runs th
   await addBoards(no.hunt, [`Mercy ${home}`], no.get.get)
   assert.deepEqual([pages(no.hunt).map(p => p.url), no.get.asked.includes(home)], [[home], false], 'a site that says no is not opened')
 })
+
+test('an address that now belongs to somebody else is left out, and a company that moved house is not', async () => {
+  const moved = (to: string, html: string) => (async (u: string | URL | Request) => { const r = new Response(String(u).startsWith('https://www.relaxdental.com/') && !String(u).includes('robots') ? html : '', { status: String(u).includes('robots') || !String(u).includes('relaxdental') ? 404 : 200 }); Object.defineProperty(r, 'url', { value: to }); return r }) as typeof fetch
+  const hunt = hunter(), name = 'Relax Dental https://www.relaxdental.com/'
+  hunt.db.prepare('insert into pages (company, url, added_at) values (?,?,?)').run('Relax Dental', 'https://www.relaxdental.com/', NOW.toISOString())
+  const taken = await addBoards(hunt, [name], moved('https://lucky-slots.example.net/win', '<html><h1>Spin and win</h1></html>'))
+  assert.equal(pages(hunt).length, 0); assert.match(taken.missing[0]!, /lucky-slots\.example\.net, a different site that never mentions them/)
+  const renamed = await addBoards(hunt, [name], moved('https://www.brightsmiles.example.net/', '<html><h1>Bright Smiles</h1><p>Formerly Relax Dental.</p></html>'))
+  assert.equal(renamed.missing.length, 0); assert.equal(pages(hunt).length, 1)
+  assert.equal((await addBoards(hunt, [name], moved('https://careers.relaxdental.com/', '<html><h1>Work here</h1></html>'))).missing.length, 0)
+})

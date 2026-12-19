@@ -61,7 +61,7 @@ async function robotsOf(get: Fetch, host: string): Promise<Robots> {
   return robots
 }
 
-const family = (host: string): string => host.split('.').slice(-2).join('.')
+const family = (host: string): string => host.split('.').slice(/\.(co|com|org|net|gov|ac)\.[a-z]{2}$/.test(host) ? -3 : -2).join('.')
 const JOB = /\/(jobs?|job-?details?|positions?|openings?|vacanc(y|ies)|requisitions?)\//i
 const OTHER_MAP = /(^|[/_-])(posts?|pages?|categor(y|ies)|tags?|authors?|articles?|blogs?|news|events?|images?|videos?|locations?|search)([._-]|$)|[-_](?!en)[a-z]{2}([-_][a-z]{2})?\.xml/i
 const FOREIGN = /^\/(?!(en|us|uk|gb|ca|au|ie|nz)\b)[a-z]{2}([-_][a-z]{2})?\//i
@@ -155,10 +155,11 @@ const VENDOR = /(^|\.)(ultipro|ukg|icims|paylocity|paycomonline|adp|governmentjo
 type Anchor = { url: string, says: string }
 const anchors = (html: string, at: string): Anchor[] => [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)]
   .map(m => ({ url: plain(m[1] ?? m[3]!), says: plain((m[2] ?? '').replace(/<[^>]+>/g, ' ')) })).filter(a => URL.canParse(a.url, at)).map(a => ({ ...a, url: new URL(a.url, at).href.replace(/^http:/, 'https:') })).filter(a => a.url.startsWith('https:') && !NOT_FOR_THEM.test(`${new URL(a.url).pathname} ${a.says}`))
-export type Door = { board: { ats: Ats, board: string } | null, hosts: string[], page: string | null }
-export async function frontDoor(get: Fetch, link: string): Promise<Door> {
+export type Door = { board: { ats: Ats, board: string } | null, hosts: string[], page: string | null, stranger: string | null }
+const run = (t: string): string => fold(t).replace(/ /g, '')
+export async function frontDoor(get: Fetch, link: string, company: string): Promise<Door> {
   const open = async (url: string) => { const host = siteHost(url); if (!host || !(await robotsOf(get, host)).may(url)) return null; const r = await words(get, url); return r.text ? r : null }
-  const door: Door = { board: null, hosts: [], page: null }, hostOf = (u: string) => new URL(u).hostname
+  const door: Door = { board: null, hosts: [], page: null, stranger: null }, hostOf = (u: string) => new URL(u).hostname
   const jobsAt = (list: Anchor[], home: string) => list.filter(a => hostOf(a.url) !== home && (VENDOR.test(hostOf(a.url)) || CAREERS_HOST.test(hostOf(a.url))))
   const look = (list: Anchor[], home: string): boolean => {
     for (const a of list) { const b = boardOf(a.url); if (b) { door.board = b; door.page = a.url; return true } }
@@ -170,6 +171,7 @@ export async function frontDoor(get: Fetch, link: string): Promise<Door> {
     const first = await open(link)
     if (!first) return door
     const home = hostOf(first.at), list = anchors(first.text, first.at)
+    if (family(home) !== family(hostOf(link)) && !VENDOR.test(home) && !run(plain(first.text)).includes(run(company))) return { ...door, stranger: home }
     if (CAREERS_PATH.test(new URL(first.at).pathname) && look(list, home)) return door
     const ways = list.filter(a => CAREERS.test(a.says) || CAREERS_PATH.test(new URL(a.url).pathname) || CAREERS_HOST.test(hostOf(a.url))), way = ways.find(a => PLAINLY.test(a.says)) ?? ways.find(a => CAREERS.test(a.says) && a.says.length < 40) ?? ways[0]
     if (look(ways, home) || !way) return door
