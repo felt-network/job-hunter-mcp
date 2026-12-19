@@ -377,7 +377,7 @@ export function hunterServer(c: Context): McpServer {
 const unkept = (prep: string): string => {
     const told: string[] = [], known = [hunt.resume()?.text ?? '', ...hunt.answers().map(a => `${a.question} ${a.answer}`)]
     let inStories = false
-    for (const l of prep.split('\n').map(x => x.trim()).filter(Boolean)) { if (/^[^.?!]{2,80}:$/.test(l)) inStories = /\bstor(y|ies)\b/i.test(l); else if (inStories) told.push(l.replace(/^[-*•]\s+/, '')) }
+    for (const l of prep.split('\n').map(x => x.trim()).filter(Boolean)) { if (/^[^.?!]{2,80}:$/.test(l)) inStories = /\bstor(y|ies)\b/i.test(l); else if (inStories && !/\byours to\b/i.test(l)) told.push(l.replace(/^[-*•]\s+/, '')) }
     const lost = told.filter(l => !known.some(k => partOf(k, l)))
     return lost.length ? `\nONE MORE THING. These are in this one\'s notes and nowhere else, so the next company\'s notes won\'t have them:\n${list(lost, '')}\nIf they came from the person, save each story now with answers, from person, the whole of it, their words with the spelling fixed and nothing added, with a question like "A repair I\'m proud of".` : ''
   }
@@ -395,6 +395,8 @@ const unkept = (prep: string): string => {
     return `It nearly always opens with "Tell me about yourself".${at.where === 'first' ? ` ${at.first} of the ${at.no} companies that said no did it after a single talk, so nothing in these notes matters more.` : ''} Under "They will likely ask:", give them an answer to say out loud, three or four short sentences from their resume and what they've said: what they do and for how long, the work nearest this job with one result in it, and why this one. Plain words, the way they talk, and nothing they haven't told you.`
   }
   const coldLine = (jobId: number | null, withWhom: string | null, prep: string): string => { const t = opensCold(jobId, withWhom, prep); return t ? `\nTHESE NOTES HAVE NO OPENER, and it's their first talk there. ${t} Then save the notes again.` : '' }
+  const WILL_ASK = /\b(likely|may|might|could|probably|will)\s+(\w+\s+)?(ask|press|want to know)\b/i
+  const unasked = (title: string, prep: string): string => (/\b(interview|technical|panel|onsite|final|coding|design)\b/i.test(title) && !WILL_ASK.test(prep) ? '\nTHESE NOTES DON\'T SAY WHAT THEY\'LL LIKELY BE ASKED. Call book with the id alone for how to find out, then save them again.' : '')
   const WHY_LEFT = /\bwhy\b.{0,60}\b(leave|left|leaving|looking)\b|\breasons? (for|you).{0,20}\b(leaving|left)\b/i
   const notesFrom = async (m: Talk): Promise<string> => {
     let job = m.job_id === null ? null : hunt.job(m.job_id), titled: string | null = null
@@ -408,6 +410,7 @@ const unkept = (prep: string): string => {
       m.recorded ? 'NOBODY IS THERE TO ASK ONCE IT STARTS, so the first lines say how long it takes, how many questions there are, and whether an answer can be done again. Look in the invitation and on their site. Where nobody says, write that they don\'t say, never a guess, and that each answer is best treated as the only take. Then what it needs: a camera, a microphone, an account.' : null,
       (m.with_whom?.startsWith('nobody live') && !m.recorded) || [...hunt.answers(), ...hunt.openAsks()].some(a => WHY_LEFT.test(a.question)) ? null : `NOTHING SAVED SAYS WHY THEY LEFT THEIR LAST JOB, or why they want to leave this one. A first call nearly always asks. Ask them once, here or with ask_person, as "Why did you leave your last job?", and never guess the reason. Then the notes get one line for it: true, short, nobody blamed, and straight on to what they've done since. If they were let go, that line matters more than any other in the notes.`,
       (t => (t ? `THIS IS THEIR FIRST TALK WITH ${job!.company.toUpperCase()}. ${t}` : null))(opensCold(m.job_id, m.recorded ? null : m.with_whom, m.prep)),
+      job && !(m.prep && WILL_ASK.test(m.prep)) ? `NOTHING IN THE NOTES SAYS WHAT THEY'LL BE ASKED. Search the web for what people say ${job.company} asked them in interviews. Use only reports by people who were there: the "interview guide" sites write the same page about every company. Put it under "They will likely ask:", and say how many reports there are, how old, and whether they're for this kind of job. If a site won't let you read it, give them its link instead. Then add two or three questions of your own from what this company really does, marked as your guess, each with the points a good answer covers, for them to say out loud beforehand. If you can't search, your guesses are still worth having.` : null,
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
@@ -443,7 +446,7 @@ const unkept = (prep: string): string => {
       if (!past) yes(said)
       const m = hunt.book({ ...rest, ...(said ? { anyway: said } : {}), title, starts, minutes: a.minutes ?? 30, who })
       if (past) return a.went || a.missed ? `Noted. ${meetingLine(a.went ? hunt.finishMeeting(m.id, 'done', a.went, who, a.asked, a.hear_by) : hunt.finishMeeting(m.id, 'missed', a.missed!, who), zone())}` : `Written down. ${meetingLine(m, zone())}\nThat time has passed and nobody has said how it went, so their dashboard asks them now, with a button for "It didn\'t happen". If you\'re talking with them, ask, then call book with id ${m.id} and went or missed. Don\'t count on it having happened.`
-      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(talk(m))}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}${m.prep ? coldLine(m.job_id, m.with_whom, m.prep) : ''}`
+      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(talk(m))}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}${m.prep ? `${unasked(m.title, m.prep)}${coldLine(m.job_id, m.with_whom, m.prep)}` : ''}`
     }
     if (a.cancel) { yes(a.said); const m = hunt.cancelMeeting(a.id, a.cancel, who); return `Cancelled. ${await pushed(m)}` }
     if (a.went) { const m = hunt.finishMeeting(a.id, 'done', a.went, who, a.asked, a.hear_by); return `Noted. ${meetingLine(m, zone())}\n${a.asked ? '' : 'What did they ask? Find out while it is fresh: book with this id, went and asked again.\n'}If a thank-you note is owed, send it today and log it as answered.` }
@@ -452,7 +455,7 @@ const unkept = (prep: string): string => {
     if (Object.keys(change).length === 0 && !said) return notesFrom(talk(hunt.meeting(id)))
     if (change.starts || change.minutes) yes(said)
     const m = hunt.changeMeeting(id, { ...change, ...(said ? { anyway: said } : {}), who })
-    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${change.prep ? `${coldLine(m.job_id, m.with_whom, change.prep)}${unkept(change.prep)}` : ''}`
+    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${change.prep ? `${unasked(m.title, change.prep)}${coldLine(m.job_id, m.with_whom, change.prep)}${unkept(change.prep)}` : ''}`
   })
 
   tool('calendar', 'Calendar link', 'The link to the person\'s own calendar. op status: what is connected. op sync: read and write it now. The rest are for when you keep it in step with your own calendar tool: op use_mine turns that on, op todo lists the events to create, change or delete, op done reports an event you made, op busy tells me what else is on their calendar so free times are right.', {
@@ -540,4 +543,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.68.0'
+export const VERSION = '0.69.0'

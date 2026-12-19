@@ -448,6 +448,17 @@ test('notes for a first talk need an answer to "tell me about yourself", and a s
   assert.doesNotMatch((await say('book', { id: m.id, prep: 'What they do:\n- Gates.' })).text, /NO OPENER/)
 })
 
+test('interview notes say what they will likely be asked, and where that came from', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
+  const opener = 'If they say "tell me about yourself":\n- "I weld gates."'
+  const r = await say('book', { job_id: id, title: 'Acme, technical interview', starts: '2026-03-05T11:00', with_whom: 'Ann, engineer', said: 'yes', prep: opener })
+  assert.match(r.text, /DON'T SAY WHAT THEY'LL LIKELY BE ASKED/)
+  const m = hunt.meetings('2026-03-01T00:00:00.000Z', '2026-04-01T00:00:00.000Z')[0]!
+  assert.match((await say('book', { id: m.id })).text, /what people say Acme asked them[^]*marked as your guess/)
+  assert.doesNotMatch((await say('book', { id: m.id, prep: `${opener}\nThey will likely ask:\n- How you keep a weld clean.` })).text, /LIKELY BE ASKED/)
+  assert.doesNotMatch((await say('book', { id: m.id })).text, /what people say Acme asked them/)
+})
+
 test('a recorded interview gets an opener and says how long it takes, and a take-home needs neither', async () => {
   const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
   await say('log_event', { events: [{ job_id: id, kind: 'reply', text: 'Record a video interview', needs_reply: false, to_do: { what: 'Record the video interview' } }] })
