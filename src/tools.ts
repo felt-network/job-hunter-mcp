@@ -308,4 +308,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.1.0'
+export const VERSION = '0.1.1'

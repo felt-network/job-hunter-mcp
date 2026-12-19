@@ -12,7 +12,7 @@ Look around in a made-up hunt first. Nothing to set up, nothing kept:
 npx -y https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz demo
 ```
 
-It needs [Node](https://nodejs.org) 22.13 or newer.
+It needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun.sh) works too (tried on 1.4; 1.3 is too old).
 
 ## Set it up
 
