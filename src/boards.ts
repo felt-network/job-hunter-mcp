@@ -4,7 +4,7 @@ import { closeness } from './closest.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
+import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
@@ -97,9 +97,9 @@ export async function readPosting(get: Fetch, url: string, now: Date = new Date(
 
 export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch): Promise<{ added: string[], by_hand: string[], missing: string[] }> {
   const added: string[] = [], by_hand: string[] = [], missing: string[] = []
-  const put = (ats: Ats | 'site', board: string, company: string, n: number) => {
+  const put = (ats: Ats | 'site', board: string, company: string, n: number | null) => {
     hunt.db.prepare('insert into boards (ats, board, company, added_at, jobs_seen) values (?,?,?,?,?) on conflict (ats, board) do update set company = excluded.company, jobs_seen = excluded.jobs_seen, error = null').run(ats, board, company, hunt.now().toISOString(), n)
-    added.push(`${company} (${ats}/${board}, ${n.toLocaleString('en-US')} open ${n === 1 ? 'job' : 'jobs'})`)
+    added.push(`${company} (${ats}/${board}, ${n === null ? 'busy just now, so it is read next time' : `${n.toLocaleString('en-US')} open ${n === 1 ? 'job' : 'jobs'}`})`)
   }
   await each(names, 6, async (name) => {
     const link = /https?:\/\/\S+/i.exec(name)?.[0], exact = boardOf(link ?? name)
@@ -107,10 +107,15 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       if (!URL.canParse(link)) { missing.push(`${name}: that link isn't a web address`); return }
       const company = name.replace(link, '').replace(/[\s,:|-]+$/, '').trim() || hostName(link)
       const host = siteHost(link), jobs = host && await trySite(hunt, get, host)
-      if (host && jobs) { hunt.db.prepare('delete from pages where company = ? collate nocase or url = ?').run(company, link); put('site', host, company, jobs); return }
-      hunt.db.prepare('delete from pages where company = ? collate nocase and url <> ?').run(company, link)
-      hunt.db.prepare('insert into pages (company, url, added_at) values (?,?,?) on conflict (url) do update set company = excluded.company').run(company, link, hunt.now().toISOString())
-      by_hand.push(`${company}, ${link}`)
+      const readable = (ats: Ats | 'site', board: string, n: number | null) => { hunt.db.prepare('delete from pages where company = ? collate nocase or url = ?').run(company, link); put(ats, board, company, n) }
+      if (host && jobs) { readable('site', host, jobs); return }
+      const door = await frontDoor(get, link), theirs = door.board && await readBoard(get, door.board.ats, door.board.board).catch(() => 'busy' as const)
+      if (theirs) { readable(door.board!.ats, door.board!.board, theirs === 'busy' ? null : theirs.length); return }
+      for (const h of door.hosts) { const n = h !== host && siteHost(`https://${h}/`) ? await trySite(hunt, get, h) : null; if (n) { readable('site', h, n); return } }
+      const page = door.page ?? link
+      hunt.db.prepare('delete from pages where company = ? collate nocase and url <> ?').run(company, page)
+      hunt.db.prepare('insert into pages (company, url, added_at) values (?,?,?) on conflict (url) do update set company = excluded.company').run(company, page, hunt.now().toISOString())
+      by_hand.push(`${company}, ${page}`)
       return
     }
     const slug = fold(name).replace(/ /g, ''), dashed = fold(name).replace(/ /g, '-')
@@ -134,7 +139,7 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       if (site) { put('site', site.host, name.trim(), site.jobs); return }
       if (await found(['lever'])) return
     }
-    missing.push(`${name}: no job board a program can read. Add its careers page with the name, like "${name} https://...", and it goes on the list to look at by hand.`)
+    missing.push(`${name}: no job board a program can read. Add its website with the name, like "${name} https://...". Its home page will do: the way to its jobs is found from there, or it goes on the list to look at by hand.`)
   })
   return { added, by_hand, missing }
 }

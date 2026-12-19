@@ -92,7 +92,7 @@ The rest your agent is asked to do, and you can check it. Every answer it gave i
 
 ## Finding jobs
 
-It reads employers' own job pages and shows each posting that fits once. That covers companies on Ashby, Greenhouse, Lever and Workable, and many big hotel, restaurant, shop and pharmacy chains. Name the employers you care about, or start with a list that comes with it.
+It reads employers' own job pages and shows each posting that fits once. That covers companies on Ashby, Greenhouse, Lever and Workable, and many big hotel, restaurant, shop and pharmacy chains. Name the employers you care about, or start with a list that comes with it. If one isn't found, add its website: the app follows its careers link to the job list, the way you would.
 
 Don't know who's hiring near you? Your page has a Companies search for each job title, in your town. Add one job you like, and it follows everything that employer posts.
 

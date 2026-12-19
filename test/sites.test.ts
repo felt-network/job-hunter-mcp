@@ -121,3 +121,19 @@ test('a compressed list of jobs is opened', async () => {
   const get = (async (u: string | URL | Request) => String(u).endsWith('.gz') ? new Response(gzipSync(map(`${AT}/job/cook/1001`))) : String(u).endsWith('robots.txt') ? new Response(`Sitemap: ${AT}/jobs.xml.gz`) : new Response('', { status: 404 })) as typeof fetch
   assert.deepEqual((await siteLinks(get, 'jobs.bigdiner.com')).links, [`${AT}/job/cook/1001`])
 })
+
+test('from a company\'s home page, the way to its jobs is found, whoever runs the job site', async () => {
+  const home = 'https://www.mercy.org', a = (url: string, says: string) => `<a href="${url}">${says}</a>`
+  const add = async (files: Record<string, string | number>) => { const hunt = hunter(), r = await addBoards(hunt, [`Mercy ${home}`], site(files).get); return { ...r, followed: boards(hunt).map(b => `${b.ats}/${b.board}`), at: pages(hunt).map(p => p.url) } }
+  const board = await add({ [home]: a('/careers', 'Careers'), [`${home}/careers`]: a('https://job-boards.greenhouse.io/mercyhealth/jobs/1', 'Nurse'), 'https://boards-api.greenhouse.io/v1/boards/mercyhealth/jobs?content=true': JSON.stringify({ jobs: [{ id: 1, title: 'Nurse', absolute_url: 'https://job-boards.greenhouse.io/mercyhealth/jobs/1', location: { name: 'Tampa' }, content: 'x' }] }) })
+  assert.deepEqual([board.followed, board.at], [['greenhouse/mercyhealth'], []])
+  const busy = await add({ [home]: a('https://apply.workable.com/mercy/', 'Careers'), 'https://apply.workable.com/api/v1/widget/accounts/mercy': 429 })
+  assert.deepEqual([busy.followed, busy.at], [['workable/mercy'], []], 'a board that is busy is still theirs')
+  const job = 'https://jobs.bigsystem.org/mercy/job/1001/General-Manager', parent = await add({ [home]: a('/student-careers', 'Student careers') + a('/about/careers', 'Careers'), [`${home}/about/careers`]: a('https://jobs.bigsystem.org/internal', 'Staff: internal jobs') + a('https://jobs.bigsystem.org/mercy', 'View open positions'), 'https://jobs.bigsystem.org/sitemap.xml': map(job), [job]: markup('General Manager', 'Tampa') })
+  assert.deepEqual(parent.followed, ['site/jobs.bigsystem.org'])
+  const shut = await add({ [home]: a('/careers', 'Careers'), [`${home}/careers`]: a('https://mercy.wd1.myworkdayjobs.com/External', 'Search jobs') })
+  assert.deepEqual([shut.followed, shut.at], [[], ['https://mercy.wd1.myworkdayjobs.com/External']], 'the person is sent to the job list, not the home page')
+  const no = { get: site({ [`${home}/robots.txt`]: 'User-agent: *\nDisallow: /', [home]: a('/careers', 'Careers') }), hunt: hunter() }
+  await addBoards(no.hunt, [`Mercy ${home}`], no.get.get)
+  assert.deepEqual([pages(no.hunt).map(p => p.url), no.get.asked.includes(home)], [[home], false], 'a site that says no is not opened')
+})

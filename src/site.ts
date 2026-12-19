@@ -1,7 +1,7 @@
 import { gunzipSync } from 'node:zlib'
 import type { Hunt } from './hunt.ts'
 import type { Fetch, Listing } from './boards.ts'
-import { fold, type Pay, plain, postingKey, readPay } from './text.ts'
+import { type Ats, boardOf, fold, type Pay, plain, postingKey, readPay } from './text.ts'
 
 const NAME = 'job-hunter-mcp', AGENT = `${NAME} (+https://github.com/felt-network/job-hunter-mcp)`
 const MOST = { maps: 40, pages: 20, bytes: 30_000_000 }, GAP = 400, PATIENCE = 25_000
@@ -20,13 +20,14 @@ async function turn(host: string): Promise<void> {
   if (at > now) await new Promise(r => setTimeout(r, at - now))
 }
 
-async function words(get: Fetch, url: string): Promise<{ status: number, text: string }> {
+async function words(get: Fetch, url: string): Promise<{ status: number, text: string, at: string }> {
   if (get === fetch) await turn(new URL(url).hostname)
   const res = await get(url, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': AGENT } })
-  if (!res.ok) return { status: res.status, text: '' }
+  const at = res.url || url
+  if (!res.ok) return { status: res.status, text: '', at }
   if (Number(res.headers.get('content-length') ?? 0) > MOST.bytes) throw new Error('its list of jobs is too big to read')
   const raw = new Uint8Array(await res.arrayBuffer()), body = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw, { maxOutputLength: MOST.bytes }) : raw
-  return { status: res.status, text: new TextDecoder().decode(body) }
+  return { status: res.status, text: new TextDecoder().decode(body), at }
 }
 
 export type Robots = { may: (url: string) => boolean, maps: string[], delay: number }
@@ -63,7 +64,7 @@ const family = (host: string): string => host.split('.').slice(-2).join('.')
 const JOB = /\/(jobs?|job-?details?|positions?|openings?|vacanc(y|ies)|requisitions?)\//i
 const OTHER_MAP = /(^|[/_-])(posts?|pages?|categor(y|ies)|tags?|authors?|articles?|blogs?|news|events?|images?|videos?|locations?|search)([._-]|$)|[-_](?!en)[a-z]{2}([-_][a-z]{2})?\.xml/i
 const FOREIGN = /^\/(?!(en|us|uk|gb|ca|au|ie|nz)\b)[a-z]{2}([-_][a-z]{2})?\//i
-const ID = /^(?=.*\d)[\da-f-]{8,}$|^[a-z]{0,6}-?\d[\d-]*$/i, NOT_A_TITLE = /^([a-z]{2}([-_][a-z]{2})?|global|search|careers?|join-us|all|apply|details?)$/i
+const ID = /^(?=.*\d)[\da-f-]{8,}$|^[a-z]{0,6}-?\d[\d-]*$|^[a-z]{2,10}\d{6,}[a-z]*$/i, NOT_A_TITLE = /^([a-z]{2}([-_][a-z]{2})?|global|search|careers?|join-us|all|apply|details?)$/i
 const linkWords = (url: string): string => new URL(url).pathname.split('/').filter(x => x && !ID.test(x) && !NOT_A_TITLE.test(x) && !JOB.test(`/${x}/`)).map(x => { try { return decodeURIComponent(x) } catch { return x } }).join(' ').replace(/[-_+.,]+/g, ' ')
 
 type Links = { links: string[], may: (url: string) => Promise<boolean> }
@@ -144,6 +145,39 @@ export async function pageAt(get: Fetch, url: string, now: Date): Promise<Listin
   if (!host || !(await robotsOf(get, host)).may(url)) return null
   const { text } = await words(get, url)
   return fromPage(text, url, now)
+}
+
+const CAREERS = /\b(careers?|jobs?|employment|join (us|our team)|work (with|for|at) (us|\w+)|we('|’)?re hiring)\b/i, CAREERS_PATH = /\/(careers?|jobs?|employment|join-us|work-(with|for|at)-us)\b/i, CAREERS_HOST = /^(careers?|jobs?|hr)\d?\./i
+const OPENINGS = /\b(open(ings| positions| roles)|current (openings|jobs|opportunities)|(view|see|search|browse|find|all) .{0,20}(jobs|openings|positions|opportunities)|job (search|openings|listings|board)|apply)\b/i
+const NOT_FOR_THEM = /internal|alumni|student|subscribe|log-?in|sign-?(in|up)|exploration|volunteer|retiree/i, PLAINLY = /^(our )?(careers?|jobs?|employment|join (us|our team)|work (with|for|at) us|job openings|current openings|careers? (at|with) .{2,40})$/i
+const VENDOR = /(^|\.)(ultipro|ukg|icims|paylocity|paycomonline|adp|governmentjobs|schooljobs|peopleadmin|myworkdayjobs|applicantpro|isolvedhire|bamboohr|taleo|oraclecloud|successfactors|jobvite|smartrecruiters|eightfold|dayforcehcm|appone|hrmdirect|applitrack|avature|paycor|recruitingbypaycor|csod|silkroad|hirebridge|clearcompany|jazzhr|applytojob|breezy|recruitee|teamtailor|rippling)\.(com|net|eu|ai|hr|io)$/i
+type Anchor = { url: string, says: string }
+const anchors = (html: string, at: string): Anchor[] => [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)]
+  .map(m => ({ url: plain(m[1] ?? m[3]!), says: plain((m[2] ?? '').replace(/<[^>]+>/g, ' ')) })).filter(a => URL.canParse(a.url, at)).map(a => ({ ...a, url: new URL(a.url, at).href.replace(/^http:/, 'https:') })).filter(a => a.url.startsWith('https:') && !NOT_FOR_THEM.test(`${new URL(a.url).pathname} ${a.says}`))
+export type Door = { board: { ats: Ats, board: string } | null, hosts: string[], page: string | null }
+export async function frontDoor(get: Fetch, link: string): Promise<Door> {
+  const open = async (url: string) => { const host = siteHost(url); if (!host || !(await robotsOf(get, host)).may(url)) return null; const r = await words(get, url); return r.text ? r : null }
+  const door: Door = { board: null, hosts: [], page: null }, hostOf = (u: string) => new URL(u).hostname
+  const jobsAt = (list: Anchor[], home: string) => list.filter(a => hostOf(a.url) !== home && (VENDOR.test(hostOf(a.url)) || CAREERS_HOST.test(hostOf(a.url))))
+  const look = (list: Anchor[], home: string): boolean => {
+    for (const a of list) { const b = boardOf(a.url); if (b) { door.board = b; door.page = a.url; return true } }
+    const jobs = jobsAt(list, home), best = jobs.find(a => OPENINGS.test(a.says)) ?? jobs[0]
+    if (best) { door.page = best.url; door.hosts = [...new Set([hostOf(best.url), ...jobs.map(a => hostOf(a.url))])].slice(0, 3) }
+    return best !== undefined
+  }
+  try {
+    const first = await open(link)
+    if (!first) return door
+    const home = hostOf(first.at), list = anchors(first.text, first.at)
+    if (CAREERS_PATH.test(new URL(first.at).pathname) && look(list, home)) return door
+    const ways = list.filter(a => CAREERS.test(a.says) || CAREERS_PATH.test(new URL(a.url).pathname) || CAREERS_HOST.test(hostOf(a.url))), way = ways.find(a => PLAINLY.test(a.says)) ?? ways.find(a => CAREERS.test(a.says) && a.says.length < 40) ?? ways[0]
+    if (look(ways, home) || !way) return door
+    door.page = way.url
+    const inside = await open(way.url)
+    if (inside) look(anchors(inside.text, inside.at), hostOf(inside.at))
+  }
+  catch { return door }
+  return door
 }
 
 const KNOCK = 8000
