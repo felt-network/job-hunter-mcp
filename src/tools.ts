@@ -66,6 +66,8 @@ export function todayText(c: Context): string {
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
   if (rules.agent_applies !== 'never') part('APPROVED, NOT SENT YET:', hunt.approvedNotSent().map(j => jobLine(j, zone)))
+  const theirsToRead = hunt.addedByPerson()
+  part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per))}`))
   part('NO RECEIPT after a day. Look for a confirmation email and log it, or check it really went:', hunt.noReceipt().slice(0, 8).map(j => jobLine(j, zone)))
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}`))
   const due = pagesDue(hunt)

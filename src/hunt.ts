@@ -296,6 +296,9 @@ export class Hunt {
     const rows = this.all<Job>(`select * from jobs where stage = 'saved' order by last_at desc, id desc`).filter(j => mine || asked.has(j.id) || yes.has(j.id)).sort((a, b) => turn(a) - turn(b) || fit(a) - fit(b))
     return { rows, total: rows.filter(j => !yes.has(j.id)).length }
   }
+  addedByPerson(): Job[] {
+    return this.all(`select * from jobs where stage = 'saved' and fit is null and id in (select job_id from events where kind = 'saved' and who = 'you') order by added_at desc, id desc`)
+  }
   private unskip(jobId: number): void {
     const last = this.jobEvents(jobId).findLast(e => e.kind === 'skipped')
     this.run(`update jobs set stage = 'saved' where id = ?`, jobId)

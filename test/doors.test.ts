@@ -62,3 +62,9 @@ test('passwords never come back out through the dashboard', async () => {
   await ask('/api/do/google_client', { method: 'POST', headers: json, body: JSON.stringify({ client_id: 'x.apps.googleusercontent.com', client_secret: 'very-secret-1' }) })
   for (const p of ['/api/setup', '/api/state', '/api/export.json']) assert.doesNotMatch((await ask(p)).body, /very-secret-1/)
 })
+test('a posting pasted into the dashboard is kept whole, with its pay read out of it', async () => {
+  const { hunt, ask } = await door(null), words = 'Reach truck operator.\nPay: $21.50 - $23.75 per hour, 2nd shift.'
+  assert.equal((await ask('/api/do/add_job', { method: 'POST', headers: json, body: JSON.stringify({ company: 'Acme', role: 'Operator', description: words }) })).status, 200)
+  const { pay_min, pay_max, pay_per, description } = hunt.job(1)
+  assert.deepEqual({ pay_min, pay_max, pay_per, description }, { pay_min: 21.5, pay_max: 23.75, pay_per: 'hour', description: words })
+})

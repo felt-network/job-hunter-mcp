@@ -13,6 +13,7 @@ import { EVENT_KINDS, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
+import { readPay } from './text.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
 export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, get?: typeof fetch }
@@ -67,7 +68,7 @@ export function webServer(o: WebOptions): Server {
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean() }).parse(b); return hunt.saveAnswer({ ...a, said_by: 'you' }) },
     forget_answer: b => hunt.forgetAnswer(id.parse(b).id),
-    add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); return hunt.saveJob(j, 'you') },
+    add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); return hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you') },
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
     take_back: b => hunt.takeBack(id.parse(b).id, 'you'),
     book: async (b) => { const m = hunt.book({ ...z.object({ title: z.string(), starts: z.string(), minutes: z.number().int().min(5).max(600), job_id: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b), who: 'you' }); await push(); return hunt.meeting(m.id) },

@@ -84,3 +84,14 @@ test('a first run is told to set up before anything else', async () => {
   hunt.set('rules', null)
   assert.match((await say('today')).text, /isn't set up/)
 })
+test('a job the person adds is put in front of the agent until it has said how well it fits', async () => {
+  const { hunt, say } = await anAgent()
+  hunt.setRules({ hourly_floor: 21 })
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Forklift Operator', description: 'Second shift. Bring boots.', pay_max: 19, pay_per: 'hour' }, 'you')
+  hunt.saveJob({ company: 'Other', role: 'Engineer' }, 'agent')
+  const told = (await say('today')).text
+  assert.match(told, /THE PERSON ADDED THESE[^]*#1 Acme[^\n]*pasted the posting[^\n]*UNDER THE FLOOR/); assert.doesNotMatch(told, /#2 Other/)
+  assert.match((await say('find_jobs', { id: job.id })).text, /Bring boots/)
+  await say('save_jobs', { jobs: [{ id: job.id, fit: 'stretch', fit_why: 'It pays under the floor.' }] })
+  assert.doesNotMatch((await say('today')).text, /THE PERSON ADDED THESE/)
+})
