@@ -27,11 +27,17 @@ import { hunterServer, VERSION } from './tools.ts'
 
 const NOT_YET = '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Job hunter</title><body style="font:18px/1.5 system-ui;margin:3rem 1.5rem;max-width:34rem"><h1 style="font-size:1.6rem">This phone isn\'t signed in</h1><p>On your computer, open <b>Setup</b>, then <b>Your phone</b>, and point this phone\'s camera at the code there.</p>'
 const AT_THE_COMPUTER = /^\/(mcp|oauth\/.*|api\/(step-aside|restore|backup|export.*|do\/(phone|import|caldav_list|caldav_connect|google_client|google_calendars?|disconnect_calendar|add_feed|drop_feed)))$/
-export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, port: number, host: string, token: string | null, phone?: Phone, on_phone?: boolean, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
+export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, port: number, host: string, token: string | null, phone?: Phone, on_phone?: boolean, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch, public_url?: string | null }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 export const isLoopback = (h: string): boolean => LOOPBACK.has(h)
+export function publicUrl(at: string | undefined): string | null {
+  if (!at) return null
+  const u = URL.canParse(at) ? new URL(at) : null
+  if (u?.protocol !== 'https:' || u.pathname !== '/' || u.search || u.hash || u.username) throw new Error('JOB_HUNTER_PUBLIC_URL should be where they open the dashboard, with nothing after the name, like https://jobs.example.com.')
+  return u.origin
+}
 const MOST_BODY = 12_000_000, MOST_BACKUP = 500_000_000, BACKUP = 'application/x-job-hunt-backup'
 const RECENT = 300
 
@@ -45,7 +51,7 @@ const FOR_AGENT = new Set(['answer_ask', 'wish', 'reopen_ask', 'decide', 'nudge'
 const oauth = new Map<string, { verifier: string, client: GoogleClient, redirect: string, at: number }>()
 
 export function webServer(o: WebOptions): Server {
-  const { hunt, sync, vault } = o, get = o.get ?? fetch
+  const { hunt, sync, vault } = o, get = o.get ?? fetch, here = o.public_url ?? `http://127.0.0.1:${o.port}`
   const live = new Set<ServerResponse>()
   const feedToken = () => { const t = hunt.setting('feed_token'); if (t) return t; const n = randomBytes(24).toString('base64url'); hunt.set('feed_token', n); return n }
   const changes = () => `${hunt.ear.listening}:${hunt.version()}:${(hunt.db.prepare('select total_changes() n').get() as { n: number }).n}`
@@ -70,7 +76,7 @@ export function webServer(o: WebOptions): Server {
   const held = () => named(hunt.holds())
   const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
-    const base = `http://127.0.0.1:${o.port}`, s = vault.read()
+    const base = here, s = vault.read()
     return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name), copies: o.home && !o.demo && !o.on_phone ? copies(o.home) : [] }
   }
   const googleClient = (): GoogleClient | null => {
@@ -159,7 +165,7 @@ export function webServer(o: WebOptions): Server {
     const host = (req.headers.host ?? '').replace(/:\d+$/, '')
     if (o.token === null) { if (!isLoopback(host)) throw new Http(403, 'This dashboard only answers on this computer.') }
     const origin = req.headers.origin
-    if (origin && origin !== 'null' && new URL(origin).host !== req.headers.host) throw new Http(403, 'Another site tried to use this dashboard.')
+    if (origin && origin !== 'null' && origin !== o.public_url && new URL(origin).host !== req.headers.host) throw new Http(403, 'Another site tried to use this dashboard.')
     if (origin === 'null' && req.method !== 'GET') throw new Http(403, 'Another site tried to use this dashboard.')
     if (req.headers['sec-fetch-site'] === 'cross-site' && (url.pathname.startsWith('/api') || url.pathname === '/mcp')) throw new Http(403, 'Another site tried to use this dashboard.')
     if (o.token === null) return true
@@ -203,7 +209,7 @@ export function webServer(o: WebOptions): Server {
     if (!allowed(req, url, res)) return
     if (o.on_phone && AT_THE_COMPUTER.test(path)) throw new Http(403, 'Do this one at the computer.')
     if (path === '/mcp') {
-      const server = hunterServer({ hunt, sync, who: 'agent', dashboard: () => `http://127.0.0.1:${o.port}`, get })
+      const server = hunterServer({ hunt, sync, who: 'agent', dashboard: () => here, get })
       const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
       res.on('close', () => { void t.close(); void server.close() })
       await server.connect(t as never)
@@ -213,7 +219,7 @@ export function webServer(o: WebOptions): Server {
     if (path === '/oauth/google/start') {
       const client = googleClient()
       if (!client) throw new Http(400, 'There is no Google client yet. Add one on the Setup page.')
-      const redirect = `http://127.0.0.1:${o.port}/oauth/google`, s = startSignIn(client, redirect)
+      const redirect = `${here}/oauth/google`, s = startSignIn(client, redirect)
       oauth.set(s.state, { verifier: s.verifier, client, redirect, at: Date.now() })
       res.writeHead(303, { location: s.url }).end()
       return

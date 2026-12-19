@@ -7,16 +7,16 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { VERSION } from '../src/tools.ts'
-import { askAside, newer, portTaken, webServer } from '../src/web.ts'
+import { askAside, newer, portTaken, publicUrl, webServer } from '../src/web.ts'
 import { aHunt, answerWith } from './helpers.ts'
 import { boards } from '../src/boards.ts'
 
 const open: ReturnType<typeof webServer>[] = []
 after(() => { for (const s of open) { s.close(); s.closeAllConnections() } })
-async function door(token: string | null, get?: typeof fetch) {
+async function door(token: string | null, get?: typeof fetch, public_url?: string) {
   const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
   writeFileSync(join(home, 'index.html'), 'page')
-  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, port: 1, host: '127.0.0.1', token, ...(get && { get }) })
+  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, port: 1, host: '127.0.0.1', token, ...(get && { get }), ...(public_url && { public_url }) })
   open.push(s)
   await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
   const port = (s.address() as AddressInfo).port
@@ -51,6 +51,19 @@ test('with a token set, nothing is shown without it', async () => {
   const r = await ask('/?token=a-long-secret'), cookie = String((r.headers['set-cookie'] as string[])[0])
   assert.match(cookie, /HttpOnly; SameSite=Strict/)
   assert.equal((await ask('/api/state', { headers: { cookie: cookie.split(';')[0]!, host: `anything:${port}` } })).status, 200)
+})
+test('hosted behind a sign-in, every link it writes is the public one, and only that site can act on it', async () => {
+  const at = 'https://jobs.example.com', bearer = { authorization: 'Bearer a-long-secret' }, { ask, hunt } = await door('a-long-secret', undefined, at)
+  const setup = JSON.parse((await ask('/api/setup', { headers: bearer })).body) as { url: string, mcp: string, feed: string, google_redirect: string }
+  assert.deepEqual([setup.url, setup.mcp, setup.google_redirect], [at, `${at}/mcp`, `${at}/oauth/google`]); assert.ok(setup.feed.startsWith(`${at}/feed/`))
+  const say = (name: string) => ask('/mcp', { method: 'POST', headers: { ...json, ...bearer, accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }) })
+  hunt.setRules({ titles: ['Cook'] }); const today = (await say('today')).body; assert.match(today, /Dashboard: https:\/\/jobs\.example\.com/); assert.doesNotMatch(today, /127\.0\.0\.1/)
+  const save = (origin: string, more: object = bearer) => ask('/api/do/save_answer', { method: 'POST', headers: { ...json, origin, ...more }, body: '{"question":"a","answer":"b","private":false}' })
+  assert.deepEqual([(await save(at)).status, (await save(at, {})).status, (await save('https://evil.example')).status, (await save('https://jobs.example.com.evil.example')).status], [200, 401, 403, 403])
+})
+test('a public address is a whole https site, or it is refused', () => {
+  assert.deepEqual([publicUrl(undefined), publicUrl(''), publicUrl('https://jobs.example.com/')], [null, null, 'https://jobs.example.com'])
+  for (const bad of ['http://jobs.example.com', 'jobs.example.com', 'https://example.com/jobs', 'https://example.com/?a=1', 'https://me:pw@example.com']) assert.throws(() => publicUrl(bad), /JOB_HUNTER_PUBLIC_URL should be/, bad)
 })
 test('the calendar link only opens with its own long key', async () => {
   const { ask, hunt } = await door(null)
