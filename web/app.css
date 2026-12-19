@@ -126,7 +126,9 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 .talks .said { color: var(--mute); font-size: .9375rem; margin-top: .15rem; max-width: 40rem; }
 .working .practice { margin: 1rem 0 1.2rem; }
 .leak { font-weight: 650; border-left: 3px solid var(--ask, #fc0); padding-left: .7rem; margin-top: .4rem; }
-.first-ask { max-width: 60ch; margin-top: .5rem; } .elsewhere { margin-top: 2rem; font-weight: 650; }
+.first-ask { max-width: 60ch; margin-top: .5rem; }
+.one-ask { margin-top: 1.8rem; } .ask-head { display: flex; gap: 1rem 2rem; align-items: start; justify-content: space-between; } .ask-head > div { max-width: 60ch; } .ask-head h3 { margin: 0; } .ask-head .button { flex: none; } .one-ask .jobs { margin-top: .4rem; } .jobs .state { flex-wrap: wrap; gap: .2rem .7rem; } .state > * { white-space: nowrap; } .needs-you { font-weight: 650; }
+.elsewhere { margin-top: 2rem; font-weight: 650; }
 .doubt { border-left: 3px solid var(--you); padding-left: .75rem; margin: .75rem 0; }
 .box.meet.maybe { background: var(--meet-soft); color: var(--meet); border: 2px solid var(--meet); }
 .held .loose, .held .notes-link { display: block; text-align: left; width: fit-content; } .held li > :first-child { white-space: normal; color: var(--ink); } .held li > :first-child > .loose { margin: 0; color: var(--mute); }

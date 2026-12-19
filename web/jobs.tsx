@@ -43,6 +43,16 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
     if (m) return <><span class="tag meet">{shortDay(m.starts)}, {atTime(m)}</span></>
     return <>{(text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b>  : j.stage === 'applied' ? j.applied_at ? `sent ${monthDay(j.applied_at)}` : '' : tab === 'rejected' && !text && j.applied_at && j.last_at === j.applied_at ? `sent ${monthDay(j.applied_at)}` : tab === 'rejected' && !text && j.applied_at ? `no ${after(j)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
+  const heldBy = (j: Job) => (!text && j.stage === 'saved' && !s.full.some(f => f.job_id === j.id) ? openAsks(s, j.id)[0] : undefined)
+  const byAsk = (rows: Job[]) => s.asks.map(a => [a, rows.filter(j => heldBy(j)?.id === a.id)] as const).filter(([, held]) => held.length).sort((a, b) => b[1].length - a[1].length)
+  const row = (j: Job & Partial<No>) => (
+    <li key={j.id}><a class={heldBy(j) || SLIM.has(j.stage) && !next.has(j.id) ? 'slim' : ''} href={`#/jobs/${j.id}${tail}`}>
+      <span class="who"><b>{j.company}</b> <span>{j.role}</span></span>
+      <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && !heldBy(j) && <Age j={j} now={s.now} />}</span>
+      <span class="state">{state(j)}{j.stage !== 'saved' && openAsks(s, j.id).length > 0 && <span class="needs-you">Needs your answer</span>}</span>
+      {j.stage === 'saved' && j.fit_why && !heldBy(j) && <span class="why">{j.fit_why}</span>}
+      {(j.got_to === 'talked' || j.got_to === 'wrote') && j.said && <span class="why">{without(j.said, j.company)}</span>}
+    </a>{j.stage === 'saved' && !text && !heldBy(j) && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>)
   return (
     <main>
       <div class="head"><h1>Jobs</h1><button onClick={() => setAdding(true)}>Add one yourself</button></div>
@@ -52,15 +62,9 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
       <Problem>{error}</Problem>
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
       {!data || split && !i ? <Loading /> : rows.length === 0 ? <p class="mute">{text ? `Nothing matches "${text}".` : tab === 'open' ? 'Nothing is open yet. Your agent adds jobs as it finds them.' : 'Nothing here.'}</p> : (
-        parts.map(({ name, about, rows }) => <section class="jobs-part" key={name} aria-label={name ?? 'Jobs'}>{name && <h2>{name}</h2>}{about && <p class="fine">{about}</p>}<ul class="jobs">{rows.map(j => (
-          <li key={j.id}><a class={SLIM.has(j.stage) && !next.has(j.id) ? 'slim' : ''} href={`#/jobs/${j.id}${tail}`}>
-            <span class="who"><b>{j.company}</b> <span>{j.role}</span></span>
-            <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && <Age j={j} now={s.now} />}</span>
-            <span class="state">{state(j)}</span>
-            {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
-            {j.stage !== 'saved' && openAsks(s, j.id)[0] && <span class="why"><b>Not settled yet:</b> {openAsks(s, j.id)[0]!.question}</span>}
-            {(j.got_to === 'talked' || j.got_to === 'wrote') && j.said && <span class="why">{without(j.said, j.company)}</span>}
-          </a>{j.stage === 'saved' && !text && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
+        parts.map(({ name, about, rows }) => <section class="jobs-part" key={name} aria-label={name ?? 'Jobs'}>{name && <h2>{name}</h2>}{about && <p class="fine">{about}</p>}
+          {rows.some(j => !heldBy(j)) && <ul class="jobs">{rows.filter(j => !heldBy(j)).map(row)}</ul>}
+          {byAsk(rows).map(([a, held]) => <div class="one-ask" key={a.id}><div class="ask-head"><div><h3>{a.question.replace(/\?[^?]+$/, '?')}</h3><p class="fine">{held.length === 1 ? 'One job waits' : `${held.length} jobs wait`} on your answer</p></div><a class="button ink" href={`#/jobs/${held[0]!.id}${tail}`} aria-label={`Answer: ${a.question}`}>Answer it</a></div><ul class="jobs">{held.map(row)}</ul></div>)}</section>)
       )}
       {folds && rows.some(still) && <p class="elsewhere"><a href="#/jobs?tab=waiting">{s.counts.waiting.toLocaleString()} more are sent and waiting to hear</a></p>}
       {data && rows.length < data.total && !(folds && rows.some(still)) && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
