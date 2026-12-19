@@ -1,5 +1,6 @@
 import { googleLink } from '../src/calendar/link.ts'
 import { placeOf } from '../src/text.ts'
+import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
@@ -41,7 +42,7 @@ function ToGoogle({ m }: { m: Meeting }) {
   return <div class="to-google">{m.by_hand && <p><b>It has moved since you put it on Google Calendar.</b> Delete the one on {weekdayName(m.by_hand)} at {clock(m.by_hand)} there, then add this one.</p>}<p>{open}</p></div>
 }
 
-export const Practice = ({ what }: { what: string }) => { const say = `Practice ${what} with me`; return <p class="practice">Nervous? Tell your agent <b>{say}</b>. It asks, you answer, and it helps you tighten what you said. <Copy text={say} /></p> }
+export const Practice = ({ what, first = 'Nervous?' }: { what: string, first?: ComponentChildren }) => { const say = `Practice ${what} with me`; return <p class="practice">{first} Tell your agent <b>{say}</b>. It asks, you answer, and it helps you tighten what you said. <Copy text={say} /></p> }
 
 export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void, loose: boolean }) {
   const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read')

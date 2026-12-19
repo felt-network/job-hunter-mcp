@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
+import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { atLength } from '../src/text.ts'
 import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
@@ -30,7 +30,6 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
   )
 }
 
-const lower = (day: string): string => day.replace(/^(To|Yes)/, m => m.toLowerCase())
 const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${lower(dayWord(t.due, now))} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.`)
 function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, onDone: (t: State['tasks'][number]) => void }) {
   const { run, busy, problem } = useAct(), settle = (how: 'done' | 'dropped') => { void run('settle_task', { id: t.id, how }).then((r) => { if (r) onDone(t) }) }
