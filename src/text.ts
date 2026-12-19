@@ -26,8 +26,20 @@ export function nearTitles<T extends { title: string, jobs: number }>(seen: T[],
   return seen.map(s => ({ s, at: close(s.title) })).filter(x => x.at > 0).sort((a, b) => b.at - a.at || b.s.jobs - a.s.jobs).map(x => x.s)
 }
 
-export function titleAt(role: string, titles: string[]): number {
-  const have = new Set(titleWords(role)), size = (t: string) => { const w = titleWords(t); return w.length > 0 && w.every(x => have.has(x)) ? w.length : 0 }
+const BESIDE = new Set(['senior', 'junior', 'staff', 'principal', 'lead', 'associate', 'founding', 'i', 'ii', 'iii', 'iv', 'v', '1', '2', '3', '4', '5'].flatMap(words))
+export function together(role: string, title: string): boolean {
+  const core = (t: string) => titleWords(t.replace(/\bsoftware development engineer\b/gi, 'software engineer')).filter(w => !BESIDE.has(w)), want = core(title)
+  const said = /(?<!\bfound)ing\b/i.test(title) ? role : role.replace(/\b(?!founding)\w{3,}ing\b/gi, 'doing')
+  const either = /([^\s(]+)\s*(?:\/|&|\band\b)\s*([^\s)]+)/gi
+  return want.length === 0 || [said, said.replace(either, '$1'), said.replace(either, '$2')].some((r) => {
+    const parts = r.split(/\s[-–—|]\s|[,(|:]/).map(core), job = parts[0]!.filter(w => w !== 'software' || want.includes(w))
+    return parts.some(p => p.some((_, i) => i + want.length <= p.length && want.every(w => p.slice(i, i + want.length).includes(w))))
+      || (job.at(-1) === want.at(-1) && job.every(w => want.includes(w)) && want.every(w => parts.flat().includes(w)))
+  })
+}
+
+export function titleAt(role: string, titles: string[], near = true): number {
+  const have = new Set(titleWords(role)), size = (t: string) => { const w = titleWords(t); return w.length > 0 && w.every(x => have.has(x)) && (near || together(role, t)) ? w.length : 0 }
   const closest = Math.max(0, ...titles.map(size))
   return closest === 0 ? -1 : titles.findIndex(t => size(t) === closest)
 }

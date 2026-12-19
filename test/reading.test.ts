@@ -4,7 +4,7 @@ import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPo
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
-import { ageOf, aiLines, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
+import { ageOf, aiLines, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt, together } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY, NOW } from './helpers.ts'
 
 test('pay is read the ways postings write it', () => {
@@ -72,6 +72,30 @@ test('a scan shows a fitting posting once, leaves out the rest and says why', as
   assert.deepEqual(first.left_out, { title: 1, 'skip word': 1, place: 1, pay: 1 })
   const second = await scan(hunt, { limit: 10 }, get)
   assert.deepEqual([second.found.length, second.seen_before], [0, 1])
+})
+test('the words of a title have to stand together, or it is another job', () => {
+  for (const [role, title] of [['Senior AI Product Engineer, Growth', 'Product Engineer'], ['Software Engineer, Frontend', 'Frontend Engineer'], ['Founding Backend Engineer', 'Founding Engineer'], ['Senior / Staff Product Designer - Provider', 'Product Designer'], ['UI/UX Designer', 'UX Designer'], ['AI/ML Engineer', 'AI Engineer'], ['Langfuse - Senior Product Designer', 'Product Designer'], ['Director of Product', 'Product Director'], ['Nurse (Registered)', 'Registered Nurse'], ['Principal Software Development Engineer', 'Software Engineer'], ['Senior Full-Stack Developer', 'Fullstack Engineer'], ['Marketing Manager, EMEA', 'Marketing Manager']] as const) assert.ok(together(role, title), `${role} is ${title}`)
+  for (const [role, title] of [['Product Security Engineer', 'Product Engineer'], ['Senior Backend Engineer - Product', 'Product Engineer'], ['Product Marketing Manager', 'Product Manager'], ['Manager, Software Engineering', 'Software Engineer'], ['Sales Operations Manager', 'Sales Manager'], ['Mid-Market Customer Success Manager', 'Marketing Manager'], ['Staff Product Manager, Agents (Former Engineer)', 'Product Engineer']] as const) assert.ok(!together(role, title), `${role} is not ${title}`)
+})
+test('a scan leaves out what was already sent, even saved without a link, and companies at their limit or never wanted', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Product Engineer'], per_company: 2, never: ['Vice'] })
+  const job = (id: number, title: string) => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/x/jobs/${id}`, location: { name: 'Remote' }, content: '' })
+  const get = answerWith({ 'boards/acme': { jobs: [job(1, 'Senior Product Engineer'), job(2, 'Senior Product Engineer, Growth'), job(3, 'Product Engineer II')] }, 'boards/full': { jobs: [job(4, 'Product Engineer')] }, 'boards/vice': { jobs: [job(5, 'Product Engineer')] } })
+  await addBoards(hunt, ['greenhouse/acme', 'greenhouse/full', 'greenhouse/vice'], get)
+  const send = (company: string, role: string) => { const { job: j } = hunt.saveJob({ company, role }, 'agent'); hunt.log({ job_id: j.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }) }
+  send('Acme', 'Sr. Product Engineer'); send('Full', 'Support Lead'); send('Full', 'Accountant')
+  const r = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual(r.found.map(f => [f.role, f.known !== null]).sort(), [['Product Engineer II', false], ['Senior Product Engineer, Growth', true]])
+  assert.deepEqual(r.left_out, { 'already applied to': 1, 'company at its limit': 1, 'never-apply list': 1 })
+})
+test('a posting two months old comes after the fresh ones, whatever its title', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Product Engineer', 'Software Engineer'] })
+  const job = (id: number, title: string, publishedAt: string) => ({ id: `${id}1111111-2222-3333-4444-555555555555`, title, location: 'Remote', publishedAt, jobUrl: `https://jobs.ashbyhq.com/acme/${id}1111111-2222-3333-4444-555555555555` })
+  const get = answerWith({ 'job-board/acme': { jobs: [job(1, 'Product Engineer', '2022-08-10T00:00:00Z'), job(2, 'Software Engineer', '2026-03-03T00:00:00Z'), job(3, 'Product Engineer, Growth', '2026-02-20T00:00:00Z')] } })
+  await addBoards(hunt, ['Acme'], get)
+  assert.deepEqual((await scan(hunt, { limit: 10 }, get)).found.map(f => f.role), ['Product Engineer, Growth', 'Software Engineer', 'Product Engineer'])
 })
 test('someone whose exact title hardly anyone uses sees the plainer ones too, after their own and every time', async () => {
   const { hunt } = aHunt()

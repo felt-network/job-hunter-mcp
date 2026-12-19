@@ -308,6 +308,20 @@ export class Hunt {
     const say = (x: number) => x.toLocaleString('en-US', Number.isInteger(x) ? {} : { minimumFractionDigits: 2 })
     return floor !== null && pay !== null && pay !== undefined && pay < floor ? `It pays at most ${say(pay)} ${per === 'hour' ? 'an hour' : 'a year'} and the floor is ${say(floor)}.` : null
   }
+  private sentTo(company: string): Job[] {
+    const rules = this.rules(), since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
+    return this.all<Job>('select * from jobs where company_key = ? and (applied_at >= ? or (applied_at is null and stage = \'applied\')) order by applied_at desc', companyKey(company), since)
+  }
+  shut(company: string, role: string): 'already applied to' | 'company at its limit' | 'never-apply list' | null {
+    const rules = this.rules(), sent = this.sentTo(company)
+    return rules.never.some(c => companyKey(c) === companyKey(company)) ? 'never-apply list'
+      : sent.some(j => likeness(j.role, role) === 1) ? 'already applied to'
+        : sent.filter(j => j.applied_at !== null).length >= rules.per_company ? 'company at its limit' : null
+  }
+  twin(company: string, role: string): string | null {
+    const j = this.sentTo(company).find(j => likeness(j.role, role) >= 0.8)
+    return j ? `looks like job #${j.id}, ${j.role}, already sent` : null
+  }
   check(n: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour' }): Check {
     const rules = this.rules(), reasons: string[] = []
     let verdict: Check['verdict'] = 'go'
