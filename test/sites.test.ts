@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addBoards, boards, pages, readPosting, scan } from '../src/boards.ts'
+import { openDb } from '../src/db.ts'
+import { Hunt } from '../src/hunt.ts'
+import { fromPage, readRobots, siteHost } from '../src/site.ts'
+
+const NOW = new Date('2026-03-02T12:00:00Z')
+const markup = (title: string, city: string, more: object = {}) => `<html><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title, description: '<p>Run the floor.</p><ul><li>3 years as a manager</li></ul>', datePosted: '2026-02-20', hiringOrganization: { '@type': 'Organization', name: 'BIGDINER INC' }, jobLocation: { '@type': 'Place', address: { addressLocality: city, addressRegion: 'FL', addressCountry: 'US' } }, ...more })}</script></html>`
+const map = (...urls: string[]) => `<urlset>${urls.map(u => `<url><loc>${u}</loc></url>`).join('')}</urlset>`
+function site(files: Record<string, string | number>) {
+  const asked: string[] = []
+  const get = async (u: string | URL | Request) => { const url = String(u); asked.push(url); const f = files[url]; return f === undefined ? new Response('', { status: 404 }) : typeof f === 'number' ? new Response('', { status: f }) : new Response(f) }
+  return { get: get as typeof fetch, asked }
+}
+const hunter = (rules: object = {}) => { const h = new Hunt(openDb(':memory:'), () => NOW); h.setRules({ titles: ['General Manager'], places: ['Tampa, FL'], ...rules }); return h }
+const AT = 'https://jobs.bigdiner.com'
+
+test('robots.txt: the longest rule wins, rules for us beat rules for everyone, and a star matches anything', () => {
+  const all = readRobots('User-agent: *\nDisallow: /search-jobs/\nDisallow: */apply\nAllow: /search-jobs/open$\nSitemap: https://x.com/s.xml')
+  assert.deepEqual([all.may('https://x.com/job/1'), all.may('https://x.com/search-jobs/a'), all.may('https://x.com/search-jobs/open'), all.may('https://x.com/us/job/1/apply')], [true, false, true, false])
+  assert.deepEqual(all.maps, ['https://x.com/s.xml'])
+  assert.equal(readRobots('User-agent: *\nDisallow:\n\nUser-agent: job-hunter-mcp\nDisallow: /').may('https://x.com/job/1'), false)
+  assert.equal(readRobots('User-agent: *\nCrawl-delay: 10\nDisallow: /calc/\nUser-agent: *\nDisallow: /wp-admin/').delay, 10)
+  assert.equal(readRobots('User-agent: OtherBot\nDisallow: /').may('https://x.com/job/1'), true)
+})
+
+test('job sites that don\'t want programs, and addresses inside a home or office, are never opened', () => {
+  for (const u of ['https://acme.wd5.myworkdayjobs.com/Careers', 'https://jobs.smartrecruiters.com/Acme', 'https://www.linkedin.com/jobs/view/1', 'https://www.indeed.com/viewjob?jk=1', 'http://jobs.acme.com', 'https://127.0.0.1/job/1', 'https://printer.local/job/1', 'https://localhost/job/1']) assert.equal(siteHost(u), null, u)
+  assert.equal(siteHost('https://careers.acme.com/search'), 'careers.acme.com')
+})
+
+test('a careers page whose site lists its jobs for search engines is read like any other board', async () => {
+  const hunt = hunter(), near = `${AT}/job/tampa/general-manager/282/1001`, far = `${AT}/job/boise/general-manager/282/1002`, cook = `${AT}/job/tampa/line-cook/282/1003`
+  const { get, asked } = site({ [`${AT}/robots.txt`]: `User-agent: *\nDisallow: /search-jobs/\nSitemap: ${AT}/sitemap.xml`, [`${AT}/sitemap.xml`]: map(AT, `${AT}/category/kitchen/3`, near, far, cook), [near]: markup('General Manager', 'Tampa'), [far]: markup('General Manager', 'Boise'), [cook]: markup('Line Cook', 'Tampa') })
+  const r = await addBoards(hunt, [`Big Diner ${AT}/search-jobs/x`], get)
+  assert.deepEqual([r.added, r.by_hand, boards(hunt).map(b => `${b.ats}/${b.board}`), pages(hunt).length], [['Big Diner (site/jobs.bigdiner.com, 3 open jobs)'], [], ['site/jobs.bigdiner.com'], 0])
+  const before = asked.length, s = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual(s.found.map(f => [f.company, f.role, f.place, f.posted?.slice(0, 10)]), [['Big Diner', 'General Manager', 'Tampa, FL', '2026-02-20']])
+  assert.equal(s.open, 3)
+  assert.deepEqual(asked.slice(before), [near], 'the far one and the cook are never opened')
+  const again = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([again.still.length, asked.length], [1, before + 1], 'a page is read once')
+})
+
+test('a site whose links don\'t say where a job is gets its pages read, and only the near ones are shown', async () => {
+  const hunt = hunter(), links = ['Tampa', 'Reno', 'Boise'].map((c, i) => [`${AT}/us/en/job/R${100 + i}/General-Manager`, markup('General Manager', c)] as const)
+  const { get } = site({ [`${AT}/sitemap.xml`]: `<sitemapindex><sitemap><loc>${AT}/jobs1.xml</loc></sitemap><sitemap><loc>${AT}/post-sitemap.xml</loc></sitemap></sitemapindex>`, [`${AT}/jobs1.xml`]: map(...links.map(l => l[0])), ...Object.fromEntries(links) })
+  await addBoards(hunt, [`Big Diner ${AT}/`], get)
+  const s = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([s.found.map(f => f.place), s.left_out.place, s.later], [['Tampa, FL'], 2, []])
+})
+
+test('a site that shuts programs out, or has no readable postings, stays on the list to look at by hand', async () => {
+  const hunt = hunter(), job = `${AT}/job/general-manager/1001`
+  const shut: Record<string, string | number>[] = [{ [`${AT}/robots.txt`]: 403 }, { [`${AT}/robots.txt`]: 'User-agent: *\nDisallow: /job/', [`${AT}/sitemap.xml`]: map(job), [job]: markup('General Manager', 'Tampa') }, { [`${AT}/sitemap.xml`]: map(job), [job]: '<html>no markup</html>' }]
+  for (const files of shut) assert.equal((await addBoards(hunt, [`Big Diner ${AT}/`], site(files).get)).by_hand.length, 1)
+  assert.deepEqual([boards(hunt).length, pages(hunt).length], [0, 1])
+})
+
+test('a posting\'s own markup gives its pay, whether it is remote, and whether it has ended', () => {
+  const hour = fromPage(markup('Cook', 'Tampa', { baseSalary: { '@type': 'MonetaryAmount', currency: 'USD', value: { minValue: 18, maxValue: 22, unitText: 'HOUR' } } }), `${AT}/job/1`, NOW)!
+  assert.deepEqual(hour.pay, { min: 18, max: 22, currency: 'USD', per: 'hour' })
+  assert.match(hour.text!, /- 3 years as a manager/)
+  assert.equal(fromPage(markup('Cook', 'Tampa', { jobLocationType: 'TELECOMMUTE' }), `${AT}/job/1`, NOW)!.remote, true)
+  assert.equal(fromPage(markup('Cook', 'Tampa', { validThrough: '2026-02-28' }), `${AT}/job/1`, NOW), null)
+})
+
+test('with a town and the whole country in their places, the town comes first and only what is near is opened', async () => {
+  const hunt = hunter({ places: ['Tampa, FL', 'United States'] }), far = Array.from({ length: 30 }, (_, i) => `${AT}/job/boise/general-manager/282/${2000 + i}`), near = `${AT}/job/tampa/general-manager/282/1001`
+  const { get, asked } = site({ [`${AT}/sitemap.xml`]: map(...far, near), ...Object.fromEntries(far.map(u => [u, markup('General Manager', 'Boise')])), [near]: markup('General Manager', 'Tampa') })
+  await addBoards(hunt, [`Big Diner ${AT}/`], get)
+  const before = asked.length, s = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([s.found.map(f => f.place), asked.slice(before)], [['Tampa, FL'], [near]])
+})
+
+test('one posting on an employer\'s own site can be read by its link', async () => {
+  const job = `${AT}/job/general-manager/1001`, { get } = site({ [job]: markup('General Manager', 'Tampa') })
+  assert.equal((await readPosting(get, job, NOW))?.role, 'General Manager')
+  assert.equal(await readPosting(site({ [job]: 500 }).get, job, NOW), null)
+})

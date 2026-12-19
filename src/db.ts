@@ -99,6 +99,8 @@ alter table answers add column about text;
 `, `
 alter table jobs add column notes text;
 alter table jobs add column own text;
+`, `
+create table site_posts (url text primary key, host text not null, listing text not null) strict;
 `]
 
 export type Db = DatabaseSync

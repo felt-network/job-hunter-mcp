@@ -7,6 +7,7 @@ import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { importText, readTable } from './import.ts'
+import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
@@ -29,7 +30,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
 const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have)'}: ${n.have ?? 'NOTHING SAVED COVERS IT'}`
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
-const WORKED_OUT = 60
+const WORKED_OUT = 60, FEW_SITES = 10
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
 export type Context = { hunt: Hunt, sync: CalendarSync, who: string, dashboard: () => string | null, get?: typeof fetch }
@@ -205,7 +206,7 @@ export function hunterServer(c: Context): McpServer {
       const before = hunt.twin(j.company, j.role), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
       return { j: r.job, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, take_back with double ${r.job.id} and keep the other.` : ''}${low(r.job)}` }
     })
-    await Promise.all(lines.filter(x => !x.j.description && x.j.url && postingOf(x.j.url)).map(async (x) => {
+    await Promise.all(lines.filter(x => !x.j.description && x.j.url && (postingOf(x.j.url) || (lines.length <= FEW_SITES && siteHost(x.j.url)))).map(async (x) => {
       const l = await readPosting(get, x.j.url!).catch(() => null)
       if (l?.text) hunt.changeJob(x.j.id, { description: l.text })
       else x.line += '\n  The posting\'s text couldn\'t be read, so none is kept. If you have it, save it as description.'
@@ -450,8 +451,8 @@ const unkept = (prep: string): string => {
     return r.errors.length ? `Problem: ${r.errors.join(' ')}` : `In step. ${r.saved} added or changed, ${r.removed} removed, ${r.busy} other entries read.${r.moved.length ? ` Moved on the calendar by someone: ${r.moved.join(', ')}.` : ''}${r.deleted.length ? ` Deleted from the calendar by someone: ${r.deleted.join(', ')}.` : ''}`
   })
 
-  tool('scan_boards', 'Scan job boards', 'Read companies\' own job boards (Ashby, Greenhouse, Lever, Workable) and return postings that fit the rules and haven\'t been shown before, the closest to their resume first and old ones last. Leaves out jobs they already applied to, companies at their limit and the never list. add: companies to follow, by name or careers link. Decide on every one: save_jobs, or pass. Until then it comes back, in one line, under the new ones. read gives you one posting whole. Hospitals, insurers, universities, governments and most large employers use sites that only open for people: add their careers pages too, and they come back every three days to be looked at by hand. A link to any one posting is enough to follow that company. For other places (LinkedIn, Indeed, referrals) use your own browser or search, then save_jobs.', {
-    add: z.array(z.string()).max(200).optional().describe('Company names, links to their job boards, or a name and its careers page: "Mercy Hospital https://..."'), read: z.array(z.string().url()).max(5).optional().describe('Links to postings on those boards. Gives the whole text of each, and scans nothing'), pass: z.array(z.number().int()).optional().describe('Postings they wouldn\'t want, by the number in [ ]. Scans nothing'), pass_rest: z.boolean().optional().describe('true passes on every posting you were shown and didn\'t save. Scans nothing'), looked: z.array(z.number().int()).optional().describe('Numbers of the careers pages that have been looked at by hand'), remove: z.array(z.string()).optional().describe('As shown by list, like ashby/acme or page/3'), list: z.boolean().optional().describe('true shows the boards being followed, and scans nothing'),
+  tool('scan_boards', 'Scan job boards', 'Read employers\' own job boards and return postings that fit the rules and haven\'t been shown before, the closest to their resume first and old ones last. Leaves out jobs they already applied to, companies at their limit and the never list. add: employers to follow, by name, or by name and the address of the site their jobs are on. Many of the biggest (hotels, restaurant and shop chains, pharmacies, hospitals, delivery) are read only from that address, so find it first: search the web for the employer\'s careers site and open it. Decide on every one: save_jobs, or pass. Until then it comes back, in one line, under the new ones. read gives you one posting whole. A site that can\'t be read goes on a list to look at by hand every three days. A link to any one posting is enough to follow that company. For other places (LinkedIn, Indeed, referrals) use your own browser or search, then save_jobs.', {
+    add: z.array(z.string()).max(200).optional().describe('Employer names, or a name and the site its jobs are on: "Mercy Hospital https://jobs.mercy.example"'), read: z.array(z.string().url()).max(5).optional().describe('Links to postings. Gives the whole text of each, and scans nothing. Works on most employers\' own sites'), pass: z.array(z.number().int()).optional().describe('Postings they wouldn\'t want, by the number in [ ]. Scans nothing'), pass_rest: z.boolean().optional().describe('true passes on every posting you were shown and didn\'t save. Scans nothing'), looked: z.array(z.number().int()).optional().describe('Numbers of the careers pages that have been looked at by hand'), remove: z.array(z.string()).optional().describe('As shown by list, like ashby/acme or page/3'), list: z.boolean().optional().describe('true shows the boards being followed, and scans nothing'),
     ready: z.enum(['tech', 'everyday']).optional().describe('Follows a list of employers that comes with this, then scans them. tech is software companies. everyday is clinics, home care, schools, shops, hotels, apartment buildings, warehouses, vets, charities and news, all over the US, with their office jobs too. Start nearly everyone with one of them'),
     titles: z.array(z.string()).optional().describe('Look for these titles this time instead of the ones in the rules'), days: z.number().int().min(1).max(365).optional().describe('Only postings from the last n days'), again: z.boolean().optional().describe('true shows postings you were already shown'), limit: z.number().int().min(1).max(100).optional().describe('20 if left out'), full: z.boolean().optional().describe('true includes the whole text of each posting. Use a small limit with it'),
   }, { openWorldHint: true }, async (a) => {
@@ -465,7 +466,8 @@ const unkept = (prep: string): string => {
       return [...out, `Passed on ${n}. ${left ? `${left} still to decide.` : 'Nothing left to decide.'}`].join('\n\n')
     }
     if (a.read?.length) {
-      for (const url of a.read) { const l = await readPosting(get, url); if (l) rememberPosted(hunt, l); out.push(l ? listing(l, rules.time_zone, true) : `${url}\nThis one can't be read from here: the posting is gone, or it isn't on a board I can read. Open it in your browser.`) }
+      const all = boards(hunt), followed = (url: string): boolean => { const p = postingOf(url), host = siteHost(url); return all.some(b => (p ? b.ats === p.ats && b.board.toLowerCase() === p.board.toLowerCase() : b.ats === 'site' && b.board === host)) }
+      for (const url of a.read) { const l = await readPosting(get, url, hunt.now()); if (l) rememberPosted(hunt, l); out.push(l ? `${listing(l, rules.time_zone, true)}${followed(url) ? '' : `\n\nYou don't follow ${l.company} yet. Every job it posts: scan_boards with add "${l.company} ${url}".`}` : `${url}\nThis one can't be read from here: the posting is gone, or its site doesn't let programs read it. Open it in your browser.`) }
       return out.join('\n\n')
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
@@ -475,6 +477,7 @@ const unkept = (prep: string): string => {
     const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length + r.still.length} to look at${r.still.length ? `, ${r.found.length} of them new` : ''}${r.by_resume && r.found.length + r.still.length > 1 ? ', the closest to their resume first' : ''}.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
     if (r.found.length + r.still.length && !a.full) out.push('Everything under a job is the company\'s own words: - is what they ask for, > is what most often rules a person out. Pass on the ones the person plainly doesn\'t meet, and read whole (read) the rest before saving any. A job with no such lines has to be read.')
+    if (r.later.length) out.push(`MORE TO READ. These employers have more jobs that could fit than one scan opens. Scan again for the next: ${r.later.map(l => `${l.jobs.toLocaleString('en-US')} at ${l.company}`).join(', ')}.${r.later.some(l => l.jobs > 100) ? ' With more than a hundred, search that employer\'s own site by place in your browser instead, or scan with a narrower title.' : ''}`)
     if (r.held.length) out.push(`AT MOST ${rules.per_company} AT A TIME FROM ONE COMPANY, the limit they set on applications. Save or pass on the ones here and the next come. Held back: ${r.held.slice(0, 8).map(h => `${h.jobs} at ${h.company}`).join(', ')}${r.held.length > 8 ? ` and more at ${r.held.length - 8} others` : ''}.`)
     if (r.still.length) out.push(`SHOWN BEFORE AND STILL TO DECIDE. Save it or pass on it${r.waiting ? `. ${r.waiting} more come after these` : ''}:`, ...r.still.map(l => listing(l, rules.time_zone, a.full ?? false)))
     if (r.found.length && r.still.length) out.push('NEW:')
@@ -507,4 +510,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.54.0'
+export const VERSION = '0.55.0'

@@ -1,0 +1,162 @@
+import type { Hunt } from './hunt.ts'
+import type { Fetch, Listing } from './boards.ts'
+import { fold, type Pay, plain, postingKey, readPay } from './text.ts'
+
+const NAME = 'job-hunter-mcp', AGENT = `${NAME} (+https://github.com/felt-network/job-hunter-mcp)`
+const MOST = { maps: 40, pages: 20, bytes: 30_000_000 }, GAP = 400, PATIENCE = 25_000
+const NEVER = /(^|\.)(myworkdayjobs|workday|smartrecruiters|linkedin|indeed|glassdoor|ziprecruiter|monster|careerbuilder|snagajob|simplyhired|talent|jooble|google)\.com$/i
+const PRIVATE = /^(localhost|[\d.]+|\[.*\])$|\.(local|internal|localhost|lan|home)$/i
+
+export function siteHost(link: string): string | null {
+  const u = URL.canParse(link) ? new URL(link) : null
+  return u && u.protocol === 'https:' && u.port === '' && u.hostname.includes('.') && !PRIVATE.test(u.hostname) && !NEVER.test(u.hostname) ? u.hostname : null
+}
+
+const gaps = new Map<string, number>(), free = new Map<string, number>()
+async function turn(host: string): Promise<void> {
+  const now = Date.now(), at = Math.max(now, free.get(host) ?? 0)
+  free.set(host, at + (gaps.get(host) ?? GAP))
+  if (at > now) await new Promise(r => setTimeout(r, at - now))
+}
+
+async function words(get: Fetch, url: string): Promise<{ status: number, text: string }> {
+  await turn(new URL(url).hostname)
+  const res = await get(url, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': AGENT } })
+  if (!res.ok) return { status: res.status, text: '' }
+  if (Number(res.headers.get('content-length') ?? 0) > MOST.bytes) throw new Error('its list of jobs is too big to read')
+  return { status: res.status, text: await res.text() }
+}
+
+export type Robots = { may: (url: string) => boolean, maps: string[], delay: number }
+export function readRobots(text: string): Robots {
+  const groups: { agents: string[], rules: { allow: boolean, path: string }[], delay: number }[] = [], maps: string[] = []
+  let open = false
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const m = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(?:#.*)?$/i.exec(line)
+    if (!m) continue
+    const key = m[1]!.toLowerCase(), value = m[2]!
+    if (key === 'sitemap') maps.push(value)
+    else if (key === 'user-agent') { if (!open) groups.push({ agents: [], rules: [], delay: 0 }); groups.at(-1)!.agents.push(value.toLowerCase()); open = true }
+    else if (key === 'crawl-delay') { open = false; if (groups.length) groups.at(-1)!.delay = Number(value) || 0 }
+    else if (key === 'allow' || key === 'disallow') { open = false; if (value && groups.length) groups.at(-1)!.rules.push({ allow: key === 'allow', path: value }) }
+  }
+  const named = groups.filter(g => g.agents.some(a => a !== '*' && NAME.startsWith(a))), ours = named.length ? named : groups.filter(g => g.agents.includes('*')), rules = ours.flatMap(g => g.rules)
+  const hits = (path: string, at: string): boolean => new RegExp(`^${path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$')}`).test(at)
+  return { maps, delay: Math.max(0, ...ours.map(g => g.delay)), may: (url) => {
+    const u = new URL(url), at = u.pathname + u.search
+    const best = rules.filter(r => hits(r.path, at)).sort((a, b) => b.path.length - a.path.length || Number(b.allow) - Number(a.allow))[0]
+    return best?.allow ?? true
+  } }
+}
+
+async function robotsOf(get: Fetch, host: string): Promise<Robots> {
+  const { status, text } = await words(get, `https://${host}/robots.txt`)
+  if (status >= 400 && status !== 404 && status !== 410) throw new Error(`it doesn't let programs in (answered ${status})`)
+  const robots = readRobots(text)
+  if (robots.delay * 1000 > GAP) { gaps.set(host, robots.delay * 1000); free.set(host, Date.now() + robots.delay * 1000) }
+  return robots
+}
+
+const family = (host: string): string => host.split('.').slice(-2).join('.')
+const JOB = /\/(jobs?|job-?details?|positions?|openings?|vacanc(y|ies)|requisitions?)\//i
+const OTHER_MAP = /(^|[/_-])(posts?|pages?|categor(y|ies)|tags?|authors?|articles?|blogs?|news|events?|images?|videos?|locations?|search)([._-]|$)|[-_](?!en)[a-z]{2}([-_][a-z]{2})?\.xml/i
+const ID = /^(?=.*\d)[\da-f-]{8,}$|^[a-z]{0,4}-?\d[\d-]*$/i
+const linkWords = (url: string): string => new URL(url).pathname.split('/').filter(x => x && !ID.test(x) && !JOB.test(`/${x}/`)).map(x => { try { return decodeURIComponent(x) } catch { return x } }).join(' ').replace(/[-_+.,]+/g, ' ')
+
+type Links = { links: string[], may: (url: string) => Promise<boolean> }
+const FRESH = 6 * 3_600_000, lately = new WeakMap<Fetch, Map<string, { at: number, got: Promise<Links> }>>()
+export async function siteLinks(get: Fetch, host: string): Promise<Links> {
+  const mine = lately.get(get) ?? lately.set(get, new Map()).get(get)!, last = mine.get(host)
+  if (last && Date.now() - last.at < FRESH) return last.got
+  const got = readLinks(get, host)
+  mine.set(host, { at: Date.now(), got }); got.catch(() => mine.delete(host))
+  return got
+}
+async function readLinks(get: Fetch, host: string): Promise<Links> {
+  const known = new Map<string, Promise<Robots>>(), robots = (h: string) => known.get(h) ?? known.set(h, robotsOf(get, h)).get(h)!
+  const may = async (url: string): Promise<boolean> => siteHost(url) !== null && family(new URL(url).hostname) === family(host) && (await robots(new URL(url).hostname)).may(url)
+  const todo = (await robots(host)).maps, seen = new Set<string>(), links = new Set<string>()
+  if (todo.length === 0) todo.push(`https://${host}/sitemap.xml`)
+  while (todo.length && seen.size < MOST.maps) {
+    const map = todo.shift()!
+    if (seen.has(map) || !await may(map)) continue
+    seen.add(map)
+    const { text } = await words(get, map)
+    const inside = [...text.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)].map(m => m[1]!.replace(/&amp;/g, '&')).filter(u => URL.canParse(u))
+    if (/<sitemapindex/i.test(text)) todo.push(...inside.filter(u => !OTHER_MAP.test(new URL(u).pathname)))
+    else for (const u of inside) if (JOB.test(new URL(u).pathname) && /\d/.test(new URL(u).pathname)) links.add(u)
+  }
+  return { links: [...links], may }
+}
+
+function* postings(x: unknown): Generator<any> {
+  if (Array.isArray(x)) for (const y of x) yield* postings(y)
+  else if (x && typeof x === 'object') { if ([(x as any)['@type']].flat().includes('JobPosting')) yield x; else for (const y of Object.values(x)) yield* postings(y) }
+}
+const some = (x: unknown): string | null => (typeof x === 'string' || typeof x === 'number') && String(x).trim() ? plain(String(x)) : null
+const day = (x: unknown): string | null => { const t = Date.parse(some(x) ?? ''); return Number.isNaN(t) ? null : new Date(t).toISOString() }
+function payOf(b: any): Pay | null {
+  const v = b?.value ?? {}, per = /hour/i.test(v.unitText ?? b?.unitText ?? '') ? 'hour' : /year|annual/i.test(v.unitText ?? b?.unitText ?? '') ? 'year' : null
+  const low = Number(v.minValue ?? v.value ?? (typeof v === 'object' ? NaN : v)), high = Number(v.maxValue ?? low)
+  return per && low > 0 && high >= low ? { min: low, max: high, currency: some(b.currency ?? v.currency) ?? 'USD', per } : null
+}
+export function fromPage(html: string, url: string, now: Date): Listing | null {
+  for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    let data: unknown
+    try { data = JSON.parse(m[1]!.replace(/[\u0000-\u001f]+/g, ' ')) } catch { continue }
+    for (const j of postings(data)) {
+      const role = some(j.title), text = some(j.description), ends = Date.parse(j.validThrough ?? '')
+      if (!role || !text || ends < now.getTime()) continue
+      const at = [j.jobLocation].flat().map((l: any) => l?.address).map((a: any) => typeof a === 'string' ? a : [some(a?.addressLocality), some(a?.addressRegion?.name ?? a?.addressRegion)].filter(Boolean).join(', ') || some(a?.addressCountry?.name ?? a?.addressCountry) || '').filter(Boolean)
+      return { key: postingKey(url), company: some(j.hiringOrganization?.name ?? j.hiringOrganization) ?? family(new URL(url).hostname), role, url, place: [...new Set(at)].join(' / '), remote: /telecommute/i.test(String(j.jobLocationType ?? '')) ? true : null, posted: day(j.datePosted), pay: payOf(j.baseSalary) ?? readPay(text), text }
+    }
+  }
+  return null
+}
+
+export async function pageAt(get: Fetch, url: string, now: Date): Promise<Listing | null> {
+  const host = siteHost(url)
+  if (!host || !(await robotsOf(get, host)).may(url)) return null
+  const { text } = await words(get, url)
+  return fromPage(text, url, now)
+}
+
+const KEEP = 'insert into site_posts (url, host, listing) values (?,?,?) on conflict (url) do update set listing = excluded.listing'
+export async function trySite(hunt: Hunt, get: Fetch, host: string): Promise<number | null> {
+  try {
+    const { links, may } = await siteLinks(get, host)
+    for (const url of [links[links.length >> 1], links[0], links.at(-1)]) {
+      const l = url && await may(url) ? fromPage((await words(get, url)).text, url, hunt.now()) : null
+      if (l) { hunt.db.prepare(KEEP).run(l.url, host, JSON.stringify(l)); return links.length }
+    }
+  }
+  catch { return null }
+  return null
+}
+
+export type SiteScan = { list: Listing[], open: number, keys: string[], other_title: number, other_place: number, later: number }
+export async function readSite(hunt: Hunt, get: Fetch, host: string, wants: { title: (words: string) => boolean, place: (words: string) => boolean, near: string[] }): Promise<SiteScan> {
+  const { links, may } = await siteLinks(get, host), start = Date.now(), db = hunt.db
+  const all = new Set(links), put = db.prepare(KEEP), drop = db.prepare('delete from site_posts where url = ?')
+  const had = new Map((db.prepare('select url, listing from site_posts where host = ?').all(host) as { url: string, listing: string }[]).map(r => [r.url, JSON.parse(r.listing) as Listing | null]))
+  for (const url of had.keys()) if (!all.has(url)) { drop.run(url); had.delete(url) }
+  const right = links.map(url => ({ url, words: linkWords(url) })).filter(l => wants.title(l.words))
+  const placed = [...had.values()].filter(l => l !== null && l.place !== ''), named = placed.filter(l => ` ${fold(linkWords(l!.url))} `.includes(` ${fold(l!.place.split(/,| \/ /)[0]!)} `)).length
+  const near = wants.near.length > 0 ? right.filter(l => wants.place(l.words)) : right, here = named * 2 > placed.length ? near : [...new Set([...near, ...right])]
+  const list: Listing[] = []
+  let read = 0, later = 0
+  for (const { url } of here) {
+    let l = had.get(url)
+    if (l === undefined) {
+      if (read >= MOST.pages || Date.now() - start > PATIENCE) { later++; continue }
+      if (!await may(url)) continue
+      read++
+      const { status, text } = await words(get, url)
+      if (status === 429 || status === 403) { later++; read = MOST.pages; continue }
+      l = fromPage(text, url, hunt.now())
+      put.run(url, host, JSON.stringify(l))
+    }
+    if (l) list.push(l)
+  }
+  return { list, open: links.length, keys: links.map(postingKey), other_title: links.length - right.length, other_place: right.length - here.length, later }
+}
