@@ -45,7 +45,7 @@ export async function main(argv: string[]): Promise<void> {
   if (command === 'import') {
     if (!positionals[1]) throw new Error('Which file? job-hunter-mcp import applications.csv')
     const r = importText(hunt, readFileSync(positionals[1], 'utf8'))
-    console.log(`${r.made} jobs brought in.${r.already ? ` ${r.already} were already here.` : ''}${r.answers ? ` ${r.answers} answers saved.` : ''}${r.skipped.length ? `\nLeft out:\n  ${r.skipped.join('\n  ')}` : ''}`)
+    console.log(`${r.made} ${r.made === 1 ? 'job' : 'jobs'} brought in.${r.already ? ` ${r.already} were already here.` : ''}${r.answers ? ` ${r.answers} answers saved.` : ''}${r.skipped.length ? `\nLeft out:\n  ${r.skipped.join('\n  ')}` : ''}`)
     return
   }
   if (command === 'export') { process.stdout.write(v.csv ? exportCsv(hunt) : `${JSON.stringify(exportJson(hunt), null, 2)}\n`); return }

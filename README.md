@@ -110,7 +110,7 @@ There are two ready-made prompts too, `set_up` and `daily`. [PLAYBOOK.md](PLAYBO
 It's one folder on your computer, `~/.job-hunter`. There's no account and no tracking, and nothing is sent to us.
 
 - It talks to the job boards you follow and the calendar you connect. Your agent sees what it reads through the tools, and so does whoever runs your agent's model.
-- Calendar passwords are in `~/.job-hunter/credentials.json`, readable only by you. They aren't encrypted. They're never shown to your agent or put in an export.
+- Calendar passwords are in `~/.job-hunter/credentials.json`, readable only by you (on Windows, that depends on your user folder being private, which is the default). They aren't encrypted. They're never shown to your agent or put in an export.
 - The dashboard only answers on your own computer. To open it from your phone, set `JOB_HUNTER_TOKEN` to a long random string and run `serve --host 0.0.0.0` on a network you trust. That link isn't encrypted, so something like Tailscale is better.
 - `job-hunter-mcp export` gives you all of it, as JSON or a spreadsheet.
 

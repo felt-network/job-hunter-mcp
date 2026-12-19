@@ -58,7 +58,7 @@ test('a meeting goes onto Google once, follows a move made there, and comes off 
   const { hunt } = aHunt(), g = fakeGoogle(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
   const sync = new CalendarSync(hunt, vault, l => new Google(l as never, g.get))
   await sync.connect({ kind: 'google', client_id: 'c', client_secret: 's', refresh_token: 'r', calendar: 'primary', name: 'Google Calendar' })
-  assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600)
   const m = hunt.book({ title: 'Acme', starts: '2026-03-05T11:00', minutes: 30, who: 'agent' })
   await sync.sync(); await sync.sync()
   assert.equal(g.events.size, 1)
