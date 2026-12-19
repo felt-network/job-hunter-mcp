@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { boards, type Fetch, appliedAt, addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { opened, boards, type Fetch, appliedAt, addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -352,6 +352,22 @@ test('a town is the same town with its state in letters or in full, and accounti
   hunt.setRules({ titles: ['Accounting Manager'], places: [] })
   assert.deepEqual(['Accounting Manager', 'Senior Accounting Manager', 'Key Account Manager'].map(r => fit(r, 'Remote')), [true, true, false])
 })
+test('opening a posting is not deciding on it', () => {
+  const { hunt } = aHunt(), l = { key: 'greenhouse:1', company: 'Acme', role: 'Welder', url: 'https://job-boards.greenhouse.io/acme/jobs/1', place: 'Reno', remote: null, posted: null, pay: null, text: null }
+  const no = opened(hunt, l); assert.ok(no); assert.deepEqual(openPostings(hunt).map(o => o.no), [no]); assert.equal(opened(hunt, l), no)
+  passOn(hunt, [no!]); assert.equal(opened(hunt, l), null); assert.equal(openPostings(hunt).length, 0)
+})
+
+test('a list just read is not asked for again, and a site that says slow down is left alone', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ titles: ['Welder'] }); let asked = 0, busy = false
+  const get = (async () => { asked++; return busy ? new Response('', { status: 429 }) : Response.json({ jobs: [1, 2, 3].map(id => ({ id, title: 'Welder', content: 'Weld gates', location: { name: 'Reno' }, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}` })) }) }) as unknown as Fetch
+  for (const x of 'abcdefghijklmnopqrst') hunt.db.prepare('insert into boards (ats, board, company, added_at) values (?,?,?,?)').run('greenhouse', x, x.toUpperCase(), hunt.now().toISOString())
+  const one = await scan(hunt, { limit: 2, reuse: true }, get); assert.deepEqual([asked, one.read, one.kept], [20, 20, 0])
+  const two = await scan(hunt, { limit: 2, reuse: true }, get); assert.deepEqual([asked, two.read, two.kept], [20, 20, 20]); assert.equal(two.open, one.open)
+  busy = true; asked = 0
+  const r = await scan(hunt, { limit: 2 }, get); assert.ok(asked <= 8); assert.deepEqual([r.read, r.unread, r.failed.length, r.slow_down], [0, 20, 0, true])
+})
+
 test('employers applied to before can all be followed, and a scan that runs out of time says what is left', async () => {
   const { hunt } = aHunt(); hunt.setRules({ titles: ['Welder'], never: ['Badco'] })
   const put = (company: string, url: string, sent = true) => { const id = hunt.saveJob({ company, role: 'Welder', url }, 'agent').job.id; if (sent) hunt.log({ job_id: id, kind: 'applied', text: 'Thank you', who: 'agent' }) }

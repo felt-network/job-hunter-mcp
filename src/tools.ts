@@ -2,7 +2,7 @@ import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
-import { appliedAt, addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
+import { appliedAt, opened, addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { endsAt, insights, insightsText, quietBefore, talks } from './insights.ts'
@@ -507,16 +507,16 @@ const unkept = (prep: string): string => {
     }
     if (a.read?.length) {
       const all = boards(hunt), followed = (url: string): boolean => { const p = postingOf(url), host = siteHost(url); return all.some(b => (p ? b.ats === p.ats && b.board.toLowerCase() === p.board.toLowerCase() : b.ats === 'site' && b.board === host)) }
-      for (const url of a.read) { const l = await readPosting(get, url, hunt.now()); if (l) rememberPosted(hunt, l); out.push(l ? `${listing(l, rules.time_zone, true)}${followed(url) ? '' : `\n\nYou don't follow ${l.company} yet. Every job it posts: scan_boards with add "${l.company} ${url}".`}` : `${url}\nThis one can't be read from here: the posting is gone, or its site doesn't let programs read it. Open it in your browser.`) }
+      for (const url of a.read) { const l = await readPosting(get, url, hunt.now()), no = l ? opened(hunt, l) : null; out.push(l ? `${listing(no === null ? l : { ...l, no }, rules.time_zone, true)}${no === null ? '' : `\n\nStill to decide: save_jobs, or pass ${no}.`}${followed(url) ? '' : `\n\nYou don't follow ${l.company} yet. Every job it posts: scan_boards with add "${l.company} ${url}".`}` : `${url}\nThis one can't be read from here: the posting is gone, or its site doesn't let programs read it. Open it in your browser.`) }
       return out.join('\n\n')
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
     const due = pagesDue(hunt), hand = [...(due.length ? [byHand(due)] : []), ...toSearch(hunt)]
     if (boards(hunt).length === 0) return [...out, ...hand, ...(pages(hunt).length ? [] : ['No boards are being followed yet. Start with ready: tech for software work, everyday for anything else. Then add companies by name, and the careers pages of big local employers.'])].join('\n\n')
     if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
-    const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
+    const r = await scan(hunt, { limit: a.limit ?? 20, reuse: true, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     const more = appliedAt(hunt).length
-    out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.unread ? ` ${r.unread} NOT READ YET, because one scan stops after about 40 seconds. Scan again for those.` : ''}${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length + r.still.length} to look at${r.still.length ? `, ${r.found.length} of them new` : ''}${r.by_resume && r.found.length + r.still.length > 1 ? ', the closest to their resume first' : ''}.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
+    out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.kept ? ` ${r.kept} of them were read in the last 20 minutes and weren't asked again.` : ''}${r.unread ? ` ${r.unread} NOT READ YET, because ${r.slow_down ? 'a job site asked for a pause. Scan again in five minutes' : 'one scan stops after about 40 seconds. Scan again'} for those.` : ''}${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length + r.still.length} to look at${r.still.length ? `, ${r.found.length} of them new` : ''}${r.by_resume && r.found.length + r.still.length > 1 ? ', the closest to their resume first' : ''}.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
     if (r.found.length + r.still.length && !a.full) out.push('Everything under a job is the company\'s own words: - is what they ask for, > is what most often rules a person out. Pass on the ones the person plainly doesn\'t meet, and read whole (read) the rest before saving any. A job with no such lines has to be read.')
     if (more > 2) out.push(`THEY'VE APPLIED TO ${more} EMPLOYERS WHOSE JOB LISTS CAN BE READ AND AREN'T FOLLOWED. They were worth applying to once, and they'll post again. scan_boards with ready: applied follows them all.`)
     if (r.later.length) out.push(`MORE TO READ. These employers have more jobs that could fit than one scan opens. Scan again for the next: ${r.later.map(l => `${l.jobs.toLocaleString('en-US')} at ${l.company}`).join(', ')}.${r.later.some(l => l.jobs > 100) ? ' With more than a hundred, search that employer\'s own site by place in your browser instead, or scan with a narrower title.' : ''}`)
@@ -559,4 +559,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.71.0'
+export const VERSION = '0.72.0'
