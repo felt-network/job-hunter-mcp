@@ -1,4 +1,4 @@
-import { basicAnswer } from './basics.ts'
+import { basicAnswer, boxFor } from './basics.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
@@ -228,14 +228,19 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
 
 const HEARD = /\bhow did you (first )?(hear|learn|find)\b|\bwhere did you (first )?(hear|learn|find)\b/i
 const FILE = /\b(resume|cv|curriculum vitae|cover letter)\b/i
-export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null): (FormQuestion & { answer: string | null, from: string | null, sure: boolean, file: boolean })[] {
+type Match = { answer: string | null, from: string | null, sure: boolean }
+export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null })[] {
   const saved = hunt.answers()
-  return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
-    const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), basic = file ? null : basicAnswer(q.question, saved)
-    if (foundOn && HEARD.test(q.question)) return { ...q, file, answer: foundOn, from: 'where this job was found', sure: true }
-    if (basic !== undefined) return { ...q, file, answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: basic?.sure ?? false }
+  const match = (q: FormQuestion): Match => {
+    if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
+    const basic = basicAnswer(q.question, saved)
+    if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: basic?.sure ?? false }
     const best = hunt.findAnswers(q.question, 0.5, 1)[0]
-    return { ...q, file, answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
+    return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
+  }
+  return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
+    const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), m = file ? { answer: null, from: null, sure: false } : match(q)
+    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null }
   })
 }
 

@@ -45,3 +45,20 @@ export function basicAnswer<A extends Saved>(question: string, saved: A[]): { an
   const a = of(b.key)
   return a ? { answer: a.answer, from: a, sure: b.sure } : null
 }
+
+const STATES = new Map('AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming'.split(',').map(s => [fold(s.slice(0, 2)), fold(s.slice(3))]))
+const US = /^(the )?(u ?s( ?a)?|united states( of america)?( u ?s( ?a)?)?)$/
+const holds = (long: string, short: string) => ` ${long} `.includes(` ${short} `)
+
+export function boxFor(answer: string, boxes: string[], sure: boolean): string | null {
+  const a = fold(answer), folded = boxes.map(b => ({ b, f: fold(b) })), only = (of: typeof folded) => (of.length === 1 ? of[0]!.b : null)
+  const same = folded.find(x => x.f === a)
+  const yes = /^(yes|no)\b/.exec(a)?.[1]
+  if (same && (sure || !yes)) return same.b
+  const rest = a.replace(/^(yes|no) ?/, '')
+  if (folded.some(x => /^(yes|no)\b/.test(x.f))) return yes && sure ? only(folded.filter(x => x.f === yes)) ?? only(folded.filter(x => x.f.startsWith(`${yes} `))) : null
+  if (US.test(a)) return only(folded.filter(x => US.test(x.f)))
+  const state = fold(answer.split(',')[1] ?? answer), name = STATES.get(state) ?? state, inStates = folded.filter(x => x.f === name || STATES.get(x.f) === name)
+  if (inStates.length === 1 && [...STATES.values()].includes(name)) return inStates[0]!.b
+  return rest.length < 3 ? null : only(folded.filter(x => x.f.length > 2 && (holds(x.f, rest) || holds(rest, x.f))))
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basicAnswer, basicOf, missingBasics } from '../src/basics.ts'
+import { basicAnswer, basicOf, boxFor, missingBasics } from '../src/basics.ts'
 
 const saved = [['Full name', 'Dana Reyes'], ['City and state', 'Columbus, OH'], ['Are you legally authorized to work in the United States?', 'Yes'], ['Will you now or in the future require visa sponsorship?', 'No'], ['Desired salary', '95,000'], ['Are you at least 18 years old?', 'Yes']].map(([question, answer]) => ({ question: question!, answer: answer! }))
 const said = (q: string) => { const a = basicAnswer(q, saved); return a && [a.answer, a.sure] }
@@ -25,4 +25,19 @@ test('what every form asks and nobody has answered yet is named, and stops being
   assert.ok(left.includes('Email') && left.includes('Phone') && !left.includes('Full name') && !left.includes('City and state') && !left.some(q => /18|relatives/.test(q)))
   assert.ok(missingBasics([]).find(b => b.question === 'Phone')!.private)
   assert.deepEqual(missingBasics(missingBasics([]).map(b => ({ question: b.question, answer: 'x' }))), [])
+})
+test('the box to tick is named when it is certain, and never guessed', () => {
+  const yn = ['Yes', 'No']
+  assert.equal(boxFor('Yes, US citizen', yn, true), 'Yes')
+  assert.equal(boxFor('Yes, US citizen', yn, false), null)
+  assert.equal(boxFor('No', yn, false), null)
+  assert.equal(boxFor('Yes, US citizen', ['US Citizen', 'Green Card Holder', 'H1B Visa'], false), 'US Citizen')
+  assert.equal(boxFor('No', ['Yes, I will need it in the future.', 'No, I am authorized to work.'], true), 'No, I am authorized to work.')
+  assert.equal(boxFor('No', ['Yes', 'No, but I am willing to.', 'No, and I am not willing to.'], true), null)
+  assert.equal(boxFor('OH', ['N/A', 'Ohio', 'Oklahoma'], true), 'Ohio')
+  assert.equal(boxFor('Columbus, Ohio', ['OH', 'OK'], true), 'OH')
+  assert.equal(boxFor('United States', ['United Kingdom', 'United States of America', 'United States Minor Outlying Islands'], true), 'United States of America')
+  assert.equal(boxFor('she/her', ['He/him/his', 'She/her/hers'], true), 'She/her/hers')
+  assert.equal(boxFor('Referral', ['Employee Referral', 'Customer Referral'], true), null)
+  assert.equal(boxFor('LinkedIn', ['Indeed', 'Other'], true), null)
 })

@@ -174,7 +174,14 @@ export function hunterServer(c: Context): McpServer {
           const need = asked.filter(q => q.required && q.answer === null && !q.file)
           if (form.ai_lines.length) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(`The form has a line about AI or the applicant's own words. Read it, and if it rules you out, the person writes those answers themselves: ${form.ai_lines.map(l => `"${l}"`).join(' ')}`) }
           extra.push(`The form asks ${asked.length} questions. ${need.length ? `${need.length} required ones have no saved answer. For facts, look in the resume, then ask_person. For anything about what they think, want or like, ask_person:` : 'Every required one has a saved answer.'}`)
-          extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${q.file ? ' → a file you attach' : q.answer === null ? (q.required ? ' → NO SAVED ANSWER' : '') : ` → ${q.sure ? '' : `CLOSE, check it fits: "${q.from}" is `}${private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)}`}`), ''))
+          const say = (q: typeof asked[number]) => {
+            if (q.file) return ' → a file you attach'
+            if (q.answer === null) return q.required ? ' → NO SAVED ANSWER' : ''
+            const words = private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)
+            if (q.box !== null) return ` → ${q.sure ? '' : `CLOSE, check it fits "${q.from}": `}${q.box}`
+            return q.sure && !q.choices.length ? ` → ${words}` : ` → ${q.sure ? '' : 'CLOSE, check it fits: '}"${q.from}" is ${words}${q.choices.length ? '. Pick the box that is true, or ask' : ''}`
+          }
+          extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${say(q)}`), ''))
         }
       }
       catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
