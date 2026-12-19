@@ -127,7 +127,7 @@ export function flow(rows: Outcome[], cutoff: string, upcoming: Set<number>): { 
   }
   const LABEL: Record<string, [string, number]> = {
     sent: ['Applied', 0], talking: ['A person wrote back', 1], interview: ['Reached an interview', 2], offer: ['Got an offer', 3],
-    accepted: ['Accepted', 4], open: ['Still going', 4], waiting: ['Waiting', 4], no: ['They said no', 4], stopped: ['You stopped', 4], quiet: ['Gone quiet', 4],
+    accepted: ['Accepted', 4], open: ['Still going', 4], waiting: ['Waiting', 4], no: ['They said no', 4], stopped: ['Called off or closed', 4], quiet: ['Gone quiet', 4],
   }
   const list = [...links].map(([k, n]) => { const [from, to] = k.split('|') as [string, string]; return { from, to, n } })
   const size = (id: string) => (id === 'sent' ? rows.length : list.filter(l => l.to === id).reduce((a, l) => a + l.n, 0))
@@ -167,13 +167,17 @@ export function talks(hunt: Hunt, cutoff: string): Talk[] {
 }
 export const finished = (all: Talk[]): Talk[] => all.filter(t => t.end !== 'open')
 export const ENOUGH_TALKS = 5
+export function endsAt(all: Talk[]): { no: number, first: number, where: 'first' | 'later' | null } {
+  const no = all.filter(t => t.end === 'no'), first = no.filter(t => t.times === 1).length
+  return { no: no.length, first, where: no.length < 4 ? null : first / no.length >= 0.6 ? 'first' : first / no.length <= 0.4 ? 'later' : null }
+}
 
 export const QUIET_DEFAULT = 30
 
 export function insights(hunt: Hunt) {
-  const rows = outcomes(hunt), now = hunt.now(), curve = replyCurve(rows, now), quietAfter = curve.most ?? QUIET_DEFAULT
+  const rows = outcomes(hunt), now = hunt.now(), curve = replyCurve(rows, now), quietAfter = curve.most ?? QUIET_DEFAULT, met = new Set(hunt.allEvents().filter(e => e.kind === 'interviewed').map(e => e.job_id))
   return {
-    sent: rows.length, heard: rows.filter(o => o.heard).length, forward: rows.filter(o => o.forward).length, interviews: rows.filter(o => o.interview).length, offers: rows.filter(o => o.offer).length,
+    sent: rows.length, heard: rows.filter(o => o.heard).length, forward: rows.filter(o => o.forward).length, interviews: rows.filter(o => o.interview).length, met: rows.filter(o => met.has(o.job.id)).length, offers: rows.filter(o => o.offer).length,
     curve, quiet_after: quietAfter, quiet_is_measured: curve.most !== null,
     rates: ratesBy(rows, now, hunt.rules().titles, windowFor(curve)), flow: flow(rows, quietBefore(now, quietAfter), hunt.upcomingJobs()), weeks: weeks(hunt, rows, 16), talks: talks(hunt, quietBefore(now, quietAfter)),
     first_sent: rows.length ? rows.reduce((a, o) => (o.sent < a ? o.sent : a), rows[0]!.sent) : null,
@@ -187,6 +191,8 @@ function talksText(all: Talk[]): string[] {
   if (all.length === 0) return []
   const out: string[] = [], over = finished(all), n = (e: Talk['end']) => over.filter(t => t.end === e).length, blank = all.filter(t => t.asked === null)
   out.push(`After talking to someone: ${all.length} ${all.length === 1 ? 'company' : 'companies'}, ${over.length} finished: ${n('no')} said no, ${n('quiet')} went quiet, the person stopped ${n('stopped')}, ${n('offer')} made an offer.${over.length >= ENOUGH_TALKS && n('offer') === 0 ? ' The interviews look like the part to work on now.' : ''}`)
+  const at = endsAt(all)
+  if (at.where) out.push(`  ${at.first} of the ${at.no} noes came after a single talk, so ${at.where === 'first' ? 'the first call is the one to practice with them' : 'the later rounds are the ones to practice with them'}. This counts the talks logged, so log every round as its own interviewed.`)
   if (blank.length) out.push(`  Nothing is saved about what these asked: ${blank.slice(0, 8).map(t => `#${t.job_id} ${t.company}`).join(', ')}. Ask the person about the latest one while they still remember it. Save it with log_event, kind note, asked.`)
   return out
 }

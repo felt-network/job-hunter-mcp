@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { importData, type ImportFile } from '../src/import.ts'
-import { insights, insightsText, outcomes, quietBefore, replyCurve, wilson } from '../src/insights.ts'
+import { endsAt, insights, insightsText, outcomes, quietBefore, replyCurve, wilson } from '../src/insights.ts'
 import { aHunt } from './helpers.ts'
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString()
@@ -73,4 +73,12 @@ test('after the talks: who said no and how soon, and what they asked can be adde
   assert.match(insightsText(insights(hunt)), /6 companies, 5 finished: 5 said no.*part to work on[^]*Nothing is saved about what these asked: #/)
   const { job } = hunt.saveJob({ company: 'New', role: 'Engineer' }, 'agent')
   assert.throws(() => hunt.theyAsked(job.id, 'Why?'), /talked to New yet/)
+})
+
+test('where the noes come: after one talk, or after getting further, and nothing said on too few', () => {
+  const talk = (end: 'no' | 'open', times: number) => ({ job_id: 1, company: 'A', role: 'B', at: '', times, said: '', asked: null, end, days: null })
+  assert.deepEqual(endsAt([talk('no', 1), talk('no', 1), talk('no', 1), talk('no', 2), talk('open', 1)]), { no: 4, first: 3, where: 'first' })
+  assert.equal(endsAt([talk('no', 2), talk('no', 3), talk('no', 2), talk('no', 1)]).where, 'later')
+  assert.equal(endsAt([talk('no', 1), talk('no', 1), talk('no', 2), talk('no', 2)]).where, null)
+  assert.equal(endsAt([talk('no', 1), talk('no', 1), talk('no', 1)]).where, null)
 })

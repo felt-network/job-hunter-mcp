@@ -207,7 +207,7 @@ function Waiting({ s }: { s: State }) {
   const week = i.weeks.at(-1)!
   return (
     <section class="numbers" aria-label="The hunt in numbers">
-      <p>{list([`${week.sent.toLocaleString()} sent this week`, `${s.counts.waiting.toLocaleString()} waiting to hear`, ...(i.interviews > 0 ? [`${i.interviews.toLocaleString()} reached an interview`] : [])])}. <a href="#/working">See what's working</a></p>
+      <p>{list([`${week.sent.toLocaleString()} sent this week`, `${s.counts.waiting.toLocaleString()} waiting to hear`, ...(i.interviews > 0 ? [`${i.interviews.toLocaleString()} reached an interview`] : [])])}. <a href="#/working">See your results</a></p>
       {!s.demo && <p class="read">{s.mail_read === null ? 'Your agent hasn\'t read your email yet, so replies and rejections may be missing. Ask it to, in your chat.' : daysSince(s.mail_read, s.now) >= 3 ? `Your mailbox was last read ${since(s.mail_read, s.now)} ago, so something may be missing. Ask your agent to read it.` : `Counted from your mailbox, read ${since(s.mail_read, s.now) === 'just now' ? 'just now' : `${since(s.mail_read, s.now)} ago`}.`}</p>}
     </section>
   )
@@ -244,7 +244,7 @@ export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
   return (!sending && s.rules.agent_replies !== 'itself') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
-type About = { job: Job | null, key: string, el: ComponentChildren, write?: boolean }
+type About = { job: Job | null, key: string, el: ComponentChildren, write?: boolean, now?: boolean }
 const byJob = (list: About[]): About[][] => {
   const groups = new Map<number | string, About[]>()
   for (const a of list) { const k = a.job?.id ?? a.key, g = groups.get(k); if (g) g.push(a); else groups.set(k, [a]) }
@@ -305,15 +305,15 @@ export function Today({ s }: { s: State }) {
   const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}nothing is due today.` : `${hi}nothing needs you right now.`
   const quick = quickOnes(s), folded = foldedOnes(s, quick), answered = (d: Done) => setDone([...done.filter(x => x.id !== d.id), d])
   const about: About[] = [
-    ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
+    ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, now: t.due !== null && dateKey(t.due) <= dateKey(s.now), el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
     ...settled.filter(x => !s.tasks.some(t => t.id === x.id)).map(t => ({ job: t.job, key: `x${t.id}`, el: <Settled key={`x${t.id}`} t={t} onUndo={() => setSettled(settled.filter(x => x.id !== t.id))} /> })),
-    ...s.asks.filter(a => a.kind === 'reply').map(a => ({ job: single(a), key: `a${a.id}`, el: <ReplyCard key={`a${a.id}`} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
-    ...overdue(s).map(o => ({ job: o.job, key: `o${o.id}`, el: <Late key={`o${o.id}`} o={o} s={s} /> })),
+    ...s.asks.filter(a => a.kind === 'reply').map(a => ({ job: single(a), key: `a${a.id}`, now: true, el: <ReplyCard key={`a${a.id}`} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
+    ...overdue(s).map(o => ({ job: o.job, key: `o${o.id}`, now: true, el: <Late key={`o${o.id}`} o={o} s={s} /> })),
     ...s.unfinished.map(m => ({ job: m.job_id === null ? null : [...s.owed.map(o => o.job), ...s.asks.flatMap(a => a.jobs), ...s.tasks.map(t => t.job)].find(j => j.id === m.job_id) ?? null, key: `m${m.id}`, el: <HowDidItGo key={`m${m.id}`} m={m} /> })),
     ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply' && !quick.includes(a) && !folded.includes(a)).map(a => ({ job: single(a), key: `a${a.id}`, write: writing(a), el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
   ]
   const groups = byJob(about), later = groups.filter(g => g.some(x => x.write) && !g.some(x => x.key.startsWith('t'))), first = groups.filter(g => !later.includes(g))
-  const timed = (g: About[]): boolean => g.some(x => /^[tmx]/.test(x.key))
+  const due = (g: About[]): boolean => g.some(x => x.now), timed = (g: About[]): boolean => g.some(x => /^[tmx]/.test(x.key))
   const group = (g: About[]) => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>
   const taps = first.length + quick.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null) > 0
   const panel = (title: string, list: State['asks']) => list.length > 0 && <li class="ask quicks" key={title}><h2>{title}</h2><ul>{list.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} fold onDone={answered} />)}</ul></li>
@@ -326,7 +326,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(timed).map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g)).map(group)}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g)).map(group)}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

@@ -30,9 +30,9 @@ After each interview it asks whether it happened and what they asked you. The no
 
 ## Find out what's working
 
-Which titles, sources and pay bands get a person to write back, and the day by which nine in ten of *your* replies have come, so you know when to let one go. When it could be luck, it says so.
+Which titles, sources and pay bands get a person to write back, whether the noes come after the first talk or later on, and the day by which nine in ten of *your* replies have come, so you know when to let one go. When it could be luck, it says so.
 
-![What's working: the title that gets replies, where every application went, and how long replies take](docs/working.png)
+![Results: the title that gets replies, how each interview ended, and when to stop waiting](docs/working.png)
 
 ## Set it up
 

@@ -8,7 +8,7 @@ import { Setup } from './setup.tsx'
 import { Today, yoursNow } from './today.tsx'
 import { Working } from './working.tsx'
 
-const PAGES: [string, string, string?][] = [['', 'Today'], ['jobs', 'Jobs'], ['calendar', 'Calendar'], ['working', 'What\'s working', 'Results'], ['answers', 'Answers'], ['setup', 'Setup']]
+const PAGES: [string, string, string?][] = [['', 'Today'], ['jobs', 'Jobs'], ['calendar', 'Calendar'], ['working', 'Results'], ['answers', 'Answers'], ['setup', 'Setup']]
 
 function App() {
   const [hash, setHash] = useState(location.hash)
