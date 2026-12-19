@@ -1,10 +1,10 @@
 # job-hunter-mcp
 
-**Your AI agent runs your job hunt. You watch, decide, and show up to the interviews.**
+**Your AI agent runs your job hunt. You decide, and you show up to the interviews.**
 
-It's an MCP server, so it works with the agent you already have: Claude Code, Codex, Cursor, Claude Desktop, or your own. Your agent brings the brain. This brings the memory, the rules it can't skip, your calendar, and a dashboard for you.
+It works with the agent you already have: Claude, Claude Code, Codex, Cursor or your own. Your agent does the reading and the writing. This gives it a memory, rules it can't skip and your calendar, and gives you one page that says what needs you today. It's all kept in one folder on your computer.
 
-![The Today page: a reply to a recruiter ready to send, questions waiting for an answer, and the next interview with a join button](docs/today.png)
+![Today: an exercise due, a reply to a recruiter ready to send, questions waiting for an answer, and the next interview](docs/today.png)
 
 Look around in a made-up hunt first. Nothing to set up, nothing kept:
 
@@ -13,6 +13,24 @@ npx -y https://github.com/felt-network/job-hunter-mcp/releases/latest/download/j
 ```
 
 That needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun.sh) works too (tried on 1.4; 1.3 is too old).
+
+## See where you match before you spend an evening on it
+
+Your agent reads the posting and puts what they ask for beside what you have, gaps first. It can't call a job a strong fit while something they require has nothing next to it. If you do have it and nobody asked, say so once, and it's there for every form after.
+
+<img src="docs/match.png" width="520" alt="A job called a stretch. Nothing covers: has hired and led designers. You have: 8 years of design, and a design system you built. Apply and Skip underneath.">
+
+## Walk in ready
+
+After each interview it asks what they asked you. The notes for your next one start from that, along with the earlier rounds, the posting and your own stories. Where it has no story of yours, it says so instead of making one up.
+
+<img src="docs/notes.png" width="520" alt="Notes for a portfolio review: who they are, what they will likely ask, your stories, what to ask them, and what you have been asked before">
+
+## Find out what's working
+
+Which titles, sources and pay bands get a person to write back, and the day by which nine in ten of *your* replies have come, so you know when to let one go. When it could be luck, it says so.
+
+![What's working: the title that gets replies, where every application went, and how long replies take](docs/working.png)
 
 ## Set it up
 
@@ -47,31 +65,18 @@ Then say **"set up my job hunt"**. Your agent asks what you want, when you can t
 
 Already tracking your hunt? Bring in a spreadsheet, or `applications.md` from [career-ops](https://github.com/career-ops-hq/career-ops), from the Setup page.
 
-## What it's for
+## Where agents go wrong
 
-Plenty of tools help you write an application. The hard part of a hunt is everything after that, and it's where agents go wrong when they work from memory.
+They forget, repeat themselves and sound sure. So:
 
-| What goes wrong | What happens here |
-|---|---|
-| It applies to the same job twice, through two different links | Every posting has one identity. The second try is stopped, and so is going over your limit per company |
-| It says "sent", and the form never went | An application only counts with the words the page showed. If no receipt is logged after a day, it's flagged |
-| You're asked the same hard question twice | After each interview it asks what they asked you. The notes for your next one open with those, beside your own stories, and leave a gap where it has none |
-| A recruiter's email sits for three days | People waiting for an answer come first, every session. The reply is drafted on your dashboard: change it if you like, and press Send |
-| Two people are offered the same Tuesday at 2 | Offered times are held until someone picks. Nothing else can land on them |
-| You're booked at 8 AM, on top of the dentist, or during the school run | Each day has its own interview hours. They're checked on every booking, and so is your calendar |
-| You're asked for your notice period nine times | You answer once. It's saved in your words and used from then on |
-| It makes something up about you | Answers carry where they came from. A missing one becomes a question for you, with the jobs it's holding up |
-| It does something you didn't agree to | Applying, replying and booking each start as "ask me". Every job it finds shows what they ask for beside what you have, gaps first, with Apply and Skip under it. Only your words let it act alone |
+- **Nothing goes out twice.** The same job through two links is one job. There's a limit per company too.
+- **"Sent" needs proof.** An application only counts with the words the page showed. No receipt after a day, and it's flagged.
+- **People come first.** Anyone waiting for an answer is at the top, every session, with a reply drafted for you to change and send.
+- **One time, one person.** A time you've offered is held until they pick. Nothing lands outside your hours or on top of the dentist.
+- **Your answers are yours.** Each one is kept with where it came from. A missing one becomes a question for you, not a guess.
+- **You decide.** Applying, replying and booking each start as "ask me". Only your words change that.
 
-The duplicate check, the limits, the hours and the holds are code. Your agent can't talk its way past them. What it does in your browser and inbox is between you and your agent, so start with "ask me" and see how it does.
-
-## What's working
-
-After a few weeks it can tell you which titles, sources and pay bands get a person to write back, and puts the best title first if you say so. It only compares applications old enough to have had an answer, it shows the range the true number probably sits in, and when there isn't enough to judge, it says so.
-
-It also works out when to stop waiting: the day by which nine in ten of *your* replies have come.
-
-![What's working: where every application went, and how long replies take](docs/working.png)
+The duplicate check, the limits, your hours and the held times are code, so your agent can't talk its way past them. The rest it's told to do and shown when it slips. What it does in your browser and inbox is between the two of you, so start with "ask me" and see how it goes.
 
 ## Your calendar
 
@@ -89,28 +94,9 @@ Interviews go on with the link, your notes and a pop-up. Move or delete one on y
 
 ## Finding jobs
 
-`scan_boards` reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with the list of tech companies that comes with it.
+It reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with the list of tech companies that comes with it. For Ashby and Greenhouse it reads the application form too, before your agent opens it.
 
-Hospitals, insurers, schools, governments and most big employers use job sites that only open for people. Add their careers pages too. They come up every three days for your agent to open in its own browser, or for you to look at yourself.
-
-For LinkedIn, Indeed and the rest, your agent uses its own browser or search, and saves what it finds here.
-
-For Ashby and Greenhouse postings it also reads the application form before your agent opens it: which questions you've already answered, which ones need you, and any line that says not to use AI.
-
-## The fourteen tools
-
-| Tool | |
-|---|---|
-| `today` | What to do next, most urgent first |
-| `scan_boards` | New postings that fit |
-| `check_before_applying` | Go, ask or stop |
-| `find_jobs` `save_jobs` `log_event` `take_back` | The history of every job |
-| `ask_person` `answers` | Questions for you, and what you've said |
-| `times` `book` `calendar` | Arranging to talk |
-| `insights` | What's working |
-| `rules` | What you want, and what it may do |
-
-There are two ready-made prompts too, `set_up` and `daily`. [PLAYBOOK.md](PLAYBOOK.md) has the whole routine.
+Hospitals, insurers, schools, governments and most big employers use job sites that only open for people. Add their careers pages, and they come up every three days for you or your agent's own browser. LinkedIn and Indeed open with your search filled in, for you to look through.
 
 ## Your data
 
@@ -130,6 +116,24 @@ This came out in December 2026. The calendar sync has been run against a real Ca
 - **Fill in forms or send email.** Your agent does that with its own browser and mail tools. If it has neither, choose "I send them myself" in Setup: it finds, checks and drafts, and each job waits on Today with its form and an "I sent it" button.
 - **Scrape LinkedIn.**
 - **Write your resume.** [career-ops](https://github.com/career-ops-hq/career-ops) is good at that, and the two work side by side.
+
+<details>
+<summary><b>The fourteen tools your agent gets</b></summary>
+
+| Tool | |
+|---|---|
+| `today` | What to do next, most urgent first |
+| `scan_boards` | New postings that fit |
+| `check_before_applying` | Go, ask or stop |
+| `find_jobs` `save_jobs` `log_event` `take_back` | The history of every job |
+| `ask_person` `answers` | Questions for you, and what you've said |
+| `times` `book` `calendar` | Arranging to talk |
+| `insights` | What's working |
+| `rules` | What you want, and what it may do |
+
+There are two ready-made prompts too, `set_up` and `daily`. [PLAYBOOK.md](PLAYBOOK.md) has the whole routine.
+
+</details>
 
 ## Working on it
 
