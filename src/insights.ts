@@ -127,7 +127,7 @@ export function flow(rows: Outcome[], cutoff: string, upcoming: Set<number>): { 
   }
   const LABEL: Record<string, [string, number]> = {
     sent: ['Applied', 0], talking: ['A person wrote back', 1], interview: ['Reached an interview', 2], offer: ['Got an offer', 3],
-    accepted: ['Accepted', 4], open: ['Still going', 4], waiting: ['Waiting', 4], no: ['They said no', 4], stopped: ['Called off or closed', 4], quiet: ['Gone quiet', 4],
+    accepted: ['Accepted', 4], open: ['Still going', 4], waiting: ['Waiting', 4], no: ['They said no', 4], stopped: ['Stopped', 4], quiet: ['Gone quiet', 4],
   }
   const list = [...links].map(([k, n]) => { const [from, to] = k.split('|') as [string, string]; return { from, to, n } })
   const size = (id: string) => (id === 'sent' ? rows.length : list.filter(l => l.to === id).reduce((a, l) => a + l.n, 0))
