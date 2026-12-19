@@ -51,6 +51,7 @@ export function webServer(o: WebOptions): Server {
     return {
       now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
+      unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, from: a.said_by })),
       holds: held(), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
   }
@@ -76,6 +77,7 @@ export function webServer(o: WebOptions): Server {
     nudge: (b) => { const n = z.object({ job_id: z.number().int(), on: z.boolean() }).parse(b); return hunt.nudge(n.job_id, n.on) },
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_resume: b => hunt.saveResume(z.object({ text: z.string() }).parse(b).text, 'you'),
+    confirm_answers: (b) => { hunt.confirmAnswers(z.object({ ids: z.array(z.number().int()) }).parse(b).ids) },
     save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean() }).parse(b); return hunt.saveAnswer({ ...a, said_by: 'you' }) },
     forget_answer: b => hunt.forgetAnswer(id.parse(b).id),
     read_link: async (b) => {

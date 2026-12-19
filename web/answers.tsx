@@ -3,7 +3,6 @@ import { basicRank, STORY } from '../src/basics.ts'
 import { type Answer, monthDay, type Resume, useAct, useData } from './lib.ts'
 import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 
-const APPROVED = 'a draft you approved'
 const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : `From ${a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
 function Row({ a, unsure }: { a: Answer, unsure?: boolean }) {
   const [changing, setChanging] = useState(false), [shown, setShown] = useState(false), { run, busy, problem } = useAct()
@@ -51,7 +50,7 @@ const AUTO: Record<string, string> = { 'Full name': 'name', Email: 'email', Phon
 export function Answers() {
   const { data, error } = useData<{ answers: Answer[], missing: Missing[], resume: Resume | null }>('/api/answers'), [text, setText] = useState(''), [adding, setAdding] = useState(false), { run, busy, problem } = useAct()
   const rows = data?.answers.filter(a => `${a.question} ${a.private ? '' : a.answer}`.toLowerCase().includes(text.toLowerCase()))
-  const unsure = rows?.filter(a => a.said_by !== 'you' && a.said_by !== APPROVED) ?? [], yours = rows?.filter(a => !unsure.includes(a)) ?? [], rank = (a: Answer) => basicRank(a.question)
+  const unsure = rows?.filter(a => a.said_by !== 'you' && a.said_by !== 'a draft you approved') ?? [], yours = rows?.filter(a => !unsure.includes(a)) ?? [], rank = (a: Answer) => basicRank(a.question)
   return (
     <main class="answers">
       <div class="head"><h1>Your answers</h1><button onClick={() => setAdding(!adding)}>Add one</button></div>

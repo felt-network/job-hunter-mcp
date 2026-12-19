@@ -42,6 +42,7 @@ export type Task = { id: number, job_id: number, what: string, due: string | nul
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Resume = { text: string, at: string, by: string }
+export const APPROVED_DRAFT = 'a draft you approved'
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
@@ -559,6 +560,8 @@ export class Hunt {
       : this.run('insert into answers (question, answer, said_by, said_at, private) values (?,?,?,?,?)', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), Number(a.private ?? false))
     return this.one<Answer>('select * from answers where id = ?', id)!
   }
+  unsureAnswers(): Answer[] { return this.answers().filter(a => a.said_by !== 'you' && a.said_by !== APPROVED_DRAFT) }
+  confirmAnswers(ids: number[]): void { for (const id of ids) this.run(`update answers set said_by = 'you', said_at = ? where id = ?`, this.stamp(), id) }
   forgetAnswer(id: number): void { this.run('delete from answers where id = ?', id) }
   findAnswers(question: string, atLeast = 0.34, limit = 3): (Answer & { match: number })[] {
     return this.answers().map(a => ({ ...a, match: likeness(a.question, question) })).filter(a => a.match >= atLeast).sort((a, b) => b.match - a.match).slice(0, limit)

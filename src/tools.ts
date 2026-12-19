@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { missingBasics, basicRank } from './basics.ts'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
-import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
+import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { importText, readTable } from './import.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
@@ -291,7 +291,7 @@ export function hunterServer(c: Context): McpServer {
     need(a.answer, 'answer')
     if (a.answers_question !== undefined) { hunt.answerAsk(a.answers_question, a.answer!); return `Question #${a.answers_question} is settled.` }
     need(a.question, 'question'); need(a.from, 'from')
-    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : 'a draft you approved', ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
+    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : APPROVED_DRAFT, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
   })
 
   tool('times', 'Free times', 'For arranging to talk to someone. op find: free slots inside the person\'s interview hours, clear of their calendar and of times already promised. op hold: keep the times you are offering someone, so nothing else lands on them. op release: let them go. op list: what is promised now. Hold before you send the offer. Sending it is a reply: if agent_replies is asks, show it with ask_person, approve_reply, first.', {
@@ -454,4 +454,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.33.0'
+export const VERSION = '0.34.0'

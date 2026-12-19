@@ -237,8 +237,18 @@ const byJob = (list: About[]): About[][] => {
 }
 const single = (a: State['asks'][number]): Job | null => (a.jobs.length === 1 ? a.jobs[0]! : null)
 const jobsAsking = (s: State): (number | string)[] => [...new Set([...s.tasks.map(t => t.job.id), ...s.asks.filter(a => a.kind !== 'apply').map(a => single(a)?.id ?? `a${a.id}`), ...overdue(s).map(o => o.job.id), ...s.unfinished.map(m => m.job_id ?? `m${m.id}`)])]
-const cards = (s: State): number => jobsAsking(s).length + Number(s.unsettled.length > 0) + Number(s.zone_doubt !== null)
+const cards = (s: State): number => jobsAsking(s).length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
 export const yoursNow = (s: State): number => cards(s) + Number(s.to_decide.total > 0)
+
+const AT_ONCE = 4
+function GotRight({ s }: { s: State }) {
+  const { run, busy, problem } = useAct(), shown = s.unsure.slice(0, AT_ONCE), one = shown.length === 1, left = s.unsure.length - shown.length
+  return (
+    <li class="ask"><h3>{one ? 'Did your agent get this right?' : 'Did your agent get these right?'}</h3><p>{shown.every(a => a.from === 'your resume') ? `It took ${one ? 'this' : 'these'} from your resume` : `You didn't say ${one ? 'this' : 'these'} yourself`}, and employers will see {one ? 'it' : 'them'} on forms.</p>
+      <dl class="right">{shown.map(a => <div key={a.id}><dt>{a.question}</dt><dd>{a.answer ?? <a href="#/answers">Private. Look at it in Answers</a>}</dd></div>)}</dl>
+      <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('confirm_answers', { ids: shown.map(a => a.id) }) }}>{one ? 'That\'s right' : shown.length === 2 ? 'Both are right' : `All ${shown.length} are right`}</button><a class="button" href="#/answers">Change {one ? 'it' : 'one'}</a></div>{left > 0 && <p class="fine">Then {left} more.</p>}<Problem>{problem}</Problem></li>
+  )
+}
 
 export function Today({ s }: { s: State }) {
   const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), [settled, setSettled] = useState<State['tasks']>([])
@@ -261,7 +271,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{byJob(about).map(g => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>)}{s.unsettled.length > 0 && <Unsettled s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{byJob(about).map(g => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>)}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

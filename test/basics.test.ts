@@ -1,3 +1,4 @@
+import { APPROVED_DRAFT } from '../src/hunt.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { basicAnswer, basicOf, boxFor, missingBasics, zoneDoubt } from '../src/basics.ts'
@@ -64,4 +65,11 @@ test('once the person says which time they keep, they are not asked again until 
   assert.equal(hunt.zoneDoubt()?.place, 'Salem, OR')
   hunt.setRules({ time_zone: 'America/Los_Angeles' })
   assert.equal(hunt.zoneDoubt(), null)
+})
+test('an answer the person never gave is theirs once they say it is right', () => {
+  const { hunt } = aHunt()
+  for (const [question, said_by] of [['Phone', 'you'], ['Years of welding', 'your resume'], ['Why us?', APPROVED_DRAFT]] as const) hunt.saveAnswer({ question, answer: '8', said_by })
+  assert.deepEqual(hunt.unsureAnswers().map(a => a.question), ['Years of welding'])
+  hunt.confirmAnswers(hunt.unsureAnswers().map(a => a.id))
+  assert.deepEqual([hunt.unsureAnswers().length, hunt.answers().find(a => a.question === 'Years of welding')!.said_by], [0, 'you'])
 })
