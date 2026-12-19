@@ -1,0 +1,43 @@
+name: list
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to put in the MCP registry, like v0.96.0
+        required: true
+permissions:
+  contents: read
+  id-token: write
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  MCP_PUBLISHER_VERSION: v1.8.41
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Describe the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --pattern job-hunter.mcpb
+          gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$TAG" -H 'Accept: application/vnd.github.raw' > package.json
+          node scripts/listing.mjs job-hunter.mcpb
+          cat server.json
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Get mcp-publisher and check who signed it
+        run: |
+          set -euo pipefail
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSL -o p.tar.gz "$base/mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL -o p.sigstore.json "$base/mcp-publisher_linux_amd64.tar.gz.sigstore.json"
+          cosign verify-blob --bundle p.sigstore.json \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" p.tar.gz
+          tar xzf p.tar.gz mcp-publisher
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

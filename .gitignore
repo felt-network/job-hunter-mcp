@@ -8,3 +8,4 @@ dist
 desktop
 *.mcpb
 dist-site
+server.json
