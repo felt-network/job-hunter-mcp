@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { type AnyKind, FITS, fitFrom, type Hunt, type NewJob, OPEN_STAGES, STAGES, type Stage } from './hunt.ts'
+import { type AnyKind, FITS, LAST_WORD, fitFrom, type Hunt, type NewJob, OPEN_STAGES, STAGES, type Stage } from './hunt.ts'
 import { inTx } from './db.ts'
 import { companyKey, fold, postingKey, readPay } from './text.ts'
 
@@ -35,6 +35,7 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import'): Import
       const last = events.at(-1)?.at ?? added
       const id = Number(put.run(j.company, companyKey(j.company), j.role, j.url ?? null, key, j.source ?? null, j.place ?? null, j.remote === undefined ? null : Number(j.remote), j.pay_min ?? null, j.pay_max ?? null, j.pay_currency ?? null, j.pay_per ?? null, j.stage, j.fit ?? null, j.fit_why ?? null, j.description ?? null, added, j.applied_at ?? null, j.applied_at ? j.proof ?? 'Imported' : null, last, j.posted ?? null).lastInsertRowid)
       for (const e of events) event.run(id, e.at, e.at, e.kind, e.text, e.who ?? who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null, e.settled ? e.at : null)
+      hunt.db.prepare(LAST_WORD).run(id)
       out.made++
     }
   })

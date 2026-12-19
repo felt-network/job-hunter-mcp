@@ -199,7 +199,7 @@ export class Hunt {
   private addEvent(e: { job_id: number | null, at: string, kind: AnyKind, text: string, who: string, person?: string, needs_reply?: boolean, source_ref?: string }): number {
     const id = this.run('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref) values (?,?,?,?,?,?,?,?,?)',
       e.job_id, e.at, this.stamp(), e.kind, e.text, e.who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null)
-    if (e.job_id !== null) this.run('update jobs set last_at = max(last_at, ?) where id = ?', e.at, e.job_id)
+    if (e.job_id !== null) this.run(LAST_WORD, e.job_id)
     return id
   }
 
@@ -276,6 +276,7 @@ export class Hunt {
     const job = this.job(e.job_id)
     return inTx(this.db, () => {
       this.run('delete from events where id = ?', id)
+      this.run(LAST_WORD, job.id)
       if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null where id = ?', job.id)
       if (e.kind === 'answered') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
       if (STAGE_AFTER[e.kind]) this.run('update jobs set stage = ? where id = ?', this.jobEvents(job.id).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), job.id)
@@ -619,4 +620,5 @@ export class Hunt {
   version(): number { return (this.db.prepare('pragma data_version').get() as { data_version: number }).data_version }
 }
 
+export const LAST_WORD = `update jobs set last_at = coalesce((select max(at) from events e where e.job_id = jobs.id and e.kind not in ('saved', 'note')), (select max(at) from events e where e.job_id = jobs.id), added_at) where id = ?`
 const addIso = (iso: string, days: number): string => new Date(new Date(iso).getTime() + days * 86_400_000).toISOString()

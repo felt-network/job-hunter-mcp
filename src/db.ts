@@ -75,6 +75,8 @@ create table tasks (
   id integer primary key, job_id integer not null references jobs(id) on delete cascade, what text not null, due text, minutes integer, link text,
   made_at text not null, done_at text, dropped_at text
 ) strict;
+`, `
+update jobs set last_at = coalesce((select max(at) from events e where e.job_id = jobs.id and e.kind not in ('saved', 'note')), (select max(at) from events e where e.job_id = jobs.id), added_at);
 `]
 
 export type Db = DatabaseSync

@@ -38,3 +38,19 @@ test('what was settled stays settled in an export', () => {
   importData(two, JSON.parse(JSON.stringify(exportJson(one))))
   assert.deepEqual(two.unsettled().map(e => e.job.company), ['Acme'])
 })
+test('a conversation written down late is as old as its last word, not as the day it was saved', () => {
+  const { hunt, clock } = aHunt(), id = talking(hunt, 'Acme', '2026-02-02T09:00')
+  hunt.log({ job_id: id, kind: 'answered', text: 'Booked it', who: 'agent', at: '2026-02-02T10:00' })
+  assert.equal(hunt.job(id).last_at, hunt.jobEvents(id).find(e => e.kind === 'answered')!.at)
+  clock.now = '2026-03-01T12:00:00.000Z'
+  hunt.log({ job_id: id, kind: 'note', text: 'Looked them up', who: 'you' })
+  assert.equal(hunt.job(id).last_at, hunt.jobEvents(id).find(e => e.kind === 'answered')!.at)
+  const { job } = hunt.saveJob({ company: 'Bolt', role: 'Welder' }, 'agent')
+  assert.equal(hunt.job(job.id).last_at, job.added_at)
+})
+test('an import dates each conversation by its last word too', () => {
+  const one = aHunt().hunt, two = aHunt().hunt, id = talking(one, 'Acme', '2026-02-02T09:00')
+  one.log({ job_id: id, kind: 'note', text: 'Looked them up', who: 'you' })
+  importData(two, JSON.parse(JSON.stringify(exportJson(one))))
+  assert.equal(two.allJobs()[0]!.last_at, one.jobEvents(id).find(e => e.kind === 'reply')!.at)
+})
