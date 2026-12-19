@@ -448,6 +448,16 @@ test('notes for a first talk need an answer to "tell me about yourself", and a s
   assert.doesNotMatch((await say('book', { id: m.id, prep: 'What they do:\n- Gates.' })).text, /NO OPENER/)
 })
 
+test('notes that leave out the job at the top of the resume are called out', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id, opener = 'If they say "tell me about yourself":\n- "I have welded for ten years, at Oldco and Ironside."\nThey will likely ask:\n- How you keep a weld clean.'
+  hunt.saveResume('Sam Reed\nReno, NV\n\nEXPERIENCE\nKestrel Fabrication\n\nMar 2024 – Present\n\nLead Welder\n• Gates and rails.\n\nOldco\n\n2014 – 2024\nWelder', 'person')
+  assert.match((await say('book', { job_id: id, title: 'Acme, first call', starts: '2026-03-05T11:00', with_whom: 'Ann, recruiter', said: 'yes', prep: opener })).text, /NEVER SAY WHAT THEY DO NOW[^]*Kestrel Fabrication, Mar 2024/)
+  assert.match((await say('book', { id: 1, prep: `${opener}\nAsk them:\n- Do you buy from Kestrel?` })).text, /NEVER SAY WHAT THEY DO NOW/)
+  assert.match((await say('today')).text, /NOTES THAT NEVER SAY WHAT THEY DO NOW[^]*meeting #1, Acme/)
+  assert.doesNotMatch((await say('book', { id: 1, prep: opener.replace('Ironside."', 'Ironside. Now I lead the welders at Kestrel."') })).text, /NEVER SAY/)
+  assert.doesNotMatch((await say('today')).text, /NEVER SAY/)
+})
+
 test('one value where a list belongs is taken as a list of one', async () => {
   const { hunt, say } = await anAgent()
   assert.match((await say('save_jobs', { jobs: { company: 'Acme', role: 'Welder' } })).text, /saved #1/)

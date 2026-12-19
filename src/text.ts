@@ -11,6 +11,17 @@ export const companyKey = (name: string): string => {
 const WHY = /\b(why|interest(s|ed)?|excit\w+|motivat\w+|resonat\w+|mission|draws?|drew|attract\w*|appeal\w*|stands? out)\b/i
 export const named = (s: string, company: string): boolean => ` ${fold(s.replace(/['’]s\b/g, ''))} `.includes(` ${fold(company)} `)
 export const aboutThem = (question: string, company: string | null = null): boolean => WHY.test(question) && (/\b(us|our|we|here|this (role|company|team|position|job|opportunity|organi[sz]ation|school|hospital|practice))\b/.test(question) || (company !== null && named(question, company)))
+const NOT_A_NAME = new Set('Jan Feb Mar Apr May Jun Jul Aug Sep Sept Oct Nov Dec January February March April June July August September October November December Present Current Currently Now Today The And For With Senior Junior Lead Staff Principal Head Chief Officer Director Manager Management Supervisor Assistant Associate Coordinator Specialist Engineer Engineering Developer Development Designer Design Architect Analyst Consultant Founder Cofounder Founding Owner President Partner Software Product Project Program Office Full Stack Front Back End Time Part Remote Hybrid Nurse Registered Driver Operator Technician Operations Sales Customer Service Support Marketing Company Inc LLC Corp Team Member Freelance Contract'.split(' '))
+export function jobNow(resume: string): { said: string, names: string[] } | null {
+  const lines = resume.split('\n').map(l => l.trim()).filter(Boolean), at = lines.findIndex(l => l.length < 140 && /\b(19|20)\d\d\s*([-–—]|to|until|till)\s*(the )?(present|current|now|today)\b/i.test(l))
+  if (at < 0) return null
+  const near = [lines[at]!]
+  for (let i = at - 1; i >= Math.max(0, at - 2); i--) { const l = lines[i]!; if (l.length > 90 || /^[-*•]/.test(l) || /[.:;]$/.test(l) || /^(work |professional |relevant )?(experience|employment|history|work history)\b/i.test(l)) break; near.unshift(l) }
+  const after = lines[at + 1]
+  if (after && after.length < 90 && !/^[-*•]/.test(after) && !/[.;]$/.test(after)) near.push(after)
+  const names = [...new Set(near.join(' ').match(/\b[A-Z][A-Za-z0-9&'’]{2,}/g) ?? [])].filter(w => !NOT_A_NAME.has(w) && !NOT_A_NAME.has(w[0]! + w.slice(1).toLowerCase()))
+  return names.length ? { said: near.join(', '), names } : null
+}
 export const isRecorded = (what: string): boolean => /\binterview\b|\bon camera\b|\b(video|voice) (answers?|screen\w*|questions?|call)\b/i.test(what)
 export const aboutOffice = (question: string): boolean => /\b(on[- ]?site|in[- ]person|hybrid|commut(e|ing)|relocat\w*|days? (a|per) week|(?<!microsoft |ms |post |back |front )offices?(?! (manager|suite|assistant|365|administrator|software|skills)))\b/i.test(question)
 const OPEN = /^\W*(please )?(what|why|how|describe|tell|explain|share|walk)\b/i, YES_OR_NO = /^\W*(do|does|did|are|is|was|were|have|has|can|could|will|would|may|should)\b/i

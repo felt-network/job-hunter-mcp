@@ -9,7 +9,7 @@ import { endsAt, insights, insightsText, quietBefore, talks } from './insights.t
 import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { aboutOffice, isRecorded, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
+import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
@@ -32,6 +32,11 @@ const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- $
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
 const WORKED_OUT = 60, FEW_SITES = 10
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
+const openerIn = (prep: string): string => { const l = prep.split('\n'), at = l.findIndex(x => OPENER.test(x)), end = l.findIndex((x, i) => i > at && /:\s*$/.test(x) && !/^\s*[-*•]/.test(x)); return at < 0 ? '' : l.slice(at, end < 0 ? undefined : end).join('\n') }
+const skipsNow = (hunt: Hunt, prep: string): string => {
+  const now = jobNow(hunt.resume()?.text ?? '')
+  return !now || !OPENER.test(prep) || now.names.some(n => openerIn(prep).includes(n)) ? '' : now.said
+}
 const firstTalk = (hunt: Hunt, jobId: number | null, withWhom: string | null): boolean => jobId !== null && !withWhom?.startsWith('nobody live') && !hunt.jobEvents(jobId).some(e => e.kind === 'interviewed')
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
@@ -81,6 +86,8 @@ export function todayText(c: Context): string {
   part('IN CONVERSATION, AND NOTHING SAVED SAYS WHAT THEY ASK FOR, the soonest interview first. For the first few: book with a meeting\'s id, or scan_boards read with the link, gets the posting if it can be read; otherwise it\'s on the company\'s site or in the recruiter\'s email. Read it whole, then save_jobs with the id, description and needs:', blind.slice(0, 5).map(b => `${jobLine(b.job, zone)}${b.starts ? `. Next up there: ${sayWhen(b.starts, zone)}` : ''}${b.job.url ? `, ${b.job.url}` : '. No link saved either'}`))
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
   part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${!m.prep ? '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep' : firstTalk(hunt, m.job_id, m.with_whom) && !OPENER.test(m.prep) ? '. THE NOTES HAVE NO ANSWER TO "TELL ME ABOUT YOURSELF", and it is their first talk there: call book with this id alone' : ''}`))
+  const about = [...soon.filter(m => firstTalk(hunt, m.job_id, m.with_whom)).map(m => ({ line: `meeting #${m.id}, ${m.title}`, text: m.prep })), ...hunt.openTasks().filter(t => isRecorded(t.what) && firstTalk(hunt, t.job.id, null)).map(t => ({ line: `task #${t.id}, ${t.what} for ${t.job.company}`, text: t.notes })), ...[...new Set([...hunt.holds(), ...hunt.looseOffers()].flatMap(h => (h.job_id === null ? [] : [h.job_id])))].filter(id => firstTalk(hunt, id, null)).map(id => hunt.job(id)).map(j => ({ line: `job_id ${j.id}, ${j.company}`, text: j.notes }))].filter(x => x.text && skipsNow(hunt, x.text))
+  if (about.length) part(`NOTES THAT NEVER SAY WHAT THEY DO NOW. Their resume says "${skipsNow(hunt, about[0]!.text!)}", and whoever interviews them has read it. Add a line to the answer to "tell me about yourself", then save with book:`, about.map(x => x.line))
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
   part('OFFERED AS A STRETCH OF TIME, so nothing is held for them. When they pick, book it if it\'s still free, and answer the same hour if it isn\'t:', hunt.looseOffers().map(h => `${stretchLine(h, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
   part('THEY COULD PICK A TIME ANY MOMENT, AND THE PERSON HAS NOTHING TO PREPARE FROM. Write the notes now: call book with job_id alone to get what to write them from, then save them the same way with prep:', [...new Set([...hunt.holds(), ...hunt.looseOffers()].map(h => h.job_id))].filter(n => n !== null).map(n => hunt.job(n)).filter(j => j.notes === null).map(j => `#${j.id} ${j.company}, ${j.role}`))
@@ -394,7 +401,7 @@ const unkept = (prep: string): string => {
     const at = endsAt(talks(hunt, hunt.now().toISOString()))
     return `It nearly always opens with "Tell me about yourself".${at.where === 'first' ? ` ${at.first} of the ${at.no} companies that said no did it after a single talk, so nothing in these notes matters more.` : ''} Under "They will likely ask:", give them an answer to say out loud, three or four short sentences from their resume and what they've said: what they do and for how long, what they do now, by name (the first job on their resume, which the other side is looking at), the work nearest this job with one result in it, and why this one. Read the resume again first, with answers, op resume: notes copied from older notes go stale. Plain words, the way they talk, and nothing they haven't told you.`
   }
-  const coldLine = (jobId: number | null, withWhom: string | null, prep: string): string => { const t = opensCold(jobId, withWhom, prep); return t ? `\nTHESE NOTES HAVE NO OPENER, and it's their first talk there. ${t} Then save the notes again.` : '' }
+  const coldLine = (jobId: number | null, withWhom: string | null, prep: string): string => { const t = opensCold(jobId, withWhom, prep), now = firstTalk(hunt, jobId, withWhom) ? skipsNow(hunt, prep) : ''; return now ? `\nTHESE NOTES NEVER SAY WHAT THEY DO NOW. Their resume says "${now}", and the other side has read it, so the answer to "tell me about yourself" has to name it. Add a line, then save the notes again.` : t ? `\nTHESE NOTES HAVE NO OPENER, and it's their first talk there. ${t} Then save the notes again.` : '' }
   const WILL_ASK = /\b(likely|may|might|could|probably|will)\s+(\w+\s+)?(ask|press|want to know)\b/i
   const unasked = (title: string, prep: string): string => (/\b(interview|technical|panel|onsite|final|coding|design)\b/i.test(title) && !WILL_ASK.test(prep) ? '\nTHESE NOTES DON\'T SAY WHAT THEY\'LL LIKELY BE ASKED. Call book with the id alone for how to find out, then save them again.' : '')
   const WHY_LEFT = /\bwhy\b.{0,60}\b(leave|left|leaving|looking)\b|\breasons? (for|you).{0,20}\b(leaving|left)\b/i
@@ -550,4 +557,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.69.0'
+export const VERSION = '0.70.0'
