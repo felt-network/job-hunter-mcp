@@ -95,6 +95,8 @@ export class Hunt {
   }
   hoursGuessed(): boolean { return !this.isSetUp() || this.setting('hours_guessed') !== null }
   isSetUp(): boolean { return this.setting('rules') !== null }
+  agentSeen(): boolean { return this.setting('agent_seen') !== null }
+  sawAgent(): void { if (!this.agentSeen()) this.set('agent_seen', this.now().toISOString()) }
   setRules(change: RulesChange): Rules {
     const now = this.rules(), given = Object.entries(change.hours ?? {}).filter(([, h]) => h !== undefined) as [DayKey, { from?: string, until?: string } | null][]
     const next = rulesSchema.parse({ ...now, ...change, hours: { ...now.hours, ...Object.fromEntries(given.map(([k, h]) => [k, h && { ...(now.hours[k] ?? firstRules(now.time_zone).hours.mon), ...h }])) } })

@@ -175,13 +175,15 @@ function ByHand({ s }: { s: State }) {
   )
 }
 
+const talked = (s: State) => s.agent_seen && s.rules.titles.length > 0
 function FirstRun({ s }: { s: State }) {
+  const linked = s.calendar.kind !== 'none' || s.calendar.read_only.length > 0, step = (done: boolean) => (done ? { class: 'ticked', 'aria-label': 'Done' } : {})
   return (
     <section class="first">
       <ol>
-        <li><h2>Connect your agent</h2><p>Claude Code, Codex, Cursor, Loom, or anything else that speaks MCP. <a href="#/setup">The line to paste is in Setup</a>.</p></li>
-        <li><h2>Say "set up my job hunt"</h2><p>It asks what you want, when you can talk, and what it may do without asking you. {s.rules.time_zone !== '' && `It will use ${s.rules.time_zone.replace(/_/g, ' ')} time unless you say otherwise.`}</p></li>
-        <li><h2>Connect your calendar</h2><p>Interviews land on it with the link and your notes, and nobody gets offered a time you don't have. <a href="#/setup/calendar">Google, Apple or any other</a>.</p></li>
+        <li {...step(s.agent_seen)}><h2>Connect your agent</h2><p>Claude, Cursor, Codex, or any other that speaks MCP. <a href="#/setup">Setup has the steps for each</a>.</p></li>
+        <li {...step(talked(s))}><h2>Say "set up my job hunt"</h2><p>It asks what you want, when you can talk, and what it may do without asking you. {s.rules.time_zone !== '' && `For now it guesses your time is ${s.rules.time_zone.replace(/_/g, ' ')}. Tell it if that's wrong.`}</p></li>
+        <li {...step(linked)}><h2>Connect your calendar</h2><p>Interviews land on it with the link and your notes, and nobody gets offered a time you don't have. <a href="#/setup/calendar">Google, Apple or any other</a>.</p></li>
       </ol>
       <p>Already tracking your hunt somewhere? <a href="#/setup/data">Bring in a spreadsheet</a>.</p>
     </section>
@@ -200,7 +202,7 @@ export function Today({ s }: { s: State }) {
   const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), [settled, setSettled] = useState<State['tasks']>([])
   const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
   const main = yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
-  const empty = !s.set_up && Object.values(s.counts).every(n => n === 0)
+  const empty = !talked(s) && Object.values(s.counts).every(n => n === 0)
   const say = empty ? 'Let\'s get your hunt going.' : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
   const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
   return (

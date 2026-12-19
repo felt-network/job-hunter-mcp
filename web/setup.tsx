@@ -6,17 +6,21 @@ import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } fro
 
 export const PACKAGE = 'https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz'
 
-const AGENTS: [string, (s: SetupData) => [string, string]][] = [
-  ['Claude Code', () => ['Run this in a terminal:', `claude mcp add --scope user job-hunter -- npx -y ${PACKAGE}`]],
-  ['Codex', () => ['Run this in a terminal:', `codex mcp add job-hunter -- npx -y ${PACKAGE}`]],
-  ['Claude Desktop, Cursor and most others', () => ['Add this to the MCP servers in its settings:', JSON.stringify({ mcpServers: { 'job-hunter': { command: 'npx', args: ['-y', PACKAGE] } } }, null, 2)]],
-  ['Loom', () => ['Add this to .mcp.json, then restart Loom:', JSON.stringify({ mcpServers: { 'job-hunter': { type: 'stdio', command: 'npx', args: ['-y', PACKAGE], reachesAPerson: [], workspaces: ['default'] } } }, null, 2)]],
-  ['Anything that speaks MCP over HTTP', s => ['While this dashboard is running, the address is:', s.mcp]],
+const DESKTOP = PACKAGE.replace(/[^/]+$/, 'job-hunter.mcpb')
+const entry = { command: 'npx', args: ['-y', PACKAGE] }, node = <p class="fine">This one needs <a href="https://nodejs.org" target="_blank" rel="noreferrer">Node</a> 22.13 or newer on your computer.</p>
+const AGENTS: [string, (s: SetupData) => ComponentChildren][] = [
+  ['Claude, the app on your computer', () => <><p><a class="button ink" href={DESKTOP}>Download it for Claude</a></p><ol><li>Open the file it saves.</li><li>Claude shows what it is. Press Install.</li><li>Start a new chat and say <b>set up my job hunt</b>.</li></ol><p class="fine">For the Claude app on a Mac or Windows. If opening the file does nothing, go to Settings in Claude, then Extensions, Advanced settings, Install Extension, and choose it there. Newer versions keep Extensions under Desktop app.</p></>],
+  ['Cursor, and most other apps', () => <><p>Add this to the MCP servers in its settings:</p><Code>{JSON.stringify({ mcpServers: { 'job-hunter': entry } }, null, 2)}</Code>{node}<Then /></>],
+  ['Claude Code, in a terminal', () => <><p>Run this in a terminal:</p><Code>{`claude mcp add --scope user job-hunter -- npx -y ${PACKAGE}`}</Code>{node}<Then /></>],
+  ['Codex, in a terminal', () => <><p>Run this in a terminal:</p><Code>{`codex mcp add job-hunter -- npx -y ${PACKAGE}`}</Code>{node}<Then /></>],
+  ['Loom', () => <><p>Add this to .mcp.json, then restart Loom:</p><Code>{JSON.stringify({ mcpServers: { 'job-hunter': { type: 'stdio', ...entry, reachesAPerson: [], workspaces: ['default'] } } }, null, 2)}</Code>{node}<Then /></>],
+  ['Anything that speaks MCP over HTTP', s => <><p>While this dashboard is running, the address is:</p><Code>{s.mcp}</Code><Then /></>],
 ]
+const Then = () => <p>Then say: <b>set up my job hunt</b>.</p>
 
 function Connect({ s }: { s: SetupData }) {
-  const [pick, setPick] = useState(0), [how, text] = AGENTS[pick]![1](s)
-  return <section id="agent"><h2>Your agent</h2><Pick label="Which one do you use?" value={String(pick)} options={AGENTS.map(([n], i) => [String(i), n])} onChange={e => setPick(Number(e.currentTarget.value))} /><p>{how}</p><Code>{text}</Code><p>Then say: <b>set up my job hunt</b>.</p></section>
+  const [pick, setPick] = useState(0)
+  return <section id="agent"><h2>Your agent</h2><Pick label="Which one do you use?" value={String(pick)} options={AGENTS.map(([n], i) => [String(i), n])} onChange={e => setPick(Number(e.currentTarget.value))} />{AGENTS[pick]![1](s)}</section>
 }
 
 function Apple({ apple, onDone }: { apple: boolean, onDone: () => void }) {
@@ -109,10 +113,11 @@ function DaysOff({ days }: { days: string[] }) {
   return <>{list.length > 0 && <ul class="then">{list.map(d => <li key={d}><span>{dayName(d)}</span><button type="button" class="link" onClick={() => setList(list.filter(x => x !== d))}>Remove</button></li>)}</ul>}<input type="hidden" name="days_off" value={[...list, ...(next && !list.includes(next) ? [next] : [])].join('\n')} /><Field label="Add a day" type="date" value={next} onInput={e => setNext(e.currentTarget.value)} /><button type="button" onClick={add} disabled={!next}>Add another</button></>
 }
 
-function Rule({ label, now, save, children }: { label: string, now: string, save: (d: Record<string, string>) => Partial<Record<keyof Rules, unknown>>, children: ComponentChildren }) {
-  const { run, busy, problem } = useAct(), [done, setDone] = useState(false), box = useRef<HTMLDetailsElement>(null)
-  const send = (e: Event) => { void run('rules', save(formData(e))).then((x) => { if (x) { box.current!.open = false; box.current!.querySelector('summary')!.focus(); setDone(true); setTimeout(() => setDone(false), 2500) } }) }
-  return <details class="rule" ref={box}><summary><b>{label}</b><span class="now">{now}</span><span class="change" role={done ? 'status' : undefined}>{done ? 'Saved' : 'Change'}</span></summary><form key={now} onSubmit={send}>{children}<Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form></details>
+function Rule({ label, now, solo, save, children }: { label: string, now: string, solo?: boolean, save: (d: Record<string, string>) => Partial<Record<keyof Rules, unknown>>, children: ComponentChildren }) {
+  const { run, busy, problem } = useAct(), [done, setDone] = useState(false), [undone, setUndone] = useState(0), box = useRef<HTMLDetailsElement>(null)
+  const shut = () => { box.current!.open = false; box.current!.querySelector('summary')!.focus() }
+  const send = (e: Event) => { void run('rules', save(formData(e))).then((x) => { if (x) { shut(); setDone(true); setTimeout(() => setDone(false), 2500) } }) }
+  return <details class="rule" ref={box}><summary><b>{label}</b><span class="now">{now}</span><span class="change" role={done ? 'status' : undefined}>{done ? 'Saved' : 'Change'}</span></summary><form key={`${now}${undone}`} class={solo ? 'solo' : undefined} onSubmit={send}>{children}<Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => { shut(); setUndone(undone + 1) }}>Cancel</button></div></form></details>
 }
 
 const MAY: [string, string][] = [['asks', 'Ask me each time'], ['itself', 'Go ahead on its own']]
@@ -120,8 +125,8 @@ const REMOTE: [string, string][] = [['any', 'Doesn\'t matter'], ['prefer', 'Remo
 const START: [string, string][] = [['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]
 const named = (of: [string, string][], v: string) => of.find(x => x[0] === v)![1]
 function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
-  const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string, also: [string, string][] = []) => <Rule label={label} now={named([...MAY, ...also], r[name])} save={d => ({ [name]: d[name] })}><Pick label={label} name={name} value={r[name]} options={[...MAY, ...also]} /></Rule>
-  const many = (name: 'titles' | 'skip_words' | 'never' | 'notes', label: string, none: string, hint: string) => <Rule label={label} now={name === 'notes' && r.notes.length ? r.notes.join('\n') : said(r[name], none)} save={d => ({ [name]: lines(d[name]!) })}><Area label={label} name={name} defaultValue={r[name].join('\n')} rows={Math.min(12, r[name].length + 3)} hint={hint} /></Rule>
+  const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string, also: [string, string][] = []) => <Rule solo label={label} now={named([...MAY, ...also], r[name])} save={d => ({ [name]: d[name] })}><Pick label={label} name={name} value={r[name]} options={[...MAY, ...also]} /></Rule>
+  const many = (name: 'titles' | 'skip_words' | 'never' | 'notes', label: string, none: string, hint: string) => <Rule solo label={label} now={name === 'notes' && r.notes.length ? r.notes.join('\n') : said(r[name], none)} save={d => ({ [name]: lines(d[name]!) })}><Area label={label} name={name} defaultValue={r[name].join('\n')} rows={Math.min(12, r[name].length + 3)} hint={hint} /></Rule>
   const floor = [r.pay_floor !== null && `${r.pay_floor.toLocaleString('en-US')} a year`, r.hourly_floor !== null && `${r.hourly_floor.toLocaleString('en-US', Number.isInteger(r.hourly_floor) ? {} : { minimumFractionDigits: 2 })} an hour`].filter(Boolean).join(', or ')
   return (
     <section id="rules"><h2>Your rules</h2><p>This program checks them every time. They don't depend on your agent remembering.</p>
@@ -139,9 +144,9 @@ function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
       <Rule label="Days off" now={said(r.days_off.map(dayName), 'None')} save={d => ({ days_off: lines(d.days_off!) })}><DaysOff days={r.days_off} /></Rule>
       <Rule label="Around each one" now={`Start on ${named(START, String(r.start_on)).toLowerCase()}, ${count(r.gap_minutes, 'minute')} free before and after`} save={d => ({ start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes) })}><div class="pair"><Pick label="Start on" name="start_on" value={String(r.start_on)} options={START} /><Field label="Minutes free before and after" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /></div></Rule>
       <Rule label="Pop-ups" now={r.alerts.length ? `${r.alerts.join(' and ')} minutes before` : 'None'} save={d => ({ alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number) })}><Field label="Minutes before" name="alerts" defaultValue={r.alerts.join(', ')} hint="More than one is fine: 30, 10" /></Rule>
-      <Rule label="Time zone" now={r.time_zone.replace(/_/g, ' ')} save={d => ({ time_zone: d.time_zone })}><Field label="Time zone" name="time_zone" defaultValue={r.time_zone} required list="zones" /><datalist id="zones">{Intl.supportedValuesOf('timeZone').map(z => <option value={z} />)}</datalist></Rule>
+      <Rule solo label="Time zone" now={r.time_zone.replace(/_/g, ' ')} save={d => ({ time_zone: d.time_zone })}><Field label="Time zone" name="time_zone" defaultValue={r.time_zone} required list="zones" /><datalist id="zones">{Intl.supportedValuesOf('timeZone').map(z => <option value={z} />)}</datalist></Rule>
       <h3>About you</h3>
-      <Rule label="First name" now={r.name || 'Not said yet'} save={d => ({ name: d.name })}><Field label="First name" name="name" defaultValue={r.name} /></Rule>
+      <Rule solo label="First name" now={r.name || 'Not said yet'} save={d => ({ name: d.name })}><Field label="First name" name="name" defaultValue={r.name} /></Rule>
       {many('notes', 'Things to remember', 'Nothing yet', 'Anything your agent should keep in mind, one on each line')}
     </section>
   )
@@ -179,8 +184,8 @@ function DataPart({ s }: { s: SetupData }) {
 }
 
 export function Setup({ s, part }: { s: State, part: string | null }) {
-  const { data, error } = useData<SetupData>('/api/setup'), ready = data !== null
+  const { data, error } = useData<SetupData>('/api/setup'), ready = data !== null, first = !s.agent_seen && !s.demo
   useEffect(() => { if (part && ready) document.getElementById(part)?.scrollIntoView() }, [part, ready])
-  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{!s.set_up && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} /><CalendarPart s={data} now={s.now} /><BoardsPart s={data} />{s.set_up && <Connect s={data} />}<DataPart s={data} /></>}</main>
+  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{first && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} /><CalendarPart s={data} now={s.now} /><BoardsPart s={data} />{!first && <Connect s={data} />}<DataPart s={data} /></>}</main>
 }
 export { Copy }

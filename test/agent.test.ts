@@ -95,3 +95,10 @@ test('a job the person adds is put in front of the agent until it has said how w
   await say('save_jobs', { jobs: [{ id: job.id, fit: 'stretch', fit_why: 'It pays under the floor.' }] })
   assert.doesNotMatch((await say('today')).text, /THE PERSON ADDED THESE/)
 })
+test('pressing things on the page never counts as an agent being connected. A tool call does', async () => {
+  const { hunt, say } = await anAgent()
+  hunt.setRules({ days_off: ['2026-03-09'] })
+  assert.equal(hunt.agentSeen(), false)
+  await say('today')
+  assert.equal(hunt.agentSeen(), true)
+})

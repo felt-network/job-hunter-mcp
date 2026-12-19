@@ -98,6 +98,7 @@ export function hunterServer(c: Context): McpServer {
   const zone = () => hunt.rules().time_zone
   const tool = <S extends z.ZodRawShape>(name: string, title: string, description: string, shape: S, hints: { readOnlyHint?: boolean, openWorldHint?: boolean, destructiveHint?: boolean }, run: (a: z.infer<z.ZodObject<S>>) => string | Promise<string>) => {
     const answer = async (args: unknown) => {
+      hunt.sawAgent()
       try { return text(await run(args as z.infer<z.ZodObject<S>>)) }
       catch (e) {
         if (e instanceof Refusal || e instanceof z.ZodError) return { ...text(e instanceof z.ZodError ? z.prettifyError(e) : [e.message, e.next].filter(Boolean).join(' ')), isError: true }
@@ -338,4 +339,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.8.0'
+export const VERSION = '0.9.0'

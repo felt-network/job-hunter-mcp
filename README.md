@@ -12,9 +12,11 @@ Look around in a made-up hunt first. Nothing to set up, nothing kept:
 npx -y https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz demo
 ```
 
-It needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun.sh) works too (tried on 1.4; 1.3 is too old).
+That needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun.sh) works too (tried on 1.4; 1.3 is too old).
 
 ## Set it up
+
+**Claude, the app on your computer.** [Download job-hunter.mcpb](https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter.mcpb), open it, and press Install. Nothing else to install: Claude brings its own Node.
 
 **Claude Code**
 
@@ -28,7 +30,7 @@ claude mcp add --scope user job-hunter -- npx -y https://github.com/felt-network
 codex mcp add job-hunter -- npx -y https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz
 ```
 
-**Cursor, Claude Desktop and most others**
+**Cursor and most others**
 
 ```json
 {
