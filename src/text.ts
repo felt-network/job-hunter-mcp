@@ -132,4 +132,30 @@ const AI_LINE = new RegExp([
   String.raw`\b(LLM|AI assistant|language model)s?\b.{0,25}(include|write|mention)`,
 ].join('|'), 'i')
 
+const CATCH: RegExp[] = [
+  /\b(resid(e|es|ing|ents?)|located|live|living|based|hire|hiring|eligible|employ)\b.{0,90}\b(following|these|listed|certain|select|approved) (\w+ )?(states|locations|areas|cities)\b|\b(unable to|not able to|cannot|can't|do not|don't|not currently|not considering)\b.{0,40}\b(hire|hiring|employ|consider|candidates)\b.{0,60}\b(in|from)\b/i,
+  /\b(\d|one|two|three|four|five)\+?(\s*[-–to]+\s*(\d|three|four|five))? days?\b.{0,30}\b(week|office|on-?site|in[- ]person)|\bwithin \d+ (miles|minutes)|\b(tuesday|wednesday|thursday)s?\b.{0,60}\boffice/i,
+  /\b(expect\w*|requir\w+|must|mandatory)\b.{0,90}\b(in[- ]person|on-?site|in[- ]office|in the office|in one of our offices|from the [\w, ]+ office)\b|\b(in[- ]person|on-?site|in[- ]office)\b.{0,50}\b(required|mandatory|quarterly|expected)|\b(role|position|job)\b.{0,12}\b(is|will be)\b.{0,12}\b(hybrid|on-?site|in[- ]office|in[- ]person)\b|\bhybrid (role|position|schedule)\b/i,
+  /\bsecurity clearance|\bts\/sci|\bsecret clearance|\bpublic trust|\bpolygraph|\bu\.?s\.? citizen(ship)?\b.{0,60}\b(required|must|only)|\bmust be an? u\.?s\.? (citizen|person)/i,
+  /\btravel\b.{0,60}\d+\s*%|\d+\s*%.{0,40}\btravel|\bwillingness to travel|\b(able|willing) to travel/i,
+  /\b\d+\s*(\+|or more|[-–]\s*\d+)\s*(or more )?years?\b/i,
+]
+
+export function catches(text: string): string[] {
+  const parts = text.split(/\n+|(?<=[.!?])\s+(?=[A-Z*])/).map(s => s.replace(/^[-•*\s]+/, '').trim()).filter(Boolean), out: string[] = []
+  for (const re of CATCH) {
+    const i = parts.findIndex(p => re.test(p) && !out.includes(p) && !/\bwhether you|\bno minimum\b/i.test(p))
+    if (i < 0) continue
+    let line = parts[i]!
+    for (let k = i + 1; k < parts.length && k < i + 5 && (parts[k - 1]!.endsWith(':') || (k > i + 1 && /^[\w ]{2,24}:/.test(parts[k]!))); k++) line += ` ${parts[k]}`
+    out.push(line)
+  }
+  return out.map((s) => {
+    const room = /:.*:/.test(s) ? 900 : 320
+    if (s.length <= room) return s
+    const at = Math.max(0, Math.min(...CATCH.map(re => re.exec(s)?.index ?? Infinity)) - 60), from = at === 0 ? 0 : s.indexOf(' ', at) + 1
+    return `${from ? '…' : ''}${s.slice(from, from + room).trimEnd()}${from + room < s.length ? '…' : ''}`
+  })
+}
+
 export const aiLines = (text: string): string[] => [...new Set(text.split(/\n|(?<=[.!?])\s+/).map(l => l.trim()).filter(l => l !== '' && AI_LINE.test(l)).map(l => l.slice(0, 300)))]

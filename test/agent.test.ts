@@ -102,3 +102,12 @@ test('pressing things on the page never counts as an agent being connected. A to
   await say('today')
   assert.equal(hunt.agentSeen(), true)
 })
+test('a posting the agent was shown keeps its text when it is saved, without being copied back', async () => {
+  const job = { id: '11111111-2222-3333-4444-555555555555', title: 'Welder', location: 'Austin', jobUrl: 'https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555', descriptionPlain: 'Nights. On site 5 days a week.' }
+  const { hunt, say } = await anAgent({ 'job-board/acme': { jobs: [job] } })
+  hunt.setRules({ titles: ['Welder'] })
+  await say('scan_boards', { add: ['Acme'] })
+  assert.match((await say('scan_boards', { again: true })).text, /> On site 5 days a week/)
+  await say('save_jobs', { jobs: [{ company: 'Acme', role: 'Welder', url: `${job.jobUrl}/application` }] })
+  assert.equal(hunt.jobs({}).rows[0]!.description, job.descriptionPlain)
+})

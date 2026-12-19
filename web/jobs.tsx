@@ -102,7 +102,7 @@ const BY: Record<string, string> = { you: 'you', agent: 'your agent', calendar: 
 const LOGGED = new Set<string>(['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note'])
 
 export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, onClose: () => void, onOther: (id: number) => void }) {
-  const { data, error } = useData<{ job: Job, events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [kind, setKind] = useState('note'), [sure, setSure] = useState<number | null>(null), { run, busy, problem } = useAct()
+  const { data, error } = useData<{ job: Job, catches: string[], events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [kind, setKind] = useState('note'), [sure, setSure] = useState<number | null>(null), { run, busy, problem } = useAct()
   if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
   if (!data || data.job.id !== id) return null
   const { job: j, events, others } = data, now = s.now
@@ -112,6 +112,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
+      {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
       {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>
       {mode === 'log' && <form class="inset" onSubmit={(e) => { const d = formData(e); void (kind === 'task' ? run('add_task', { job_id: id, what: d.text, ...filled({ due: d.due!, link: d.link! }) }) : run('log', { job_id: id, kind: d.kind, text: d.text })).then((r) => { if (r) setMode('read') }) }}>

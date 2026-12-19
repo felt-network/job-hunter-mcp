@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches } from '../src/boards.ts'
 import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
-import { ageOf, aiLines, boardOf, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
+import { ageOf, aiLines, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
 
 test('pay is read the ways postings write it', () => {
@@ -42,6 +42,15 @@ test('lines that forbid AI are found and ordinary mentions of AI are not', () =>
   assert.equal(aiLines('Please do not use AI to write your answers. We build AI tools.').length, 1)
   assert.equal(aiLines('In your own words, why us?').length, 1)
   assert.equal(aiLines('You will use AI every day and build LLM products.').length, 0)
+})
+test('the lines that rule people out are quoted from a posting, with the list they lead to', () => {
+  const said = catches('Great team. We love React.\n\nWe can hire in the following states:\nCA, CO, TX\n\nHybrid, 3 days a week in the Austin office. Up to 10% travel.\n\n- 5+ years with React\n- 2+ years leading people\n\nWe do not discriminate in any way.')
+  assert.deepEqual(said, ['We can hire in the following states: CA, CO, TX', 'Hybrid, 3 days a week in the Austin office.', 'Up to 10% travel.', '5+ years with React'])
+  assert.deepEqual(catches('We do not discriminate on the basis of age. Founded 5 years ago. We consider all qualified applicants.'), [])
+})
+test('time in the office is found however it is put', () => {
+  for (const t of ['Expect to get together quarterly for in-person working sessions.', 'We expect all staff to be in one of our offices at least 25% of the time.', 'This role is hybrid.', 'You will be expected to work from the Santa Clara, CA office.', 'This is a full-time role and will work a hybrid schedule based in Lehi, Utah.']) assert.deepEqual(catches(`We like people. ${t} Thanks.`), [t])
+  for (const t of ['Present well, whether you are in-office, hybrid or remote.', 'There is no minimum in-office requirement.', 'Work with hybrid cloud systems.']) assert.deepEqual(catches(t), [])
 })
 test('html from a posting comes out as text, encoded or not', () => {
   assert.equal(plain('&lt;p&gt;Hi &amp;amp; welcome&lt;/p&gt;&lt;ul&gt;&lt;li&gt;One&lt;/li&gt;&lt;/ul&gt;'), 'Hi & welcome\n\n- One')

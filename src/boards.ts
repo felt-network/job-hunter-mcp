@@ -78,9 +78,13 @@ export const lookedAt = (hunt: Hunt, id: number): boolean => hunt.db.prepare('up
 export const dropPage = (hunt: Hunt, id: number): boolean => hunt.db.prepare('delete from pages where id = ?').run(id).changes > 0
 const hostName = (url: string): string => tidy(new URL(url).hostname.split('.').find(x => !/^(www|careers?|jobs?|apply|work)$/i.test(x))!)
 
+const read = new Map<string, string>()
+export const textRead = (key: string): string | undefined => read.get(key)
+
 export async function readPosting(get: Fetch, url: string): Promise<Listing | null> {
-  const p = postingOf(url)
-  return p ? (await readBoard(get, p.ats, p.board))?.find(l => l.key === `${p.ats}:${p.id}`) ?? null : null
+  const p = postingOf(url), l = p && (await readBoard(get, p.ats, p.board))?.find(x => x.key === `${p.ats}:${p.id}`)
+  if (l?.text) read.set(l.key, l.text)
+  return l ?? null
 }
 
 export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch): Promise<{ added: string[], by_hand: string[], missing: string[] }> {
@@ -189,6 +193,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
   for (const { l } of ranked.slice(0, q.limit)) {
     rememberPosted(hunt, l)
+    if (l.text) read.set(l.key, l.text)
     const j = jobAt.get(l.key) as { id: number, stage: string } | undefined
     out.found.push({ ...l, known: j ? `job #${j.id}, ${j.stage}` : null })
   }

@@ -1,11 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { ageOf, likeness, postingOf } from './text.ts'
+import { ageOf, catches, likeness, postingKey, postingOf } from './text.ts'
 import { DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They watch it on a dashboard.
@@ -40,7 +40,7 @@ const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.r
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? '' : ` (${m.state})`}`
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
-const listing = (l: Listing & { known?: string | null }, zone: string, full: boolean): string => [`${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : null].filter(Boolean).join(' · '), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const listing = (l: Listing & { known?: string | null }, zone: string, full: boolean): string => [`${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : null].filter(Boolean).join(' · '), ...(l.text && !full ? catches(l.text).map(c => `  > ${c}`) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
 const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
 
@@ -137,7 +137,7 @@ export function hunterServer(c: Context): McpServer {
   const jobFields = {
     url: z.string().url().optional().describe('The posting itself, not a search page'), source: z.string().optional().describe('Where it was found, in a word or two, the same way each time: LinkedIn, Company site, Referral'), place: z.string().optional(), remote: z.boolean().optional(),
     pay_min: z.number().optional(), pay_max: z.number().optional().describe('Exactly as posted, cents included: 98000 a year, 41.54 an hour. Never round'), pay_currency: z.string().length(3).optional().describe('USD, EUR'), pay_per: z.enum(['year', 'hour']).optional(),
-    fit: z.enum(FITS).optional().describe('After reading the whole posting. strong: they meet every must-have, and it is what they said they want. good: they meet most of them. stretch: a must-have is missing, or it isn\'t quite what they asked for. Needs fit_why'), fit_why: z.string().optional().describe('One plain sentence the person will read: why it fits, and the biggest gap'), description: z.string().optional().describe('The posting\'s text, kept because postings disappear'), posted: z.iso.date().optional().describe('The day it was put up, 2026-03-01. Only for a posting scan_boards didn\'t give you, and only if the page says'),
+    fit: z.enum(FITS).optional().describe('After reading the whole posting. strong: they meet every must-have, and it is what they said they want. good: they meet most of them. stretch: a must-have is missing, or it isn\'t quite what they asked for. Needs fit_why'), fit_why: z.string().optional().describe('One plain sentence the person will read: why it fits, and the biggest gap'), description: z.string().optional().describe('The posting\'s text, kept because postings disappear. Leave it out for a posting scan_boards gave you: that text is kept by itself'), posted: z.iso.date().optional().describe('The day it was put up, 2026-03-01. Only for a posting scan_boards didn\'t give you, and only if the page says'),
   }
   tool('save_jobs', 'Save jobs', 'Put jobs into the hunt, or change ones that are there. Saving a posting twice keeps the first. This does not record that you applied: use log_event for that.', {
     jobs: z.array(z.object({ id: z.number().int().optional().describe('Only to change a job that is already saved'), company: z.string().optional().describe('Needed for a new job'), role: z.string().optional().describe('Needed for a new job. The title as posted'), ...jobFields })).min(1).max(100),
@@ -146,7 +146,8 @@ export function hunterServer(c: Context): McpServer {
     const lines = a.jobs.map(({ id, ...j }) => {
       if (id !== undefined) { const changed = hunt.changeJob(id, j); return `changed ${jobLine(changed, zone())}${low(changed)}` }
       if (!j.company || !j.role) throw new Refusal('A new job needs a company and a role.')
-      const r = hunt.saveJob({ ...j, company: j.company, role: j.role }, who)
+      const text = j.description ?? (j.url ? textRead(postingKey(j.url)) : undefined)
+      const r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
       return `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${low(r.job)}`
     })
     return list(lines, '')
@@ -315,6 +316,7 @@ export function hunterServer(c: Context): McpServer {
     if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
     const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length} to look at.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
+    if (r.found.length && !a.full) out.push('Lines with > are quoted from the posting, the ones that most often rule a person out. Check those against the person first, and read whole (read) only the ones that survive. No such line doesn\'t mean no such rule.')
     out.push(...r.found.map(l => listing(l, rules.time_zone, a.full ?? false)))
     if (r.near.length) out.push(`LEFT OUT ONLY FOR THEIR TITLE, the closest first. Each is named once:\n${list(r.near.map(n => `${n.title}, ${n.jobs === 1 ? `1 job at ${n.at[0]}` : `${n.jobs} jobs at ${n.at.slice(0, 2).join(', ')}${n.at.length > 2 ? ' and more' : ''}`}`), '')}\nIf one is work they'd take, scan again with it in titles to see those jobs, and ask whether to add it to their rules.`)
     out.push(...hand)
@@ -341,4 +343,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.10.0'
+export const VERSION = '0.11.0'
