@@ -525,3 +525,13 @@ test('an application only the person can send is handed to them, answers and all
   assert.deepEqual([hunt.handedOver().length, JSON.parse(hunt.job(id).told!)], [0, form])
   assert.throws(() => hunt.handOver(id, 'again', []), /past that/)
 })
+
+test('a posting number can\'t be taken for a saved job\'s', async () => {
+  const { hunt, say } = await anAgent()
+  const { no } = hunt.db.prepare('insert into seen (posting_key, first_seen, open, url) values (?, ?, 1, ?) returning rowid as no').get('greenhouse:7', hunt.now().toISOString(), 'https://job-boards.greenhouse.io/acmeair/jobs/7') as { no: number }
+  const wrong = await say('log_event', { events: [{ job_id: no, kind: 'applied', text: 'Thanks for applying' }] })
+  assert.ok(wrong.refused); assert.match(wrong.text, new RegExp(`posting p${no}, which is a different thing`))
+  assert.ok((await say('log_event', { events: [{ job_id: `p${no}`, kind: 'applied', text: 'Thanks for applying' }] })).refused)
+  assert.doesNotMatch((await say('scan_boards', { pass: [{ postings: [`p${no}`], why: 'too far' }] })).text, /Invalid/)
+  assert.equal((hunt.db.prepare('select open, why from seen where rowid = ?').get(no) as { why: string }).why, 'too far')
+})

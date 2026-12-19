@@ -164,7 +164,7 @@ export class Hunt {
 
   job(id: number): Job {
     const row = this.one<Job>('select * from jobs where id = ?', id)
-    if (!row) throw new Refusal(`There is no job #${id}.`)
+    if (!row) throw this.one('select 1 from seen where rowid = ?', id) ? new Refusal(`There is no saved job #${id}. A scan showed posting p${id}, which is a different thing.`, 'Save it with save_jobs and its link, then use the number that gives you.') : new Refusal(`There is no job #${id}.`)
     return row
   }
   jobEvents(id: number): HuntEvent[] { return this.all('select * from events where job_id = ? order by at, id', id) }
