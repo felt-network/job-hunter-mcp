@@ -92,6 +92,9 @@ const step = (stage: Stage, kind: AnyKind): Stage => {
 const overlaps = (a: { starts: string, ends: string }, starts: string, ends: string, gap = 0): boolean =>
   new Date(a.starts).getTime() - gap * 60_000 < new Date(ends).getTime() && new Date(a.ends).getTime() + gap * 60_000 > new Date(starts).getTime()
 
+export type Wish = { text: string, at: string, read: boolean }
+export type Looking = { at: string, done: { open: number, left_out: Record<string, number>, left: number } | null }
+
 export class Hunt {
   readonly db: Db
   private readonly clock: () => Date
@@ -135,6 +138,16 @@ export class Hunt {
   isSetUp(): boolean { return this.setting('rules') !== null }
   mailRead(): string | null { return this.setting('mail_read') }
   readMail(): void { this.set('mail_read', this.stamp()) }
+  wish(): Wish | null { const w = this.setting('wish'); return w === null ? null : JSON.parse(w) as Wish }
+  wishFor(text: string): Wish {
+    if (text.trim().length < 8) throw new Refusal('Say a little more: the work you want, and where you live.')
+    if (text.length > 4000) throw new Refusal('That is too long. A few sentences are enough.')
+    this.set('wish', JSON.stringify({ text: text.trim(), at: this.stamp(), read: false } satisfies Wish)); return this.wish()!
+  }
+  readWish(): void { const w = this.wish(); if (w && !w.read) this.set('wish', JSON.stringify({ ...w, read: true })) }
+  looking(): Looking | null { const l = this.setting('looking'); return l === null ? null : JSON.parse(l) as Looking }
+  startLooking(): void { this.set('looking', JSON.stringify({ at: this.stamp(), done: null } satisfies Looking)) }
+  looked(done: NonNullable<Looking['done']>): void { this.set('looking', JSON.stringify({ at: this.stamp(), done } satisfies Looking)) }
   resume(): Resume | null { const r = this.setting('resume'); return r === null ? null : JSON.parse(r) as Resume }
   saveResume(text: string, by: string, at = this.stamp()): Resume {
     const whole = text.trim()

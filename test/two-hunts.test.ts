@@ -30,7 +30,7 @@ async function copy(folder: string, base: number) {
   const page = async () => /Dashboard: (http:\/\/127\.0\.0\.1:\d+)/.exec(await tool('today'))?.[1] ?? null
   return { tool, page, stop: () => within<void>('quit', (done) => { p.once('exit', () => done()); p.stdin.end() }) }
 }
-const names = async (page: string): Promise<string[]> => ((await (await fetch(`${page}/api/answers`)).json()) as { answers: { answer: string }[] }).answers.map(a => a.answer)
+const names = async (page: string): Promise<string[]> => ((await (await fetch(`${page}/api/answers`, { signal: AbortSignal.timeout(30_000) })).json()) as { answers: { answer: string }[] }).answers.map(a => a.answer)
 
 test('two people\'s hunts on one computer each get their own page, and keep its address', async () => {
   const base = await freePort(), folders = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'jh-two-')))

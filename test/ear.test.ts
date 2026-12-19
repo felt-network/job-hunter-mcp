@@ -55,3 +55,17 @@ test('an agent that goes away is no longer counted as listening', async () => {
   await client.subscribeResource({ uri: TODAY }); await client.close(); await settle()
   assert.equal(hunt.ear.listening, false)
 })
+
+test('what the person says they want reaches the agent at once, stays until it is saved, and is told again when they change it', async () => {
+  const { hunt, clock, client, told, press } = await listening(), read = async () => ((await client.readResource({ uri: TODAY })).contents[0] as { text: string }).text
+  await client.subscribeResource({ uri: TODAY })
+  hunt.wishFor('Ran a dental office for 9 years. Pueblo, $55K or more.'); await press()
+  assert.equal(told.length, 1); assert.match(await read(), /JUST TOLD YOU[\s\S]*Ran a dental office for 9 years/)
+  await client.callTool({ name: 'rules', arguments: {} }); assert.match(await read(), /JUST TOLD YOU/)
+  await client.callTool({ name: 'rules', arguments: { titles: ['Office Manager'], places: ['Pueblo, Colorado'], pay_floor: 55000 } }); assert.doesNotMatch(await read(), /JUST TOLD YOU/)
+  clock.now = '2026-03-04T16:05:00.000Z'; hunt.wishFor('Anywhere near Colorado Springs is fine too.'); await press()
+  assert.equal(told.length, 2); assert.match(await read(), /JUST TOLD YOU[\s\S]*Colorado Springs/)
+})
+test('a word or two is too little to look with', () => {
+  assert.throws(() => aHunt().hunt.wishFor('a job'), /Say a little more/)
+})

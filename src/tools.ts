@@ -76,7 +76,14 @@ export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
   if (at) out[0] += ` Dashboard: ${at}${hunt.setting(PHONE_KEY) ? ', and on their phone' : ''}`
-  if (!hunt.isSetUp()) {
+  const wish = hunt.wish(), newWish = wish !== null && !wish.read
+  if (newWish) out.push(`THE PERSON JUST TOLD YOU WHAT THEY WANT, on their dashboard: "${wish.text}"
+They are looking at that page now, and they see what you save, not what you write here. So, in this order and without asking them anything first:
+1. rules, with what they said: titles, best first, places with the state, the lowest pay, their name if they gave it. The page shows it back to them at once.
+2. scan_boards with ready, and in add a dozen employers near them who hire for this work, each with its website. The page shows the counts.
+3. Read the best few whole, and save_jobs the ones that fit, the best first. In fit_why say what about THIS person fits, in words that wouldn't fit anyone else. Never save a closed job, one too far away or one under their pay.
+4. If nothing fits, don't leave them an empty page: ask_person ONE question that would change the search, like a town further out or a lower pay, with the choices, and how many jobs each would add if the scan told you.`)
+  if (!hunt.isSetUp() && !newWish) {
     return `${out[0]}
 
 This hunt isn't set up, so THE FIRST ANSWER THEY GET HAS JOBS IN IT, not a list of questions. If they haven't said what work they want or where, ask only that. Once you know both:
@@ -554,7 +561,9 @@ const unkept = (prep: string): string => {
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
     const due = pagesDue(hunt), hand = [...(due.length ? [byHand(due)] : []), ...toSearch(hunt)]
     if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
+    hunt.startLooking()
     const r = await scan(hunt, { limit: a.limit ?? 20, reuse: true, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
+    hunt.looked({ open: r.open + (r.searched?.jobs ?? 0), left_out: r.left_out, left: r.found.length + r.still.length })
     const more = appliedAt(hunt).length
     if (boards(hunt).length === 0) out.push('NO EMPLOYERS ARE BEING FOLLOWED YET, so this is only what a search of Workable found. Start with ready: tech for software work, everyday for anything else. Then add companies by name, and the careers pages of big local employers.')
     if (r.searched) out.push(r.searched.asked === 0 ? `Workable's search of every employer there didn't work: ${r.searched.trouble ?? 'no time left'}.` : `Searched every employer on Workable for their titles and places: ${r.searched.jobs} jobs. It doesn't give dates: they're from the last ${r.searched.days} days unless it says otherwise.${r.searched.trouble ? ` It stopped early: ${r.searched.trouble}.` : ''}`)
@@ -586,6 +595,7 @@ const unkept = (prep: string): string => {
     if (add_note) change.notes = [...(change.notes ?? hunt.rules().notes), add_note]
     if (grants.length) change.notes = [...(change.notes ?? now.notes), `Said when letting the agent act on its own (${grants.map(g => g.slice(6)).join(', ')}): "${said}"`]
     const r = Object.keys(change).length ? hunt.setRules(change) : now
+    if (Object.keys(change).length) hunt.readWish()
     return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, hours: `${sayHours(r)}${hunt.hoursUnsaid() ? `. PARTLY A GUESS. Nobody has said ${hunt.hoursUnsaid()}. Ask. Nothing can be offered on those days until you save it` : ''}` }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
   })
 
@@ -615,4 +625,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.92.0'
+export const VERSION = '0.93.0'

@@ -23,7 +23,7 @@ export class Ear {
     const h = this.hunt
     return [
       ...h.answeredSince(new Date(h.now().getTime() - DAY).toISOString()).filter(a => a.kind !== 'apply' && (a.kind !== 'reply' || h.repliesToSend().some(r => r.id === a.id))).map(a => `answer ${a.id} ${a.answered_at}`),
-      ...h.approvedNotSent().map(j => `apply ${j.id}`), ...h.toNudge().map(n => `nudge ${n.job.id}`), ...h.addedByPerson().map(j => `added ${j.id}`),
+      ...(w => (w && !w.read ? [`wish ${w.at}`] : []))(h.wish()), ...h.approvedNotSent().map(j => `apply ${j.id}`), ...h.toNudge().map(n => `nudge ${n.job.id}`), ...h.addedByPerson().map(j => `added ${j.id}`),
     ]
   }
   private tell(): void {

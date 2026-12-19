@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { Ask, Answer, GotTo, No, Resume, Busy, Fit, Hold, HuntEvent, Job, Meeting, Stage, Tab, Task, Gap, Full } from '../src/hunt.ts'
+import type { Ask, Looking, Wish, Answer, GotTo, No, Resume, Busy, Fit, Hold, HuntEvent, Job, Meeting, Stage, Tab, Task, Gap, Full } from '../src/hunt.ts'
 import type { Page, Search } from '../src/boards.ts'
 import type { Insights } from '../src/insights.ts'
 import type { Rules } from '../src/rules.ts'
@@ -9,7 +9,7 @@ import type { Copy } from '../src/copies.ts'
 export type { Gap, GotTo, No, Resume, Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
 export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
 export type State = {
-  now: string, version: string, demo: boolean, set_up: boolean, agent_seen: boolean, has_resume: boolean, asked: { company: string, title: string, at: string, asked: string, job_id: number | null }[], mail_read: string | null, stopped: Ask[], mended: string | null, offered: Job[], took: { job: Job, others: Job[] } | null, hours_guessed: boolean, zone_doubt: { place: string, zone: string } | null, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[], said: { question: string, answer: string }[] })[], to_send: (Ask & { job: Job })[], listening: boolean, went: { id: number, at: string }[], to_apply: number[], hand: Job[], to_nudge: number[], to_decide: { rows: Job[], total: number }, full: Full[], gaps: Gap[], owed: (HuntEvent & { job: Job })[], unsettled: (HuntEvent & { job: Job })[], tasks: (Task & { job: Job })[], unfinished: Meeting[],
+  now: string, version: string, demo: boolean, set_up: boolean, agent_seen: boolean, has_resume: boolean, asked: { company: string, title: string, at: string, asked: string, job_id: number | null }[], mail_read: string | null, stopped: Ask[], mended: string | null, offered: Job[], took: { job: Job, others: Job[] } | null, hours_guessed: boolean, zone_doubt: { place: string, zone: string } | null, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[], said: { question: string, answer: string }[] })[], to_send: (Ask & { job: Job })[], listening: boolean, wish: Wish | null, looking: Looking | null, went: { id: number, at: string }[], to_apply: number[], hand: Job[], to_nudge: number[], to_decide: { rows: Job[], total: number }, full: Full[], gaps: Gap[], owed: (HuntEvent & { job: Job })[], unsettled: (HuntEvent & { job: Job })[], tasks: (Task & { job: Job })[], unfinished: Meeting[],
   meetings: (Meeting & { job: Job | null })[], unsure: { id: number, question: string, answer: string | null, note: string | null, from: string }[], holds: (Hold & { company: string | null, notes?: boolean })[], offers: (Hold & { company: string | null, notes?: boolean })[], recent: (HuntEvent & { company: string | null, role: string | null, got_to: GotTo | null })[], calendar: CalStatus, boards: number, pages_due: Page[], searches: Search[],
 }
 export type Setup = { on_phone: boolean, phone: { on: boolean, links: { url: string, anywhere: boolean }[] } | null, url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, pages: Page[], boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], ready: { tech: number, everyday: number }, applied: number, home: string | null, feeds: string[], copies: Copy[] }
@@ -102,6 +102,7 @@ export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'p
   const n = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}K` : Number.isInteger(x) ? String(x) : x.toFixed(2))
   return `${sign}${[...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('–')}${j.pay_per === 'hour' ? ' an hour' : ''}`
 }
+export const floorText = (r: Rules): string | null => (r.pay_floor !== null ? payText({ pay_min: null, pay_max: r.pay_floor, pay_currency: land.currency, pay_per: 'year' }) : r.hourly_floor !== null ? payText({ pay_min: null, pay_max: r.hourly_floor, pay_currency: land.currency, pay_per: 'hour' }) : null)
 export const underFloor = (j: Pick<Job, 'pay_max' | 'pay_per' | 'pay_currency'>, r: Rules): string | null => {
   const floor = j.pay_per === 'hour' ? r.hourly_floor : r.pay_floor
   if (floor === null || j.pay_max === null || j.pay_max >= floor || (j.pay_currency && j.pay_currency !== land.currency)) return null

@@ -1,3 +1,4 @@
+import { UNDO_MS } from './ear.ts'
 import { DOCX, resumeFile, resumeName } from './docx.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -40,7 +41,7 @@ class Http extends Error {
 }
 
 const id = z.object({ id: z.number().int() })
-const FOR_AGENT = new Set(['answer_ask', 'reopen_ask', 'decide', 'nudge', 'add_job'])
+const FOR_AGENT = new Set(['answer_ask', 'wish', 'reopen_ask', 'decide', 'nudge', 'add_job'])
 const oauth = new Map<string, { verifier: string, client: GoogleClient, redirect: string, at: number }>()
 
 export function webServer(o: WebOptions): Server {
@@ -60,7 +61,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), listening: hunt.ear.listening, went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), listening: hunt.ear.listening, wish: hunt.wish(), looking: hunt.looking(), went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
       holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
@@ -81,6 +82,7 @@ export function webServer(o: WebOptions): Server {
     rules: b => hunt.setRules(changeSchema.parse(b)),
     phone: async (b) => { const { on } = z.object({ on: z.boolean() }).parse(b); if (!o.phone) throw new Refusal('This is switched on and off at the computer.'); await o.phone.turn(on) },
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
+    wish: b => hunt.wishFor(z.object({ text: z.string() }).parse(b).text),
     sent_it: (b) => { const a = id.extend({ words: z.string() }).parse(b); return hunt.sentIt(a.id, a.words) },
     reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
     decide: (b) => { const d = z.object({ job_id: z.number().int(), say: z.enum(['Apply', 'Skip']).nullable() }).parse(b); return hunt.decide(d.job_id, d.say) },
@@ -251,7 +253,7 @@ export function webServer(o: WebOptions): Server {
       const run = Object.hasOwn(actions, path.slice(8)) ? actions[path.slice(8)] : undefined
       if (!run) throw new Http(404, 'No such action.')
       send(await run(await body(req)))
-      if (FOR_AGENT.has(path.slice(8))) hunt.ear.soon()
+      if (FOR_AGENT.has(path.slice(8))) hunt.ear.soon(path.slice(8) === 'wish' ? 0 : UNDO_MS)
       return
     }
     if (path.startsWith('/api/')) {
