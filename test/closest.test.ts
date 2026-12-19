@@ -62,3 +62,14 @@ test('a posting open for years comes after a fresh one that fits less well, and 
   assert.equal(linkOf(hunt, found.at(-1)!.no), 'https://job-boards.greenhouse.io/mercy/jobs/1')
   assert.throws(() => linkOf(hunt, 9999), /shown as 9999/)
 })
+test('one employer under two names is one employer when the job board is the same', async () => {
+  const { hunt } = aHunt(), [a] = board['boards/mercy'].jobs, get = answerWith({ 'boards/mercy': { name: 'Mercy', jobs: [a] } }), url = (n: number) => `https://job-boards.greenhouse.io/mercy/jobs/${n}`
+  hunt.setRules({ titles: ['Nurse'], per_company: 2 }); const { id } = hunt.saveJob({ company: 'Mercy Health', role: 'Float Nurse', url: url(90) }, 'agent').job
+  hunt.log({ job_id: id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  assert.match(hunt.check({ company: 'Mercy', role: 'School Nurse', url: url(0) }).reasons.join(), /Already applied to Mercy Health once/)
+  assert.equal(hunt.check({ company: 'Northside Mercy', role: 'School Nurse', url: 'https://job-boards.greenhouse.io/other/jobs/1' }).reasons.length, 0)
+  await addBoards(hunt, ['greenhouse/mercy'], get); const { found, tried } = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([found[0]!.company, tried], ['Mercy Health', 1])
+  assert.equal(hunt.knownAs('Staffing Partner', url(5)), 'Staffing Partner')
+  assert.match(hunt.check({ company: 'Mercy', role: 'School Nurse', url: 'https://mercy.example/jobs/1' }).reasons.join(), /under another name: Mercy Health, Float Nurse/)
+})

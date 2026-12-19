@@ -244,7 +244,7 @@ export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: str
 }
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
-  const stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
+  const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
   const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0 }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
@@ -291,7 +291,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     }
     hunt.db.prepare('update boards set read_at = ?, jobs_seen = ?, error = null where ats = ? and board = ?').run(stamp, open, b.ats, b.board)
     list = list.filter(l => !met.has(l.key) && met.add(l.key))
-    for (const l of list) { if (b.company) l.company = b.company; if (l.remote === null && saysRemote(l)) l.remote = true }
+    for (const l of list) { if (b.company) l.company = b.company; l.company = hunt.knownAs(l.company, l.url, names); if (l.remote === null && saysRemote(l)) l.remote = true }
     every.push(...list)
     out.read++; out.open += open
     for (const l of list) {
@@ -401,7 +401,7 @@ export function hintFor(q: FormQuestion, company: string | null, resume: string 
   if (LATEST.test(asked)) return { theirs: false, say: 'on their resume, the job at the top' }
   const them = company === null ? '' : words(company)[0] ?? ''
   if (resume !== null && them.length > 2 && WORKED.test(asked) && !NOT_THEM.test(asked) && /^(have|are|were|did|do) you\b/.test(asked) && (words(asked).includes(them) || /\b(here|with us|for us|this company|our company)\b/.test(asked))) {
-    if (named(resume, company!)) return { theirs: false, say: `their resume names ${company}, so read it and answer from that` }
+    if (named(resume, company!) && (resume.match(new RegExp(`\\b${company!.replace(/[^\p{L}\p{N} ]/gu, '.')}\\b`, 'giu')) ?? ['A']).some(x => /^[^\p{Ll}]/u.test(x))) return { theirs: false, say: `their resume names ${company}, so read it and answer from that` }
     const no = boxes.filter(x => NEVER.test(x.f))
     return { theirs: false, say: `No. Their resume doesn't name ${company}${no.length === 1 ? `, so "${no[0]!.b.slice(0, 80)}"` : ''}` }
   }

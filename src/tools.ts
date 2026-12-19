@@ -509,7 +509,7 @@ const unkept = (prep: string): string => {
     }
     if (a.read?.length) {
       const all = boards(hunt), followed = (url: string): boolean => { const p = postingOf(url), host = siteHost(url); return all.some(b => (p ? b.ats === p.ats && b.board.toLowerCase() === p.board.toLowerCase() : b.ats === 'site' && b.board === host)) }
-      for (const which of a.read) { const url = typeof which === 'number' ? linkOf(hunt, which) : which, l = await readPosting(get, url, hunt.now()), no = l ? opened(hunt, l) : null; if (l?.text) l.lacks = notOnResume(hunt.resume()?.text ?? l.text, l.text); out.push(l ? `${listing(no === null ? l : { ...l, no }, hunt, true)}${no === null ? '' : `\n\nStill to decide: save_jobs, or pass ${no}.`}${no === null && l && hunt.passedOn(l.key) ? `\n\n${hunt.passedOn(l.key)}` : ''}${followed(url) ? '' : `\n\nYou don't follow ${l.company} yet. Every job it posts: scan_boards with add "${l.company} ${url}".`}` : `${url}\nThis one can't be read from here: the posting is gone, or its site doesn't let programs read it. Open it in your browser.`) }
+      for (const which of a.read) { const url = typeof which === 'number' ? linkOf(hunt, which) : which, l = await readPosting(get, url, hunt.now()), no = l ? opened(hunt, l) : null; if (l) l.company = hunt.knownAs(l.company, l.url); if (l?.text) l.lacks = notOnResume(hunt.resume()?.text ?? l.text, l.text); out.push(l ? `${listing(no === null ? l : { ...l, no }, hunt, true)}${no === null ? '' : `\n\nStill to decide: save_jobs, or pass ${no}.`}${no === null && l && hunt.passedOn(l.key) ? `\n\n${hunt.passedOn(l.key)}` : ''}${followed(url) ? '' : `\n\nYou don't follow ${l.company} yet. Every job it posts: scan_boards with add "${l.company} ${url}".`}` : `${url}\nThis one can't be read from here: the posting is gone, or its site doesn't let programs read it. Open it in your browser.`) }
       return out.join('\n\n')
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
@@ -563,4 +563,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.79.0'
+export const VERSION = '0.80.0'

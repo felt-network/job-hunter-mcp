@@ -3,7 +3,7 @@ import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { shutsOut, stateOf } from './states.ts'
-import { aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn } from './text.ts'
+import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -208,7 +208,8 @@ export class Hunt {
     return { rows, total: counts.talked + counts.wrote + counts.form, counts }
   }
 
-  saveJob(n: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {
+  saveJob(given: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {
+    const n = { ...given, company: this.knownAs(given.company, given.url) }
     if (n.company.trim() === '' || n.role.trim() === '') throw new Refusal('A job needs a company and a role.')
     if (n.fit && !n.fit_why?.trim()) throw new Refusal(NO_WHY)
     holdsUp(n.fit, n.needs ?? [])
@@ -373,6 +374,17 @@ export class Hunt {
     return r.opens ? `${company} takes ${r.most} ${r.most === 1 ? 'application' : 'applications'} from one person in ${r.days} days, for all its jobs together, and ${r.used === 1 ? 'one has' : `${r.used} have`} gone out: "${said}" The next can go on ${sayDay(r.opens, zone)}. Save this one now if it fits. today brings it up that day.`
       : `${company} takes ${r.most} applications from one person in ${r.days} days, and this would be number ${r.used + 1}: "${said}"${r.used + 1 === r.most ? ' It is the last one, so be sure it is the best job there.' : ''}`
   }
+  boardNames(): Map<string, string> {
+    const seen = new Map<string, Map<string, number>>()
+    for (const j of this.all<{ company: string, url: string }>('select company, url from jobs where url is not null order by id')) { const p = postingOf(j.url), at = p && `${p.ats}/${p.board.toLowerCase()}`; if (at) { const n = seen.get(at) ?? new Map<string, number>(); n.set(j.company, (n.get(j.company) ?? 0) + 1); seen.set(at, n) } }
+    return new Map([...seen].map(([at, n]) => [at, [...n].sort((a, b) => b[1] - a[1])[0]![0]]))
+  }
+  knownAs(company: string, url: string | null | undefined, at = this.boardNames()): string {
+    const p = url ? postingOf(url) : null, known = p && at.get(`${p.ats}/${p.board.toLowerCase()}`)
+    if (!known) return company
+    const a = companyKey(known), b = companyKey(company)
+    return a.startsWith(b) || b.startsWith(a) ? known : company
+  }
   triesAt(): Map<string, number> {
     const since = new Date(this.clock().getTime() - this.rules().company_days * 86_400_000).toISOString()
     return new Map(this.all<{ k: string, n: number }>('select company_key k, count(*) n from jobs where applied_at >= ? group by company_key', since).map(r => [r.k, r.n]))
@@ -385,7 +397,8 @@ export class Hunt {
     const p = this.one<{ why: string, passed_at: string }>('select why, passed_at from seen where posting_key = ? and open = 0 and why is not null', key)
     return p ? `You passed on this posting on ${sayDay(p.passed_at, this.rules().time_zone)}: "${p.why}".` : null
   }
-  check(n: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour', limit?: Limit | null }): Check {
+  check(asked: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour', limit?: Limit | null }): Check {
+    const n = { ...asked, company: this.knownAs(asked.company, asked.url) }
     const rules = this.rules(), reasons: string[] = []
     let verdict: Check['verdict'] = 'go'
     const worse = (v: 'ask' | 'stop', why: string) => { reasons.push(why); if (v === 'stop' || verdict === 'go') verdict = v }
@@ -406,6 +419,8 @@ export class Hunt {
     else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}.`)
     const theirs = this.room(n.company, n.limit ?? (same?.description ? limitIn(same.description) : null))
     if (theirs && !same?.applied_at) { if (theirs.opens) worse('stop', this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
+    const alike = atCompany.length ? [] : this.whoIsHere([n.company])[0]!.close.filter(j => j.applied_at !== null && ` ${fold(j.company)} ${fold(n.company)} `.split(' ')[1] === fold(n.company).split(' ')[0])
+    if (alike.length) reasons.push(`This may be a company they already applied to under another name: ${alike.slice(-4).map(j => `${j.company}, ${j.role} (job #${j.id}, sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}. Look before you send. If it is, save this one under that name.`)
     const undated = atCompany.filter(j => j.stage === 'applied' && j.applied_at === null && j.id !== same?.id)
     if (undated.length) reasons.push(`Also applied to ${n.company}, on a date nobody wrote down: ${undated.map(j => `${j.role} (job #${j.id})`).join('; ')}.`)
     if (n.role) {
