@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { catches, placeOf } from '../src/text.ts'
-import { addBoards, scan } from '../src/boards.ts'
+import { addBoards, linkOf, scan } from '../src/boards.ts'
 import { closeness } from '../src/closest.ts'
 import { aHunt, answerWith } from './helpers.ts'
 
@@ -53,4 +53,12 @@ test('a street address opens directions, a number to dial dials, and a number th
   assert.deepEqual(placeOf('Dial in: (602) 555-0188'), { kind: 'phone', href: 'tel:6025550188' })
   for (const t of ['They call you at 602-555-0188', 'By phone', 'Front desk, 2 people', 'Warehouse on 39th Ave (get the exact address from Ann)', 'Zoom 845 5512 2231 77']) assert.deepEqual(placeOf(t), { kind: 'words' }, t)
   assert.deepEqual(placeOf('https://meet.example.com/x'), { kind: 'link' })
+})
+test('a posting open for years comes after a fresh one that fits less well, and its number leads back to it', async () => {
+  const { hunt } = aHunt(), [a, b, ...rest] = board['boards/mercy'].jobs, get = answerWith({ 'boards/mercy': { jobs: [a, { ...b, first_published: '2021-08-11T00:00:00Z' }, ...rest] } })
+  hunt.setRules({ titles: ['Nurse'], per_company: 9 }); hunt.saveResume(NURSE, 'you'); await addBoards(hunt, ['greenhouse/mercy'], get)
+  const { found } = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([found[0]!.role, found.at(-1)!.role], ['Nurse, Med Surg', 'Nurse, Cardiac ICU'])
+  assert.equal(linkOf(hunt, found.at(-1)!.no), 'https://job-boards.greenhouse.io/mercy/jobs/1')
+  assert.throws(() => linkOf(hunt, 9999), /shown as 9999/)
 })

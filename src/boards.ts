@@ -7,7 +7,7 @@ import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, OLD_AFTER, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[] }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -217,7 +217,7 @@ const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
   if (l.posted) hunt.db.prepare('update jobs set posted = ? where posting_key = ? and posted is not ?').run(l.posted, l.key, l.posted)
-  hunt.db.prepare('insert into seen (posting_key, first_seen, posted) values (?, ?, ?) on conflict (posting_key) do update set posted = excluded.posted').run(l.key, hunt.now().toISOString(), l.posted)
+  hunt.db.prepare('insert into seen (posting_key, first_seen, posted, url) values (?, ?, ?, ?) on conflict (posting_key) do update set posted = excluded.posted, url = excluded.url').run(l.key, hunt.now().toISOString(), l.posted, l.url)
 }
 
 export function opened(hunt: Hunt, l: Listing): number | null {
@@ -227,6 +227,12 @@ export function opened(hunt: Hunt, l: Listing): number | null {
   return (hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no').get(l.key) as { no: number }).no
 }
 export const openPostings = (hunt: Hunt): { no: number, posting_key: string }[] => hunt.db.prepare('select rowid as no, posting_key from seen where open = 1 and posting_key not in (select posting_key from jobs where posting_key is not null) order by rowid').all() as { no: number, posting_key: string }[]
+export function linkOf(hunt: Hunt, no: number): string {
+  const s = hunt.db.prepare('select url from seen where rowid = ?').get(no) as { url: string | null } | undefined
+  if (!s) throw new Refusal(`Nothing here has been shown as ${no}.`)
+  if (!s.url) throw new Refusal(`The link for ${no} wasn't kept.`, 'Give the link instead.')
+  return s.url
+}
 export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: string): number {
   const all = openPostings(hunt).map(o => o.no), at = hunt.now().toISOString(), put = hunt.db.prepare('update seen set open = 0, why = ?, passed_at = ? where rowid = ?')
   const byLink = hunt.db.prepare('insert into seen (posting_key, first_seen, open, why, passed_at) values (?, ?, 0, ?, ?) on conflict (posting_key) do update set open = 0, why = excluded.why, passed_at = excluded.passed_at')
@@ -313,21 +319,22 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) settle.run(no)
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   const resume = hunt.resume(), tries = hunt.triesAt(), tried = (l: Listing): number => Math.min(2, tries.get(companyKey(l.company)) ?? 0)
-  let of = (_: Listing): number => 0
+  const days = (l: Listing): number => (l.posted === null ? 0 : ageOf(l.posted, hunt.now()).days), stale = (l: Listing): number => Number(days(l) > 365), fade = (l: Listing): number => 0.5 ** (Math.max(0, days(l) - OLD_AFTER) / 180)
+  let of = fade
   if (resume) {
     const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
     const lacks = new Map([...ranked.map(r => r.l), ...out.still].map(l => [l.key, l.text ? notOnResume(resume.text, l.text) : []]))
     for (const l of [...ranked.map(r => r.l), ...out.still]) l.lacks = lacks.get(l.key)!
-    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l)
+    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l) * fade(l)
     out.by_resume = true
-    ranked.sort((a, b) => Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
-    out.still.sort((a, b) => of(b) - of(a))
+    ranked.sort((a, b) => stale(a.l) - stale(b.l) || Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
+    out.still.sort((a, b) => stale(a) - stale(b) || of(b) - of(a))
   }
-  else ranked.sort((a, b) => a.rank - b.rank || tried(a.l) - tried(b.l) || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
+  else ranked.sort((a, b) => stale(a.l) - stale(b.l) || a.rank - b.rank || tried(a.l) - tried(b.l) || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
   if (!q.again) {
-    const most = hunt.rules().per_company, at = new Map<string, number>(), held = new Map<string, number>(), old = (l: Listing) => Number(l.posted !== null && ageOf(l.posted, hunt.now()).old)
+    const most = hunt.rules().per_company, at = new Map<string, number>(), held = new Map<string, number>()
     const room = (l: Listing): boolean => { const k = companyKey(l.company), n = (at.get(k) ?? 0) + 1; at.set(k, n); if (n > most) held.set(l.company, (held.get(l.company) ?? 0) + 1); return n <= most }
-    const pile = [...out.still.map(l => ({ l, no: l.no as number | null })), ...ranked.map(r => ({ l: r.l, no: null }))].sort((a, b) => old(a.l) - old(b.l) || of(b.l) - of(a.l)), stay = new Set(pile.filter((x) => { const ok = room(x.l); if (!ok && x.no !== null) forget.run(x.no); return ok }).map(x => x.l.key))
+    const pile = [...out.still.map(l => ({ l, no: l.no as number | null })), ...ranked.map(r => ({ l: r.l, no: null }))].sort((a, b) => stale(a.l) - stale(b.l) || of(b.l) - of(a.l)), stay = new Set(pile.filter((x) => { const ok = room(x.l); if (!ok && x.no !== null) forget.run(x.no); return ok }).map(x => x.l.key))
     out.still = out.still.filter(l => stay.has(l.key)); ranked.splice(0, ranked.length, ...ranked.filter(r => stay.has(r.l.key)))
     out.held = [...held].map(([company, jobs]) => ({ company, jobs })).sort((a, b) => b.jobs - a.jobs)
   }

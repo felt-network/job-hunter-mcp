@@ -112,6 +112,8 @@ alter table seen add column why text;
 alter table seen add column passed_at text;
 `, `
 alter table jobs add column hand_over text;
+`, `
+alter table seen add column url text;
 `]
 
 export type Db = DatabaseSync
