@@ -2,7 +2,7 @@ import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { missingBasics, basicRank, toldOf } from './basics.ts'
-import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
@@ -16,7 +16,7 @@ export const INSTRUCTIONS = `You are running a job hunt for one person. This ser
 Start every session with the today tool. It lists who is waiting on an answer, what the person just decided, what is coming up and what needs fixing, most urgent first. If it says the hunt isn't set up, do that first.
 
 How the work goes:
-1. scan_boards finds new postings that fit the rules. Read each one whole before you save it.
+1. scan_boards finds new postings that fit the rules. Read each one whole before you save it, and pass on the rest.
 2. check_before_applying, every time, before you fill in a form. It knows every earlier application, the limits and what the form asks. "stop" means don't. "ask" means the person decides: use ask_person, and don't fill in or send that form until today shows their yes.
 3. You fill in and send the application with your own browser tools. Facts come from the person's saved answers and their resume (answers, op resume), nowhere else. Never invent a fact, a reason, a feeling or a preference for them. Questions like "why us", "what excites you" or "an app you love" are theirs: draft one only from what they have said or their resume states, and show them the draft with ask_person before it goes anywhere. If a required question has no answer, ask_person and move to the next job.
 4. log_event the moment something happens: applied (with the words the page showed), a reply, a rejection, an interview that took place. If it isn't logged, it didn't happen.
@@ -45,7 +45,7 @@ const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.r
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? '' : ` (${m.state})`}`
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
-const listing = (l: Listing & { known?: string | null }, zone: string, full: boolean): string => [`${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : null].filter(Boolean).join(' · '), ...(l.text && !full ? catches(l.text).map(c => `  > ${c}`) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const listing = (l: Listing & { no?: number, known?: string | null }, zone: string, full: boolean): string => [`${l.no ? `[${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : null].filter(Boolean).join(' · '), ...(l.text && !full ? catches(l.text).map(c => `  > ${c}`) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
 const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
 
@@ -93,6 +93,8 @@ export function todayText(c: Context): string {
   const due = pagesDue(hunt)
   if (due.length) out.push(byHand(due))
   out.push(...toSearch(hunt))
+  const undecided = openPostings(hunt).length
+  if (undecided) out.push(`POSTINGS FOUND, NEITHER SAVED NOR PASSED ON: ${undecided}. Read them, save_jobs the ones that fit, then scan_boards with pass or pass_rest.`)
   const quiet = insights(hunt).quiet_after, n = hunt.tabCounts(quietBefore(now, quiet))
   out.push(`THE HUNT: ${n.saved} saved, ${n.waiting} applied and waiting, ${n.talking} talking, ${n.interviewing} interviewing, ${n.offer} offers. ${n.quiet} have gone quiet: no word for over ${quiet} days.`)
   const cv = hunt.resume()
@@ -414,14 +416,18 @@ const unkept = (prep: string): string => {
     return r.errors.length ? `Problem: ${r.errors.join(' ')}` : `In step. ${r.saved} added or changed, ${r.removed} removed, ${r.busy} other entries read.${r.moved.length ? ` Moved on the calendar by someone: ${r.moved.join(', ')}.` : ''}${r.deleted.length ? ` Deleted from the calendar by someone: ${r.deleted.join(', ')}.` : ''}`
   })
 
-  tool('scan_boards', 'Scan job boards', 'Read companies\' own job boards (Ashby, Greenhouse, Lever, Workable) and return postings that fit the rules and haven\'t been shown before, fresh ones first. Leaves out jobs they already applied to, companies at their limit and the never list. add: companies to follow, by name or careers link. Each posting is shown once, so save the good ones. read gives you one posting whole. Hospitals, insurers, universities, governments and most large employers use sites that only open for people: add their careers pages too, and they come back every three days to be looked at by hand. A link to any one posting is enough to follow that company. For other places (LinkedIn, Indeed, referrals) use your own browser or search, then save_jobs.', {
-    add: z.array(z.string()).max(200).optional().describe('Company names, links to their job boards, or a name and its careers page: "Mercy Hospital https://..."'), read: z.array(z.string().url()).max(5).optional().describe('Links to postings on those boards. Gives the whole text of each, and scans nothing'), looked: z.array(z.number().int()).optional().describe('Numbers of the careers pages that have been looked at by hand'), remove: z.array(z.string()).optional().describe('As shown by list, like ashby/acme or page/3'), list: z.boolean().optional().describe('true shows the boards being followed, and scans nothing'),
+  tool('scan_boards', 'Scan job boards', 'Read companies\' own job boards (Ashby, Greenhouse, Lever, Workable) and return postings that fit the rules and haven\'t been shown before, fresh ones first. Leaves out jobs they already applied to, companies at their limit and the never list. add: companies to follow, by name or careers link. Decide on every one: save_jobs, or pass. Until then it comes back, in one line, under the new ones. read gives you one posting whole. Hospitals, insurers, universities, governments and most large employers use sites that only open for people: add their careers pages too, and they come back every three days to be looked at by hand. A link to any one posting is enough to follow that company. For other places (LinkedIn, Indeed, referrals) use your own browser or search, then save_jobs.', {
+    add: z.array(z.string()).max(200).optional().describe('Company names, links to their job boards, or a name and its careers page: "Mercy Hospital https://..."'), read: z.array(z.string().url()).max(5).optional().describe('Links to postings on those boards. Gives the whole text of each, and scans nothing'), pass: z.array(z.number().int()).optional().describe('Postings they wouldn\'t want, by the number in [ ]. Scans nothing'), pass_rest: z.boolean().optional().describe('true passes on every posting you were shown and didn\'t save. Scans nothing'), looked: z.array(z.number().int()).optional().describe('Numbers of the careers pages that have been looked at by hand'), remove: z.array(z.string()).optional().describe('As shown by list, like ashby/acme or page/3'), list: z.boolean().optional().describe('true shows the boards being followed, and scans nothing'),
     titles: z.array(z.string()).optional().describe('Look for these titles this time instead of the ones in the rules'), days: z.number().int().min(1).max(365).optional().describe('Only postings from the last n days'), again: z.boolean().optional().describe('true shows postings you were already shown'), limit: z.number().int().min(1).max(100).optional().describe('20 if left out'), full: z.boolean().optional().describe('true includes the whole text of each posting. Use a small limit with it'),
   }, { openWorldHint: true }, async (a) => {
     const out: string[] = [], rules = hunt.rules()
     if (a.add?.length) { const r = await addBoards(hunt, a.add, get); out.push(`${r.added.length || !r.by_hand.length ? `Following:\n${list(r.added, 'none added')}` : ''}${r.by_hand.length ? `\nTo look at by hand:\n${list(r.by_hand, '')}\nIf you wrote a link from memory, say so and have it checked. Adding the same name with another link replaces it.` : ''}${r.missing.length ? `\nNot added:\n${list(r.missing, '')}` : ''}`) }
     if (a.remove?.length) out.push(list(a.remove.map((r) => { const [ats, ...b] = r.split('/'); return (ats === 'page' ? dropPage(hunt, Number(b[0])) : dropBoard(hunt, ats!, b.join('/'))) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
     if (a.looked?.length) out.push(list(a.looked.map(n => (lookedAt(hunt, n) ? `page/${n} looked at. It comes back in three days` : `there is no page/${n}`)), ''))
+    if (a.pass?.length || a.pass_rest) {
+      const n = passOn(hunt, a.pass_rest ? 'rest' : a.pass!), left = openPostings(hunt).length
+      return [...out, `Passed on ${n}. ${left ? `${left} still to decide.` : 'Nothing left to decide.'}`].join('\n\n')
+    }
     if (a.read?.length) {
       for (const url of a.read) { const l = await readPosting(get, url); if (l) rememberPosted(hunt, l); out.push(l ? listing(l, rules.time_zone, true) : `${url}\nThis one can't be read from here: the posting is gone, or it isn't on a board I can read. Open it in your browser.`) }
       return out.join('\n\n')
@@ -437,6 +443,7 @@ const unkept = (prep: string): string => {
     out.push(...exact.map(show))
     if (wider.length) out.push(`BROADER TITLES THAN THEY ASKED FOR, because ${r.exact === 0 ? 'nothing open has' : r.exact === 1 ? 'only one open job has' : `only ${r.exact} open jobs have`} their exact title. Read what the job is before you judge it:`, ...wider.map(show))
     if (r.near.length) out.push(`LEFT OUT ONLY FOR THEIR TITLE, the closest first. Each is named once:\n${list(r.near.map(n => `${n.title}, ${n.jobs === 1 ? `1 job at ${n.at[0]}` : `${n.jobs} jobs at ${n.at.slice(0, 2).join(', ')}${n.at.length > 2 ? ' and more' : ''}`}`), '')}\nIf one is work they'd take, scan again with it in titles to see those jobs, and ask whether to add it to their rules.`)
+    if (r.still.length) out.push(`SHOWN BEFORE, NEITHER SAVED NOR PASSED ON. Save it or pass on it:\n${list(r.still.map(l => `[${l.no}] ${l.company}, ${l.role}, ${l.place}${l.pay ? `, ${pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per })}` : ''}\n  ${l.url}`), '')}`)
     out.push(...hand)
     return out.join('\n\n')
   })
@@ -462,4 +469,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.39.0'
+export const VERSION = '0.40.0'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches } from '../src/boards.ts'
+import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -71,7 +71,26 @@ test('a scan shows a fitting posting once, leaves out the rest and says why', as
   assert.deepEqual(first.found.map(f => f.role), ['Senior Product Engineer'])
   assert.deepEqual(first.left_out, { title: 1, 'skip word': 1, place: 1, pay: 1 })
   const second = await scan(hunt, { limit: 10 }, get)
-  assert.deepEqual([second.found.length, second.seen_before], [0, 1])
+  assert.deepEqual([second.found.length, second.still.map(s => s.role)], [0, ['Senior Product Engineer']])
+})
+test('a posting nobody decided on keeps coming back until it is saved, passed on or gone', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Product Engineer'] })
+  const job = (id: number, title: string) => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, location: { name: 'Remote' }, content: '' })
+  const open = (...jobs: object[]) => answerWith({ 'boards/acme': { jobs } }), a = job(1, 'Product Engineer'), b = job(2, 'Product Engineer, Growth'), c = job(3, 'Product Engineer, Core'), d = job(4, 'Data Engineer')
+  await addBoards(hunt, ['greenhouse/acme'], open(a))
+  const first = await scan(hunt, { limit: 10 }, open(a, b, c, d)), still = async (get: typeof fetch) => (await scan(hunt, { limit: 10 }, get)).still.map(s => s.role).sort()
+  assert.equal(first.found.length, 3)
+  await scan(hunt, { limit: 10, titles: ['Data Engineer'] }, open(a, b, c, d))
+  assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer', 'Product Engineer, Core', 'Product Engineer, Growth'])
+  hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: a.absolute_url }, 'agent')
+  assert.equal(passOn(hunt, [first.found.find(f => f.role === 'Product Engineer, Growth')!.no]), 1)
+  assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer, Core'])
+  assert.deepEqual(await still(open(a, b, d)), ['Data Engineer'])
+  assert.equal(openPostings(hunt).length, 1)
+  assert.equal(passOn(hunt, 'rest'), 1)
+  const last = await scan(hunt, { limit: 10 }, open(a, b, d))
+  assert.deepEqual([last.found.length, last.still.length], [0, 0])
 })
 test('the words of a title have to stand together, or it is another job', () => {
   for (const [role, title] of [['Senior AI Product Engineer, Growth', 'Product Engineer'], ['Software Engineer, Frontend', 'Frontend Engineer'], ['Founding Backend Engineer', 'Founding Engineer'], ['Senior / Staff Product Designer - Provider', 'Product Designer'], ['UI/UX Designer', 'UX Designer'], ['AI/ML Engineer', 'AI Engineer'], ['Langfuse - Senior Product Designer', 'Product Designer'], ['Director of Product', 'Product Director'], ['Nurse (Registered)', 'Registered Nurse'], ['Principal Software Development Engineer', 'Software Engineer'], ['Senior Full-Stack Developer', 'Fullstack Engineer'], ['Marketing Manager, EMEA', 'Marketing Manager']] as const) assert.ok(together(role, title), `${role} is ${title}`)

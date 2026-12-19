@@ -150,7 +150,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
 }
 
 export type Near = { title: string, jobs: number, at: string[] }
-export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { known: string | null, broader: boolean })[] }
+export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[] }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -158,8 +158,16 @@ export function rememberPosted(hunt: Hunt, l: Listing): void {
   hunt.db.prepare('insert into seen (posting_key, first_seen, posted) values (?, ?, ?) on conflict (posting_key) do update set posted = excluded.posted').run(l.key, hunt.now().toISOString(), l.posted)
 }
 
+export const openPostings = (hunt: Hunt): { no: number, posting_key: string }[] => hunt.db.prepare('select rowid as no, posting_key from seen where open = 1 and posting_key not in (select posting_key from jobs where posting_key is not null) order by rowid').all() as { no: number, posting_key: string }[]
+export function passOn(hunt: Hunt, which: number[] | 'rest'): number {
+  const all = openPostings(hunt).map(o => o.no), put = hunt.db.prepare('update seen set open = 0 where rowid = ?')
+  const go = which === 'rest' ? all : all.filter(n => which.includes(n))
+  for (const n of go) put.run(n)
+  return go.length
+}
+
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
-  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [] }, passed = new Map<string, Near>(), met = new Set<string>()
+  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [] }, passed = new Map<string, Near>(), met = new Set<string>()
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: Listing) => { const title = plainTitle(l.role); if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) } }
   const take = (l: Listing, rank: number, wider: boolean) => {
@@ -169,7 +177,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     else if (shut !== null) out.left_out[shut] = (out.left_out[shut] ?? 0) + 1
     else ranked.push({ l, rank: rank + (l.posted && ageOf(l.posted, hunt.now()).old ? 500 : 0), broader: wider })
   }
-  const isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
+  const undecided = new Map(openPostings(hunt).map(o => [o.posting_key, o.no])), isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
   await each(boards(hunt), 8, async (b) => {
     const stamp = hunt.now().toISOString()
     let list: Listing[]
@@ -190,6 +198,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) {
       if (b.company) l.company = b.company
       if (kept.has(l.key)) rememberPosted(hunt, l)
+      const no = q.again ? undefined : undecided.get(l.key)
+      if (no !== undefined) { if (hunt.shut(l.company, l.role)) passOn(hunt, [no]); else out.still.push({ ...l, no }); continue }
       const fit = fits(hunt, l, q)
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
@@ -206,12 +216,14 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     if (out.exact < FEW) take(l, rank + 1000, true)
     else { out.left_out['title'] = (out.left_out['title'] ?? 0) + 1; name(l) }
   }
+  if (out.failed.length === 0) for (const [key, no] of undecided) if (!met.has(key)) passOn(hunt, [no])
+  const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
   for (const { l, broader: wider } of ranked.slice(0, q.limit)) {
     rememberPosted(hunt, l)
     if (l.text) read.set(l.key, l.text)
-    const j = jobAt.get(l.key) as { id: number, stage: string } | undefined
-    out.found.push({ ...l, known: j ? `job #${j.id}, ${j.stage}` : hunt.twin(l.company, l.role), broader: wider })
+    const { no } = showing.get(l.key) as { no: number }, j = jobAt.get(l.key) as { id: number, stage: string } | undefined
+    out.found.push({ ...l, no, known: j ? `job #${j.id}, ${j.stage}` : hunt.twin(l.company, l.role), broader: wider })
   }
   out.near = nearTitles([...passed.values()], titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
   for (const n of out.near) hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)').run(`title:${n.title}`, hunt.now().toISOString())
