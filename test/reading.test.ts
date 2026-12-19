@@ -76,7 +76,7 @@ test('a scan shows a fitting posting once, leaves out the rest and says why', as
 })
 test('a posting nobody decided on keeps coming back until it is saved, passed on or gone', async () => {
   const { hunt } = aHunt()
-  hunt.setRules({ titles: ['Product Engineer'] })
+  hunt.setRules({ titles: ['Product Engineer'], per_company: 9 })
   const job = (id: number, title: string) => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, location: { name: 'Remote' }, content: '' })
   const open = (...jobs: object[]) => answerWith({ 'boards/acme': { jobs } }), a = job(1, 'Product Engineer'), b = job(2, 'Product Engineer, Growth'), c = job(3, 'Product Engineer, Core'), d = job(4, 'Data Engineer')
   await addBoards(hunt, ['greenhouse/acme'], open(a))
@@ -119,7 +119,7 @@ test('a posting two months old comes after the fresh ones, whatever its title', 
 })
 test('someone whose exact title hardly anyone uses sees the plainer ones too, after their own and every time', async () => {
   const { hunt } = aHunt()
-  hunt.setRules({ titles: ['Commercial HVAC Service Technician'], places: ['Phoenix'] })
+  hunt.setRules({ titles: ['Commercial HVAC Service Technician'], places: ['Phoenix'], per_company: 9 })
   const job = (id: number, title: string, place = 'Phoenix, AZ') => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, location: { name: place }, content: '' })
   const jobs = [job(1, 'HVAC Service Technician II'), job(2, 'HVAC Technician', 'Reno, NV'), job(3, 'HVAC Sales Manager'), job(4, 'Technician'), job(5, 'Commercial HVAC Service Technician'), job(6, 'Service Technician')]
   const get = answerWith({ 'boards/acme': { jobs } })
@@ -301,4 +301,27 @@ test('a link already saved under another company stops the save instead of handi
   const { hunt } = aHunt(), { job } = hunt.saveJob({ company: 'Tern', role: 'Staff Engineer', url: ASHBY }, 'agent')
   assert.throws(() => hunt.saveJob({ company: 'Scribble', role: 'Principal Engineer', url: ASHBY }, 'agent'), /job #1, Tern, Staff Engineer/)
   assert.equal(hunt.saveJob({ company: 'Tern Inc.', role: 'Staff Engineer', url: `${ASHBY}?utm_source=x` }, 'agent').job.id, job.id)
+})
+test('a country beside a state means remote in the country and in person in the state', () => {
+  const { hunt } = aHunt(), ok = (place: string, remote: boolean | null = null) => fits(hunt, { role: 'Engineer', place, remote, pay: null } as never).ok
+  hunt.setRules({ titles: ['Engineer'], places: ['United States', 'Utah'], remote: 'prefer' })
+  assert.deepEqual(['Santa Clara, California, USA', 'New York, NY, United States', 'USA - Hoboken, NJ', 'Berlin'].map(p => ok(p)), [false, false, false, false])
+  assert.deepEqual([ok('Santa Clara, California, USA', true), ok('San Francisco / Remote (United States)'), ok('United States'), ok('USA'), ok('Lehi, UT, US'), ok('USA - Sandy, UT'), ok('Provo, Utah'), ok('New York, NY • United States'), ok('United States / Canada'), ok('Europe or US'), ok('')], [true, true, true, true, true, true, true, true, true, true, false])
+  hunt.setRules({ places: ['United States'], remote: 'any' })
+  assert.equal(ok('Santa Clara, California, USA'), true)
+  hunt.setRules({ places: ['Phoenix, AZ', 'Remote'], remote: 'any' })
+  assert.deepEqual([ok('Phoenix, AZ'), ok('Tucson, AZ'), ok('Austin, TX')], [true, false, false])
+})
+test('one company gets no more places in a scan than they may send it, and the next come when those are decided', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ titles: ['Engineer'], per_company: 2 })
+  const job = (id: number, board: string) => ({ id, title: `Engineer ${id}`, absolute_url: `https://job-boards.greenhouse.io/${board}/jobs/${id}`, location: { name: 'Remote' }, content: '' })
+  const get = answerWith({ 'boards/acme': { jobs: [1, 2, 3, 4, 5].map(n => job(n, 'acme')) }, 'boards/birch': { jobs: [job(9, 'birch')] } })
+  await addBoards(hunt, ['greenhouse/acme', 'greenhouse/birch'], get)
+  const first = await scan(hunt, { limit: 10 }, get), at = (r: typeof first, c: string) => [...r.found, ...r.still].filter(f => f.company.toLowerCase() === c).length
+  assert.deepEqual([at(first, 'acme'), at(first, 'birch'), first.held.map(h => h.jobs)], [2, 1, [3]])
+  assert.deepEqual((await scan(hunt, { limit: 10 }, get)).found.length, 0)
+  passOn(hunt, 'rest')
+  const next = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([next.found.length, next.held.map(h => h.jobs)], [2, [1]])
+  assert.equal((await scan(hunt, { limit: 10, again: true }, get)).found.length, 6)
 })

@@ -23,7 +23,7 @@ export const rulesShape = {
   company_days: z.number().int().min(1).max(3650),
   titles: z.array(z.string()).describe('Titles to look for, best first'),
   skip_words: z.array(z.string()).describe('A posting whose title has one of these is left out'),
-  places: z.array(z.string()).describe('Where they can work, as words found in a posting\'s location: "United States", "Utah"'),
+  places: z.array(z.string()).describe('Where they can work, as words found in a posting\'s location: "United States", "Utah". A country beside a state or city means remote in the country, in person only in the state or city'),
   remote: z.enum(['only', 'prefer', 'any']).describe('only: remote postings only. prefer: remote first. any: no preference'),
   never: z.array(z.string()).describe('Companies never to apply to'),
   agent_applies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each application after their yes. itself: you send them without asking. never: the person sends them all, and you find, check and prepare. Use never if you have no browser to fill in forms with'),

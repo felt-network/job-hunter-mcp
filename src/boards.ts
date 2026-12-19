@@ -1,9 +1,9 @@
 import { basicAnswer, boxFor } from './basics.ts'
 import { closeness } from './closest.ts'
-import { shutsOut } from './states.ts'
+import { shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, companyKey, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -137,6 +137,13 @@ const WIDER: Record<string, string[]> = {
   'united kingdom': ['uk', ...EUROPE], uk: ['united kingdom', ...EUROPE], germany: EUROPE, france: EUROPE, spain: EUROPE, netherlands: EUROPE, ireland: EUROPE, poland: EUROPE, portugal: EUROPE, italy: EUROPE, sweden: EUROPE,
 }
 const NOT_ENGLISH_REMOTE = /\bremote\b|anywhere|worldwide|distributed/i
+const COUNTRIES = new Set([...Object.keys(WIDER), ...Object.values(WIDER).flat(), 'australia', 'new zealand', 'india', 'japan', 'singapore', 'brazil', 'mexico', 'austria', 'belgium', 'denmark', 'finland', 'norway', 'switzerland'])
+const broadPlace = (p: string): boolean => COUNTRIES.has(fold(p)) || NOT_ENGLISH_REMOTE.test(p)
+function theirPlace(places: string[], at: string, remote: boolean): boolean {
+  if (places.length === 0) return true
+  const here = !remote && places.some(p => !broadPlace(p)) && !at.split(/[;/•|]|\b(?:or|and)\b/).some(part => COUNTRIES.has(fold(part))) ? places.filter(p => !broadPlace(p)) : places, spot = ` ${fold(at)} `, states = statesIn(at)
+  return here.some((p) => { const state = stateNamed(p); return [fold(p), ...(WIDER[fold(p)] ?? [])].some(w => spot.includes(` ${w} `)) || (state !== null && states.has(state)) })
+}
 
 export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): { ok: true, rank: number } | { ok: false, why: 'title' | 'skip word' | 'place' | 'pay' } {
   const rules = hunt.rules(), titles = ask.titles ?? rules.titles, folded = ` ${fold(l.role)} `
@@ -144,7 +151,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   if (titles.length > 0 && rank < 0) return { ok: false, why: 'title' }
   if (rules.skip_words.some(w => folded.includes(` ${fold(w)} `))) return { ok: false, why: 'skip word' }
   const remote = l.remote === true || NOT_ENGLISH_REMOTE.test(l.place)
-  const near = rules.places.length === 0 || rules.places.flatMap(p => [fold(p), ...(WIDER[fold(p)] ?? [])]).some(p => ` ${fold(l.place)} `.includes(` ${p} `))
+  const near = theirPlace(rules.places, l.place, remote)
   const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global)$/i.test(l.place.trim())
   if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
   if (l.pay && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
@@ -152,7 +159,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
 }
 
 export type Near = { title: string, jobs: number, at: string[] }
-export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], by_resume: boolean }
+export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], held: { company: string, jobs: number }[], by_resume: boolean }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -169,7 +176,7 @@ export function passOn(hunt: Hunt, which: number[] | 'rest'): number {
 }
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
-  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
+  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], held: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: Listing) => { const title = plainTitle(l.role); if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) } }
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
@@ -180,6 +187,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     else if (shut !== null) out.left_out[shut] = (out.left_out[shut] ?? 0) + 1
     else ranked.push({ l, rank: rank + (l.posted && ageOf(l.posted, hunt.now()).old ? 500 : 0), broader: wider })
   }
+  const forget = hunt.db.prepare('delete from seen where rowid = ?')
   const undecided = new Map(openPostings(hunt).map(o => [o.posting_key, o.no])), isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
   await each(boards(hunt), 8, async (b) => {
     const stamp = hunt.now().toISOString()
@@ -203,7 +211,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) {
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role) || away(l)) passOn(hunt, [no]); else out.still.push({ ...l, no }); continue }
+      if (no !== undefined) { if (hunt.shut(l.company, l.role) || away(l)) passOn(hunt, [no]); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
       const fit = fits(hunt, l, q)
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
@@ -225,13 +233,22 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   if (out.failed.length === 0) for (const [key, no] of undecided) if (!met.has(key)) passOn(hunt, [no])
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   const resume = hunt.resume()
+  let of = (_: Listing): number => 0
   if (resume) {
-    const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0, of = (l: Listing) => close.get(l.key) ?? middle
+    const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
+    of = l => close.get(l.key) ?? middle
     out.by_resume = true
     ranked.sort((a, b) => Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
     out.still.sort((a, b) => of(b) - of(a))
   }
   else ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
+  if (!q.again) {
+    const most = hunt.rules().per_company, at = new Map<string, number>(), held = new Map<string, number>(), old = (l: Listing) => Number(l.posted !== null && ageOf(l.posted, hunt.now()).old)
+    const room = (l: Listing): boolean => { const k = companyKey(l.company), n = (at.get(k) ?? 0) + 1; at.set(k, n); if (n > most) held.set(l.company, (held.get(l.company) ?? 0) + 1); return n <= most }
+    const pile = [...out.still.map(l => ({ l, no: l.no as number | null })), ...ranked.map(r => ({ l: r.l, no: null }))].sort((a, b) => old(a.l) - old(b.l) || of(b.l) - of(a.l)), stay = new Set(pile.filter((x) => { const ok = room(x.l); if (!ok && x.no !== null) forget.run(x.no); return ok }).map(x => x.l.key))
+    out.still = out.still.filter(l => stay.has(l.key)); ranked.splice(0, ranked.length, ...ranked.filter(r => stay.has(r.l.key)))
+    out.held = [...held].map(([company, jobs]) => ({ company, jobs })).sort((a, b) => b.jobs - a.jobs)
+  }
   for (const { l, broader: wider } of ranked.slice(0, q.limit)) {
     rememberPosted(hunt, l)
     if (l.text) read.set(l.key, l.text)

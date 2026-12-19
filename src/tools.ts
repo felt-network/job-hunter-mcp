@@ -455,6 +455,7 @@ const unkept = (prep: string): string => {
     const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length} to look at${r.by_resume && r.found.length > 1 ? ', the closest to their resume first' : ''}.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
     if (r.found.length && !a.full) out.push('Lines with > are quoted from the posting, the ones that most often rule a person out. Check those against the person first, and read whole (read) only the ones that survive. No such line doesn\'t mean no such rule.')
+    if (r.held.length) out.push(`AT MOST ${rules.per_company} AT A TIME FROM ONE COMPANY, the limit they set on applications. Save or pass on the ones here and the next come. Held back: ${r.held.slice(0, 8).map(h => `${h.jobs} at ${h.company}`).join(', ')}${r.held.length > 8 ? ` and more at ${r.held.length - 8} others` : ''}.`)
     const exact = r.found.filter(l => !l.broader), wider = r.found.filter(l => l.broader), show = (l: typeof r.found[number]) => listing(l, rules.time_zone, a.full ?? false)
     out.push(...exact.map(show))
     if (wider.length) out.push(`BROADER TITLES THAN THEY ASKED FOR, because ${r.exact === 0 ? 'nothing open has' : r.exact === 1 ? 'only one open job has' : `only ${r.exact} open jobs have`} their exact title. Read what the job is before you judge it:`, ...wider.map(show))
@@ -485,4 +486,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.45.0'
+export const VERSION = '0.46.0'
