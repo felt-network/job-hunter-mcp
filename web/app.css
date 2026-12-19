@@ -126,3 +126,4 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 .talks .said { color: var(--mute); font-size: .9375rem; margin-top: .15rem; max-width: 40rem; }
 .working .practice { margin: 1rem 0 1.2rem; }
 .leak { font-weight: 650; border-left: 3px solid var(--ask, #fc0); padding-left: .7rem; margin-top: .4rem; }
+.first-ask { max-width: 60ch; margin-top: .5rem; } .elsewhere { margin-top: 2rem; font-weight: 650; }

@@ -20,6 +20,8 @@ function About({ tab, i, counts }: { tab: string, i: Insights, counts: State['co
   return null
 }
 
+const openAsks = (s: State, id: number) => s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id))
+const MANY = 8
 const NOS: [GotTo, string, string][] = [['talked', 'After you talked', 'The ones worth a look back: what they asked, and what you would say now.'], ['wrote', 'After they wrote to you', ''], ['form', 'Before anyone spoke to you', 'Decided on the form and resume alone. It says nothing about how you come across.']]
 const SLIM = new Set<Stage>(['applied', 'rejected', 'withdrawn', 'closed', 'skipped'])
 export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, open: number | null }) {
@@ -31,15 +33,15 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
   useEffect(() => setMore([]), [path])
   const strip = useRef<HTMLElement>(null)
   useEffect(() => { const on = strip.current?.querySelector<HTMLElement>('[aria-current]'); if (on) strip.current!.scrollLeft = on.offsetLeft - strip.current!.offsetLeft - 60 }, [tab, text])
-  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.has('tab') ? `?tab=${tab}` : '', asked = new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.map(j => j.id)))
+  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.has('tab') ? `?tab=${tab}` : '', folds = !text && tab === 'open' && s.counts.waiting > MANY
   const group = (j: Job): string => (next.has(j.id) ? 'Booked' : j.stage === 'offer' ? 'Offers' : j.stage === 'saved' ? 'Worth applying to' : 'In conversation'), still = (j: Job) => j.stage === 'applied' && !next.has(j.id)
   const split = !text && (tab === 'open' || tab === 'waiting'), parts: { name: string | null, about?: string, rows: (Job & Partial<No>)[] }[] = data?.counts ? NOS.map(([k, name, about]) => ({ name: `${name}, ${data.counts![k].toLocaleString()}`, about, rows: rows.filter(j => j.got_to === k) })).filter(p => p.rows.length) : split && i
-    ? [...WHERE.map(name => ({ name, rows: rows.filter(j => !still(j) && group(j) === name) })), ...waits(i).map(w => ({ name: w.name, about: w.about, rows: rows.filter(j => still(j) && j.applied_at !== null && w.has(Math.floor(daysSince(j.applied_at, s.now)))) })), { name: 'Sent, date not known', about: 'Results can\'t count these. If you remember when you sent one, open it and say when.', rows: rows.filter(j => still(j) && j.applied_at === null) }].filter(p => p.rows.length)
+    ? [...WHERE.map(name => ({ name, rows: rows.filter(j => !still(j) && group(j) === name) })), ...(folds ? [] : waits(i)).map(w => ({ name: w.name, about: w.about, rows: rows.filter(j => still(j) && j.applied_at !== null && w.has(Math.floor(daysSince(j.applied_at, s.now)))) })), ...(folds ? [] : [{ name: 'Sent, date not known', about: 'Results can\'t count these. If you remember when you sent one, open it and say when.', rows: rows.filter(j => still(j) && j.applied_at === null) }])].filter(p => p.rows.length)
     : [{ name: null, rows }]
   const state = (j: Job) => {
     const m = next.get(j.id)
     if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
-    return <>{asked.has(j.id) ? <span class="tag you">Question for you</span> : (text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b>  : j.stage === 'applied' ? j.applied_at ? `sent ${monthDay(j.applied_at)}` : '' : tab === 'rejected' && !text && j.applied_at && j.last_at === j.applied_at ? `sent ${monthDay(j.applied_at)}` : tab === 'rejected' && !text && j.applied_at ? `no ${after(j)}` : `last word ${monthDay(j.last_at)}`}</span></>
+    return <>{(text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b>  : j.stage === 'applied' ? j.applied_at ? `sent ${monthDay(j.applied_at)}` : '' : tab === 'rejected' && !text && j.applied_at && j.last_at === j.applied_at ? `sent ${monthDay(j.applied_at)}` : tab === 'rejected' && !text && j.applied_at ? `no ${after(j)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
   return (
     <main>
@@ -56,10 +58,12 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
             <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && <Age j={j} now={s.now} />}</span>
             <span class="state">{state(j)}</span>
             {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
+            {j.stage !== 'saved' && openAsks(s, j.id)[0] && <span class="why"><b>Not settled yet:</b> {openAsks(s, j.id)[0]!.question}</span>}
             {(j.got_to === 'talked' || j.got_to === 'wrote') && j.said && <span class="why">{without(j.said, j.company)}</span>}
           </a>{j.stage === 'saved' && !text && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
       )}
-      {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
+      {folds && rows.some(still) && <p class="elsewhere"><a href="#/jobs?tab=waiting">{s.counts.waiting.toLocaleString()} more are sent and waiting to hear</a></p>}
+      {data && rows.length < data.total && !(folds && rows.some(still)) && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
       {open !== null && <JobSheet id={open} s={s} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
       {adding && <AddJob onClose={() => { setAdding(false); if (query.has('add')) go('/jobs') }} />}
     </main>
@@ -73,14 +77,16 @@ function Age({ j, now }: { j: Job, now: string }) {
   return <span class={old ? 'age old' : 'age'}>{old ? 'First posted' : 'Posted'} {words} ago</span>
 }
 
-function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
+function Decide({ j, s, onSkip, sheet }: { j: Job, s: State, onSkip?: () => void, sheet?: boolean }) {
   const { run, busy, problem } = useAct(), say = (d: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: d }).then((r) => { if (r && d === 'Skip') onSkip?.() }) }
   const sent = () => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }, self = s.rules.agent_applies === 'never'
   const form = (cls: string) => j.url && /^https?:/.test(j.url) && <a class={cls} href={j.url} target="_blank" rel="noreferrer">Open the form</a>
   const low = underFloor(j, s.rules), full = s.full.find(f => f.job_id === j.id)
   if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
-  if (full) return <><p class="low"><b>This one can go {byDay(dateKey(full.opens), s.now)}.</b> {j.company} takes {count(full.most, 'application')} from one person in {full.days} days, and you've used {full.most === 1 ? 'it' : full.most === 2 ? 'both' : `all ${full.most}`}.</p><div class="row decide"><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
+  if (full) return <><p class="low"><b>You can apply here from {byDay(dateKey(full.opens), s.now)}.</b> {j.company} takes {count(full.most, 'application')} from one person in {full.days} days, and you've used {full.most === 1 ? 'it' : full.most === 2 ? 'both' : `all ${full.most}`}.</p><div class="row decide"><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
   if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">You said apply. Your agent sends it when you next talk to it. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
+  const first = openAsks(s, j.id)
+  if (first.length > 0 && !sheet) return <><p class="first-ask"><b>{first.length === 1 ? 'One answer first:' : `${first.length} answers first:`}</b> {first[0]!.question}</p><div class="row decide"><a class="button ink" href={`#/jobs/${j.id}`}>Answer {first.length === 1 ? 'it' : 'them'}</a><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
   return <>{low && <p class="low"><b>Under your pay floor.</b> {low}</p>}<div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
 }
 
@@ -162,7 +168,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       <Match j={j} />
       <Told j={j} open />
       {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
-      {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
+      {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} sheet />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>
       {mode === 'log' && <form class="inset" onSubmit={(e) => { const d = formData(e); void (kind === 'task' ? run('add_task', { job_id: id, what: d.text, ...filled({ due: d.due!, link: d.link! }) }) : run('log', { job_id: id, kind: d.kind, text: d.text, ...(d.kind === 'reply' ? { needs_reply: d.waiting === 'on' } : {}), ...filled({ asked: d.asked ?? '', hear_by: d.hear_by ?? '', at: d.at ?? '' }) })).then((r) => { if (r) setMode('read') }) }}>
         <Pick label="What happened" name="kind" value={kind} onChange={e => setKind(e.currentTarget.value)} options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', j.stage === 'saved' ? 'I applied' : 'The day I applied']] as [string, string][]), ['reply', 'They wrote to me'], ...(j.applied_at ? [['task', 'They want me to do something']] as [string, string][] : []), ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone']]} />
