@@ -1,7 +1,7 @@
 import { APPROVED_DRAFT } from '../src/hunt.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basicAnswer, basicOf, boxFor, missingBasics, toldOf, zoneDoubt } from '../src/basics.ts'
+import { basicAnswer, basicOf, boxFor, missingBasics, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
 import { aHunt } from './helpers.ts'
 
 const saved = [['Full name', 'Dana Reyes'], ['City and state', 'Columbus, OH'], ['Are you legally authorized to work in the United States?', 'Yes'], ['Will you now or in the future require visa sponsorship?', 'No'], ['Desired salary', '95,000'], ['Are you at least 18 years old?', 'Yes']].map(([question, answer]) => ({ question: question!, answer: answer! }))
@@ -77,4 +77,10 @@ test('what they were told is read pay first and paperwork last', () => {
   const told = ['Do you need a visa?', 'Why us?', 'Desired salary', 'Are you legally authorized to work here?', 'When can you start?'].map(question => ({ question, answer: 'x' }))
   assert.deepEqual(toldOf({ told: JSON.stringify(told) }).map(t => t.question), ['Desired salary', 'When can you start?', 'Why us?', 'Do you need a visa?', 'Are you legally authorized to work here?'])
   assert.deepEqual(toldOf({ told: null }), [])
+})
+
+test('an answer that gives away the least they would take is caught, and a range or a wish is not', () => {
+  for (const a of ['Target $80,000, floor $60,000', '$30 an hour, not below $25', 'At least 70k', 'Lowest I would take is $22', "I won't accept less than $90,000"]) assert.ok(tellsFloor('Desired pay', a), a)
+  for (const a of ['$80,000', '$70,000 to $85,000', 'Open, depending on the whole offer', '$24 an hour']) assert.ok(!tellsFloor('What salary are you looking for?', a), a)
+  assert.ok(!tellsFloor('Years of welding experience?', 'At least 9'))
 })

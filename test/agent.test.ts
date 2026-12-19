@@ -396,3 +396,14 @@ test('notes for a first talk need an answer to "tell me about yourself", and a s
   hunt.log({ job_id: id, kind: 'interviewed', text: 'First call', who: 'agent' })
   assert.doesNotMatch((await say('book', { id: m.id, prep: 'What they do:\n- Gates.' })).text, /NO OPENER/)
 })
+
+test('the least they would take never goes in an answer, and a note for the agent says it is not for the form', async () => {
+  const { hunt, say } = await anAgent()
+  assert.match((await say('answers', { op: 'save', question: 'Desired salary', answer: 'Target $80,000, floor $60,000', from: 'person' })).text, /tell an employer the least/)
+  assert.equal(hunt.answers().length, 0)
+  assert.match((await say('answers', { op: 'save', question: 'Desired salary', answer: '$80,000', note: 'Stay inside a posted range', from: 'person' })).text, /\$80,000 \(FOR YOU ONLY, never on a form: Stay inside a posted range\)/)
+  await say('answers', { op: 'save', question: 'Desired salary', answer: '$82,000', from: 'person' })
+  assert.deepEqual(hunt.answers().map(a => [a.answer, a.note]), [['$82,000', 'Stay inside a posted range']])
+  hunt.saveAnswer({ question: 'Pay expectations', answer: 'Minimum $60,000', said_by: 'you' })
+  assert.match((await say('answers', { op: 'list' })).text, /DON'T SEND THIS AS IT IS/)
+})

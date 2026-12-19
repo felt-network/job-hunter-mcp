@@ -1,7 +1,7 @@
 import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { missingBasics, basicRank, toldOf } from './basics.ts'
+import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
 import { addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
@@ -46,7 +46,8 @@ const pay = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>): 
 const FIT_NAME: Record<Fit, string> = { strong: 'strong fit', good: 'good fit', stretch: 'a stretch' }
 const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.role}`, j.stage, j.applied_at ? `applied ${sayDay(j.applied_at, zone)}` : null, pay(j), j.place, j.posted ? `posted ${j.posted.slice(0, 10)}` : null, j.fit !== null ? FIT_NAME[j.fit] : null, j.hear_by ? `they said they'd answer by ${sayDay(wallToUtc(j.hear_by, '12:00', zone), zone)}` : null].filter(Boolean).join(' · ')
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? '' : ` (${m.state})`}`
-const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id}${a.about ? `, ONLY FOR ${a.about},` : ''} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
+const forYou = (a: Pick<Answer, 'question' | 'answer' | 'note'>): string => `${a.note ? ` (FOR YOU ONLY, never on a form: ${a.note})` : ''}${tellsFloor(a.question, a.answer) ? ' (DON\'T SEND THIS AS IT IS. It tells an employer the least they\'d take. Send what they\'d like, and save it again with the rest in note)' : ''}`
+const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id}${a.about ? `, ONLY FOR ${a.about},` : ''} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer}${forYou(a)} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
 const inShort = (text: string): string[] => { const asks = asksFor(text).slice(0, 8), rules = catches(text).filter(c => !asks.some(a => a.includes(c.slice(0, 60)))); return [...asks.map(a => `  - ${clip(a, 150)}`), ...rules.map(c => `  > ${c}`)] }
 const listing = (l: Listing & { no?: number, known?: string | null }, zone: string, full: boolean): string => [`${l.no ? `[${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : null].filter(Boolean).join(' · '), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
@@ -245,8 +246,8 @@ export function hunterServer(c: Context): McpServer {
             if (q.file) return ' → a file you attach'
             if (q.hint) return ` → ${q.hint.say}`
             if (q.answer === null) return q.required ? ' → NO SAVED ANSWER' : ''
-            const words = private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)
-            if (q.box !== null) return ` → ${q.sure ? '' : `CLOSE, check it fits "${q.from}": `}${q.box}`
+            const saved = hunt.answers().find(x => x.question === q.from), words = `${private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)}${saved ? forYou(saved) : ''}`
+            if (q.box !== null) return ` → ${q.sure ? '' : `CLOSE, check it fits "${q.from}": `}${q.box}${saved ? forYou(saved) : ''}`
             return q.sure && !q.choices.length ? ` → ${words}` : ` → ${q.sure ? '' : 'CLOSE, check it fits: '}"${q.from}" is ${words}${q.choices.length ? '. Pick the box that is true, or ask' : ''}`
           }
           extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${say(q)}`), ''))
@@ -316,7 +317,7 @@ export function hunterServer(c: Context): McpServer {
   })
 
   tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. op resume: their resume, whole, or with answer, save it word for word as they gave it to you, never a version you rewrote. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
-    op: z.enum(['find', 'get', 'list', 'save', 'forget', 'resume']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save, and resume to save its text'), from: z.enum(['person', 'resume', 'approved_draft']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
+    op: z.enum(['find', 'get', 'list', 'save', 'forget', 'resume']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save: the words as they go on a form, and nothing else. resume: its text, to save it'), note: z.string().optional().describe('save: what guides you and must never reach an employer: the least they\'d take, "stay inside a posted range", "only where the form asks". Empty takes it away'), from: z.enum(['person', 'resume', 'approved_draft']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
     id: z.number().int().optional().describe('get and forget'), job: z.number().int().optional().describe('save: the job it was written for, when the answer is about that company ("why us"). It is then used for that company only'), answers_question: z.number().int().optional().describe('save: the number of the question on the dashboard this settles'),
   }, {}, (a) => {
     const need = (v: unknown, n: string) => { if (v === undefined || v === '') throw new Refusal(`op ${a.op} needs ${n}.`) }
@@ -334,7 +335,8 @@ export function hunterServer(c: Context): McpServer {
     if (a.answers_question !== undefined) { hunt.answerAsk(a.answers_question, a.answer!); return `Question #${a.answers_question} is settled.` }
     need(a.question, 'question'); need(a.from, 'from')
     if (a.job === undefined && aboutThem(a.question!)) throw new Refusal('That question is about one company, and the answer would go into other companies\' forms.', 'Pass job, the id of the job it was written for.')
-    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : APPROVED_DRAFT, about: a.job === undefined ? null : hunt.job(a.job).company, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
+    if (tellsFloor(a.question!, a.answer!)) throw new Refusal('That answer would tell an employer the least they\'d take.', 'Save what they\'d like as the answer, and the rest in note, which never goes on a form. The lowest itself belongs in rules, pay_floor or hourly_floor.')
+    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, note: a.note, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : APPROVED_DRAFT, about: a.job === undefined ? null : hunt.job(a.job).company, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
   })
 
   tool('times', 'Free times', 'For arranging to talk to someone. op find: free slots inside the person\'s interview hours, clear of their calendar and of times already promised. op hold: keep the times you are offering someone, so nothing else lands on them. op release: let them go. op list: what is promised now. Hold before you send the offer. Sending it is a reply: if agent_replies is asks, show it with ask_person, approve_reply, first.', {
@@ -526,4 +528,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.61.0'
+export const VERSION = '0.62.0'

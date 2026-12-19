@@ -46,7 +46,7 @@ export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Resume = { text: string, at: string, by: string }
 export const APPROVED_DRAFT = 'a draft you approved'
-export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number, about: string | null }
+export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number, about: string | null, note: string | null }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
   alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null,
@@ -675,12 +675,12 @@ export class Hunt {
   dropAsk(id: number): void { this.run('update asks set dropped_at = ? where id = ? and answered_at is null', this.stamp(), id) }
 
   answers(): Answer[] { return this.all('select * from answers order by question collate nocase') }
-  saveAnswer(a: { question: string, answer: string, said_by: string, private?: boolean, about?: string | null }): Answer {
+  saveAnswer(a: { question: string, answer: string, said_by: string, private?: boolean, about?: string | null, note?: string | null | undefined }): Answer {
     if (a.question.trim() === '' || a.answer.trim() === '') throw new Refusal('An answer needs a question and the words.')
     const about = a.about ?? null, old = this.answers().find(x => likeness(x.question, a.question) === 1 && companyKey(x.about ?? '') === companyKey(about ?? ''))
     const id = old
-      ? (this.run('update answers set question = ?, answer = ?, said_by = ?, said_at = ?, private = ? where id = ?', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), a.private === undefined ? old.private : Number(a.private), old.id), old.id)
-      : this.run('insert into answers (question, answer, said_by, said_at, private, about) values (?,?,?,?,?,?)', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), Number(a.private ?? false), about)
+      ? (this.run('update answers set question = ?, answer = ?, said_by = ?, said_at = ?, private = ?, note = ? where id = ?', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), a.private === undefined ? old.private : Number(a.private), a.note === undefined ? old.note : a.note?.trim() || null, old.id), old.id)
+      : this.run('insert into answers (question, answer, said_by, said_at, private, about, note) values (?,?,?,?,?,?,?)', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), Number(a.private ?? false), about, a.note?.trim() || null)
     return this.one<Answer>('select * from answers where id = ?', id)!
   }
   unsureAnswers(): Answer[] { return this.answers().filter(a => a.said_by !== 'you' && a.said_by !== APPROVED_DRAFT) }

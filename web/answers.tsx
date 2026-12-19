@@ -1,17 +1,17 @@
 import { useState } from 'preact/hooks'
-import { basicRank, STORY } from '../src/basics.ts'
+import { basicRank, STORY, tellsFloor } from '../src/basics.ts'
 import { type Answer, monthDay, type Resume, useAct, useData } from './lib.ts'
 import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 
-const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : `From ${a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
+const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : a.said_by === 'your agent\'s call' ? 'Your agent decided this, not you' : `From ${a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
 function Row({ a, unsure }: { a: Answer, unsure?: boolean }) {
   const [changing, setChanging] = useState(false), [shown, setShown] = useState(false), { run, busy, problem } = useAct()
-  const save = (answer: string, hide: boolean) => { void run('save_answer', { question: a.question, answer, private: hide, about: a.about }).then((r) => { if (r) setChanging(false) }) }
+  const save = (answer: string, hide: boolean, note?: string) => { void run('save_answer', { question: a.question, answer, private: hide, about: a.about, ...(note === undefined ? {} : { note }) }).then((r) => { if (r) setChanging(false) }) }
   return (
     <li class={changing ? 'open' : ''}>
       <h3>{a.question}{a.about && <small>Only for {a.about}</small>}</h3>
-      {changing ? <form onSubmit={(e) => { const d = formData(e); save(d.answer!, d.private === 'on') }}><Area label="Your answer" name="answer" defaultValue={a.answer} required rows={a.answer.length > STORY ? 7 : 2} /><label class="tick"><input type="checkbox" name="private" defaultChecked={a.private === 1} /> Keep it out of lists</label><p class="fine">{whose(a)}</p><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('forget_answer', { id: a.id }) }}>Forget it</button><button type="button" class="plain" onClick={() => setChanging(false)}>Back</button></div></form>
-        : <><div class="said"><p>{a.private && !shown ? <button class="link" onClick={() => setShown(true)}>Hidden. Show it</button> : a.answer}</p>{unsure && <p class="fine">{whose(a)}</p>}</div>
+      {changing ? <form onSubmit={(e) => { const d = formData(e); save(d.answer!, d.private === 'on', d.note ?? '') }}><Area label="Your answer, as it goes on forms" name="answer" defaultValue={a.answer} required rows={a.answer.length > STORY ? 7 : 2} /><Field label="Only for your agent" name="note" defaultValue={a.note ?? ''} hint="Never goes on a form. The least you'd take belongs here." /><label class="tick"><input type="checkbox" name="private" defaultChecked={a.private === 1} /> Keep it out of lists</label><p class="fine">{whose(a)}</p><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('forget_answer', { id: a.id }) }}>Forget it</button><button type="button" class="plain" onClick={() => setChanging(false)}>Back</button></div></form>
+        : <><div class="said"><p>{a.private && !shown ? <button class="link" onClick={() => setShown(true)}>Hidden. Show it</button> : a.answer}</p>{a.note && !(a.private && !shown) && <p class="fine">Only your agent sees: {a.note}</p>}{tellsFloor(a.question, a.answer) && <p class="leak">This tells an employer the least you'd take. Press Change and move that part to "Only for your agent".</p>}{unsure && <p class="fine">{whose(a)}</p>}</div>
           <div class="do">{unsure && <button class="small" disabled={busy} onClick={() => save(a.answer, a.private === 1)}>That's right</button>}<button class="link" aria-label={`Change: ${a.question}`} onClick={() => setChanging(true)}>Change</button></div></>}
       <Problem>{problem}</Problem>
     </li>
@@ -54,7 +54,7 @@ export function Answers() {
   return (
     <main class="answers">
       <div class="head"><h1>Your answers</h1><button onClick={() => setAdding(!adding)}>Add one</button></div>
-      <p class="lede">What you've told your agent about yourself. It fills in forms from here, word for word, and doesn't ask you the same thing twice. If something is wrong, change it here.</p>
+      <p class="lede">What you've told your agent about yourself. These words go on forms as they stand, so fix any that don't read well.</p>
       {adding && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('save_answer', { question: d.question, answer: d.answer, private: d.private === 'on' }).then((r) => { if (r) setAdding(false) }) }}><Field label="Question, the way forms ask it" name="question" required /><Area label="Your answer" name="answer" required rows={3} /><label class="tick"><input type="checkbox" name="private" /> Keep it out of lists, like a phone number or address</label><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
       <Problem>{error}</Problem>
       {data && <YourResume resume={data.resume} />}

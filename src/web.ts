@@ -79,7 +79,7 @@ export function webServer(o: WebOptions): Server {
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_resume: b => hunt.saveResume(z.object({ text: z.string() }).parse(b).text, 'you'),
     confirm_answers: (b) => { hunt.confirmAnswers(z.object({ ids: z.array(z.number().int()) }).parse(b).ids) },
-    save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean(), about: z.string().nullish() }).parse(b); return hunt.saveAnswer({ ...a, about: a.about ?? null, said_by: 'you' }) },
+    save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean(), about: z.string().nullish(), note: z.string().optional() }).parse(b); return hunt.saveAnswer({ ...a, about: a.about ?? null, said_by: 'you' }) },
     forget_answer: b => hunt.forgetAnswer(id.parse(b).id),
     read_link: async (b) => {
       const { url } = z.object({ url: z.string() }).parse(b)
