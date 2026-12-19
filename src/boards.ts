@@ -378,7 +378,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
 const HEARD = /\bhow did you (first )?(hear|learn|find)\b|\bwhere did you (first )?(hear|learn|find)\b/i
 const FILE = /\b(resume|cv|curriculum vitae|cover letter)\b/i
 type Match = { answer: string | null, from: string | null, sure: boolean }
-const WHERE = /\b((in|from|out of|at|into)[- ]?(the |our |an |one of our )?(\w+ ){0,4}offices?|on[- ]?site|in[- ]?person|hybrid|commut(e|ing)|relocat\w*|days? ?(a|per|\/) ?week)\b/i, AWAY = /\b(customers?|clients?|interviews?|travel)\b/i
+const WHERE = /\b((in|from|out of|at|into)[- ]?(the |our |an |one of our )?(\w+ ){0,4}offices?|on[- ]?site|in[- ]?person|hybrids?(?! (approach|solution|cloud|app|mobile|search|retrieval|architecture|infrastructure|system|algorithm|method|combination|of)s?\b)|commut(e|ing)|relocat\w*|days? ?(a|per|\/) ?week)\b/i, AWAY = /\b(customers?|clients?|interviews?|travel)\b/i
 const LIVES = /\b(do you (currently )?(live|reside)|are you (currently )?(based|located|living|residing))\b(?!.{0,40}\b(united states|u\.?s\.?a?|country)\b)/i
 export function asksWhere(question: string): 'work' | 'live' | null {
   if (/^(which|what)\b/i.test(question.trim())) return null

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { matchForm } from '../src/boards.ts'
+import { asksWhere, matchForm } from '../src/boards.ts'
 import { aboutThem, limitIn } from '../src/text.ts'
 import { aHunt } from './helpers.ts'
 
@@ -62,4 +62,10 @@ test('a yes never answers a why, and years of one thing are not years of another
   assert.deepEqual(ask(hunt, 'Oakline', 'What motivated you to apply to Oakline?', 'How many years have you run Kubernetes in production?', 'How many years of people management experience do you have?'), [none, none, none])
   assert.equal(ask(hunt, 'Oakline', 'How many years of professional experience do you have with React?')[0]![0], '10')
   assert.equal(hunt.findAnswers('How many years of Vue experience?', 0.5).length, 0)
+})
+test('a hybrid way of building is not a question about an office, and a middle name is not the whole name', () => {
+  const { hunt } = aHunt(); hunt.saveAnswer({ question: 'Full name', answer: 'Dana Reyes', said_by: 'you' })
+  assert.equal(asksWhere('Have you decided whether a problem needs custom ML, deterministic software, or a hybrid approach?'), null)
+  assert.equal(asksWhere('Are you able to work hybrid, three days a week, in Denver?'), 'work')
+  assert.deepEqual(ask(hunt, 'Acme', 'First and last name (legal name)', 'Middle Name'), [['Dana Reyes', true], [null, false]])
 })

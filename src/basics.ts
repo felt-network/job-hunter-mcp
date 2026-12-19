@@ -3,7 +3,7 @@ import { localDate, localTime } from './time.ts'
 
 type Basic = { key: string, ask: string, quiet?: true, hint?: string, private?: boolean, is: RegExp, like?: RegExp }
 const BASICS: Basic[] = [
-  { key: 'name', ask: 'Full name', is: /^(your |legal |candidate )?(full |legal )*name$/ },
+  { key: 'name', ask: 'Full name', is: /^(your |legal |candidate )?(full |legal |first (and|&) last )*name( (legal|preferred) name| as (it is |shown )?on (your|a) .{2,30})?$/ },
   { key: 'email', ask: 'Email', is: /^(your )?e ?mail( address)?$/ },
   { key: 'phone', ask: 'Phone', private: true, is: /^(your )?(mobile |cell |primary )?(phone|mobile|cell)( number)?$/ },
   { key: 'linkedin', ask: 'LinkedIn profile', hint: 'The whole link, if you have one', is: /^(your )?linked ?in( profile)?( url| link)?( page)?$/, like: /\blinked ?in\b/ },
