@@ -131,10 +131,12 @@ function Missing({ j }: { j: Job }) {
 
 /** What became of a job she said yes to, kept where she pressed. */
 function Said({ j, s, onUndo }: { j: Job, s: State, onUndo: () => void }) {
-  const { run, busy, problem } = useAct(), went = s.recent.find(e => e.job_id === j.id && e.kind === 'applied'), going = s.to_apply.includes(j.id)
+  const { run, busy, problem } = useAct(), went = s.recent.find(e => e.job_id === j.id && e.kind === 'applied'), going = s.to_apply.includes(j.id), seen = useRef(false), [back, setBack] = useState(false)
+  if (going) seen.current = true
+  useEffect(() => { if (back && !going) onUndo() }, [back, going])
   return (
-    <><p class="decide" role="status">{went ? <><b>Applied, {clock(went.at)}.</b> Their page said: "{went.text}"</> : !going ? <><b>This one has changed.</b> <a href={`#/jobs/${j.id}`}>See what happened</a></> : s.listening ? <><b>Applying.</b> This changes to Applied once their page says it went in.</> : <><b>Approved.</b> Your agent applies the next time it runs.</>}
-      {going && <> <button class="link" disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: null }).then((r) => { if (r) onUndo() }) }}>Undo</button></>}</p><Problem>{problem}</Problem></>
+    <><p class="decide" role="status">{went ? <><b>Applied, {clock(went.at)}.</b> Their page said: "{went.text}"</> : !going && seen.current && !back ? <><b>This one has changed.</b> <a href={`#/jobs/${j.id}`}>See what happened</a></> : s.listening ? <><b>Applying.</b> This changes to Applied once their page says it went in.</> : <><b>Approved.</b> Your agent applies the next time it runs.</>}
+      {going && !back && <> <button class="link" disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: null }).then((r) => { if (r) setBack(true) }) }}>Undo</button></>}</p><Problem>{problem}</Problem></>
   )
 }
 
