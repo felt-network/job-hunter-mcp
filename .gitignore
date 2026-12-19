@@ -7,3 +7,4 @@ dist
 *.tgz
 desktop
 *.mcpb
+dist-site

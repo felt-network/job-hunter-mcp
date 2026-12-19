@@ -30,7 +30,7 @@ section { margin-top: 2.75rem; }
 .sign a:hover { border-color: #666d74; } .sign a[aria-current] { border-color: #fff; } .sign a:focus-visible { outline-offset: -4px; outline-color: #fff; }
 .tiny-name { display: none; }
 .badge { background: var(--you); color: var(--you-ink); font-weight: 800; min-width: 1.5rem; padding: .1rem .35rem 0; line-height: 1.35rem; text-align: center; border-radius: 3px; font-size: .9375rem; }
-.strip { color: var(--ink); background: var(--panel); border-bottom: 1px solid var(--line); text-align: center; padding: .55rem 1rem .45rem; font-size: .9375rem; } .strip.bad { color: var(--bad); font-weight: 600; }
+.strip { color: var(--ink); background: var(--panel); border-bottom: 1px solid var(--line); text-align: center; padding: .55rem 1rem .45rem; font-size: .9375rem; } .sign .strip a { display: inline; padding: 0; border: 0; color: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: .2em; } .strip.bad { color: var(--bad); font-weight: 600; }
 
 button, .button { font: inherit; font-weight: 650; line-height: 1.2; color: var(--ink); background: var(--panel); border: 1.5px solid var(--ink); border-radius: 4px; padding: .68rem 1rem .58rem; min-height: 2.75rem; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 button:hover, .button:hover { background: var(--soft); } button:disabled { opacity: .5; cursor: default; }

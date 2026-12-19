@@ -2,6 +2,8 @@
 
 **Your AI agent looks for the jobs, keeps the records and gets you ready to talk. You decide what goes out.**
 
+**[Try it now, on your phone or computer](https://felt-network.github.io/job-hunter-mcp/try/).** It opens a made-up hunt with a pretend agent. There's nothing to install, and nothing you press is sent or kept.
+
 It works with the agent you already have: Claude, Claude Code, Codex, Cursor or your own. It gives your agent a memory of the whole hunt, checks it can't argue with and your calendar, and gives you one page that says what needs you today. It runs on your own computer, so set it up there, not on a phone. Free for your own job hunt.
 
 <p align="center"><img src="docs/together.gif" width="480" alt="Maya asks her agent whether a job is worth applying to. It finds one thing missing and saves the job as a stretch. She fills the gap in on her page. In a new chat the agent has noticed, and calls it a strong fit. She presses Apply."><br><sub>A real run in a made-up hunt. The agent's own words, shortened.</sub></p>
@@ -52,12 +54,6 @@ These need [Node](https://nodejs.org) 22.13 or newer, or a recent [Bun](https://
 Then say **"set up my job hunt"**, with what work you do, where you live and the least you'd take. Your agent comes back with jobs, and asks for the rest as it comes up: your resume before the first application, when you can talk before anyone is offered a time, and what it may do without asking. Your page is at `http://127.0.0.1:4747`, on that computer, while your agent is running.
 
 Already keeping a spreadsheet? Paste it into the chat, or drop it on the Setup page. It shows you what it read before it saves anything.
-
-**Want to look first?** With Node installed, this opens a made-up hunt. Nothing you press is kept:
-
-```bash
-npx -y https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz demo
-```
 
 ![Today: an exercise due, a reply to a recruiter ready to send, questions waiting for an answer, and the next interview](docs/today.png)
 
