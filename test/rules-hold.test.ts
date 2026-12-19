@@ -201,3 +201,30 @@ test('rejections are sorted by how far each one got', () => {
   assert.deepEqual(nos.rows.map(j => [j.company, j.got_to, j.said]), [['Talked', 'talked', 'No, Talked'], ['Wrote', 'wrote', 'No, Wrote'], ['Form', 'form', 'No, Form']])
   assert.deepEqual(nos.counts, { talked: 1, wrote: 1, form: 1 })
 })
+test('a job that is here twice becomes one, and nothing written on either is lost', () => {
+  const { hunt } = aHunt(), keep = sent(hunt, 'Fernhill', 'Cook', ASHBY), double = hunt.saveJob({ company: 'Fernhill Foods', role: 'Role not recorded', source: 'Email' }, 'agent').job
+  const log = (kind: 'applied' | 'reply' | 'rejected', text: string) => hunt.log({ job_id: double.id, kind, text, who: 'agent' })
+  hunt.ask({ question: 'Which shift?', why: 'Form', jobs: [double.id] }); log('applied', 'Their email says they have it'); log('reply', 'Can you talk?'); log('rejected', 'Not this time')
+  const one = hunt.join(double.id, keep.id, 'agent')
+  assert.deepEqual([one.stage, one.role, one.source, one.applied_at, one.proof], ['rejected', 'Cook', 'Email', keep.applied_at, keep.proof])
+  assert.deepEqual(hunt.jobEvents(keep.id).filter(e => e.kind !== 'note').map(e => e.kind).sort(), ['applied', 'rejected', 'reply', 'saved'])
+  assert.deepEqual(hunt.openAsks().map(a => a.jobs.map(j => j.id)), [[keep.id]])
+  assert.throws(() => hunt.job(double.id))
+})
+test('two different postings can\'t be made one, and the link moves to the job that had none', () => {
+  const { hunt } = aHunt(), a = sent(hunt, 'Acme', 'Engineer', ASHBY), b = hunt.saveJob({ company: 'Acme', role: 'Engineer II', url: 'https://jobs.ashbyhq.com/acme/99999999-2222-3333-4444-555555555555' }, 'agent').job, bare = hunt.saveJob({ company: 'Acme', role: 'Eng' }, 'agent').job
+  assert.throws(() => hunt.join(a.id, b.id, 'you'), /two postings/)
+  assert.throws(() => hunt.join(a.id, a.id, 'you'), /one job/)
+  assert.deepEqual([hunt.join(a.id, bare.id, 'you')].map(j => [j.url, j.stage, j.applied_at]), [[ASHBY, 'applied', a.applied_at]])
+  assert.equal(hunt.check({ company: 'Acme', url: ASHBY }).verdict, 'stop')
+})
+test('a job can be removed, unless a meeting with them is still ahead', () => {
+  const { hunt } = aHunt(), a = sent(hunt, 'Acme', 'Engineer', ASHBY), b = hunt.saveJob({ company: 'Oakline', role: 'Driver' }, 'agent').job
+  hunt.ask({ question: 'Own a van?', why: 'Form', jobs: [a.id] }); hunt.ask({ question: 'Nights?', why: 'Form', jobs: [a.id, b.id] })
+  const m = hunt.book({ title: 'Acme, call', starts: '2026-03-05T11:00', minutes: 30, job_id: a.id, who: 'you' })
+  assert.throws(() => hunt.removeJob(a.id), /still booked/)
+  hunt.cancelMeeting(m.id, 'Moved', 'you'); hunt.removeJob(a.id)
+  assert.throws(() => hunt.job(a.id))
+  assert.deepEqual(hunt.openAsks().map(q => q.question), ['Nights?'])
+  assert.equal(hunt.check({ company: 'Acme', url: ASHBY }).verdict, 'go')
+})

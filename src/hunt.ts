@@ -436,9 +436,40 @@ export class Hunt {
       if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null, told = null where id = ?', job.id)
       if (e.kind === 'interviewed') this.run(`delete from meetings where job_id = ? and ends = ? and state = 'done' and cal_state = 'none'`, job.id, e.at)
       if (e.kind === 'answered' || e.kind === 'interviewed' || e.kind === 'note') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
-      if (STAGE_AFTER[e.kind]) this.run('update jobs set stage = ? where id = ?', this.jobEvents(job.id).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), job.id)
+      if (STAGE_AFTER[e.kind]) this.stageNow(job.id)
       if (who !== 'you') this.addEvent({ job_id: job.id, at: this.stamp(), kind: 'note', text: `Took back "${e.kind}" from ${sayWhen(e.at, zone)}, which said: ${e.text}${why ? `. Why: ${why}` : ''}`, who })
       return this.job(job.id)
+    })
+  }
+
+  private stageNow(jobId: number): void {
+    this.run(LAST_WORD, jobId)
+    this.run('update jobs set stage = ? where id = ?', this.jobEvents(jobId).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), jobId)
+  }
+  join(double: number, keep: number, who: string): Job {
+    const d = this.job(double), k = this.job(keep)
+    if (d.id === k.id) throw new Refusal('That is one job, not two.')
+    if (d.url && k.url && d.posting_key !== k.posting_key) throw new Refusal(`These are two postings: ${d.url} and ${k.url}.`, 'If one of the links is wrong, put it right with save_jobs first.')
+    return inTx(this.db, () => {
+      const had = this.jobEvents(k.id), same = (e: HuntEvent) => had.some(x => x.kind === e.kind && (x.text === e.text || (e.source_ref !== null && x.source_ref === e.source_ref)))
+      for (const e of this.jobEvents(d.id)) if (e.kind !== 'saved' && !(e.kind === 'applied' && k.applied_at) && !same(e)) this.run('update events set job_id = ? where id = ?', k.id, e.id)
+      for (const t of ['meetings', 'holds', 'tasks']) this.run(`update ${t} set job_id = ? where job_id = ?`, k.id, d.id)
+      this.run('insert or ignore into ask_jobs (ask_id, job_id) select ask_id, ? from ask_jobs where job_id = ?', k.id, d.id)
+      this.run('delete from jobs where id = ?', d.id)
+      const fill = ['url', 'posting_key', 'source', 'place', 'remote', 'pay_min', 'pay_max', 'pay_currency', 'pay_per', 'fit', 'fit_why', 'needs', 'description', 'posted', 'hear_by', 'applied_at', 'proof', 'told'] as const
+      for (const c of fill) if (k[c] === null && d[c] !== null) this.run(`update jobs set ${c} = ? where id = ?`, d[c] as string | number, k.id)
+      this.addEvent({ job_id: k.id, at: this.stamp(), kind: 'note', text: `It was here twice, the second time as ${d.company}, ${d.role}. Now it's one.`, who })
+      this.stageNow(k.id)
+      return this.job(k.id)
+    })
+  }
+  removeJob(id: number): void {
+    const job = this.job(id), next = this.jobMeetings(id).find(m => m.state === 'booked' && m.ends > this.stamp())
+    if (next) throw new Refusal(`${next.title} is still booked with ${job.company}. Cancel it first.`)
+    inTx(this.db, () => {
+      this.run('delete from asks where id in (select ask_id from ask_jobs where job_id = ?) and id not in (select ask_id from ask_jobs where job_id <> ?)', id, id)
+      this.run(`delete from meetings where job_id = ? and (state = 'done' or cal_state in ('none', 'synced'))`, id)
+      this.run('delete from jobs where id = ?', id)
     })
   }
 

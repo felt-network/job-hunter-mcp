@@ -200,7 +200,7 @@ export function hunterServer(c: Context): McpServer {
       if (!j.company || !j.role) throw new Refusal('A new job needs a company and a role.')
       const text = j.description ?? (j.url ? textRead(postingKey(j.url)) : undefined)
       const before = hunt.twin(j.company, j.role), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
-      return { j: r.job, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, log_event skipped on #${r.job.id}.` : ''}${low(r.job)}` }
+      return { j: r.job, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, take_back with double ${r.job.id} and keep the other.` : ''}${low(r.job)}` }
     })
     await Promise.all(lines.filter(x => !x.j.description && x.j.url && postingOf(x.j.url)).map(async (x) => {
       const l = await readPosting(get, x.j.url!).catch(() => null)
@@ -273,9 +273,11 @@ export function hunterServer(c: Context): McpServer {
     return [...out.map(o => o.line), ...(mailbox_read ? ['Mailbox marked as read up to now.'] : [])].join('\n')
   })
 
-  tool('take_back', 'Take back an entry', 'Put right something log_event wrote. With instead: the entry stays, with its day and kind, and reads what you give. Without: it is removed, because it was the wrong job, the wrong kind or never happened, the job goes back to where it would have been, and a note says what was removed. find_jobs with a job id shows the number of every entry.', {
-    entry: z.number().int(), why: z.string().optional().describe('To remove it: what was wrong with it'), instead: z.string().optional().describe('To fix its words: what it should say, whole'),
+  tool('take_back', 'Take back an entry', 'Put right something log_event wrote. With instead: the entry stays, with its day and kind, and reads what you give. Without: it is removed, because it was the wrong job, the wrong kind or never happened, the job goes back to where it would have been, and a note says what was removed. find_jobs with a job id shows the number of every entry. For a job that is here twice, give double and keep instead: everything written on the double moves to the one you keep, and the double is gone.', {
+    entry: z.number().int().optional(), double: z.number().int().optional().describe('The id of the copy that goes'), keep: z.number().int().optional().describe('The id of the one that stays. Read both with find_jobs first'), why: z.string().optional().describe('To remove it: what was wrong with it'), instead: z.string().optional().describe('To fix its words: what it should say, whole'),
   }, { destructiveHint: true }, (a) => {
+    if (a.double !== undefined && a.keep !== undefined) return `One job now. ${jobLine(hunt.join(a.double, a.keep, who), zone())}`
+    if (a.entry === undefined) throw new Refusal('Give the number of the entry, or double and keep for a job that is here twice.')
     if (a.instead !== undefined) return `It reads right now. ${jobLine(hunt.reword(a.entry, a.instead), zone())}`
     if (!a.why) throw new Refusal('Say what was wrong with it, or give the right words in instead.')
     return `Taken back. ${jobLine(hunt.takeBack(a.entry, who, a.why), zone())}`

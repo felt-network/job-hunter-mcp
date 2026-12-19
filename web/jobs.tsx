@@ -134,6 +134,16 @@ const BY: Record<string, string> = { you: 'you', agent: 'your agent', calendar: 
 
 const LOGGED = new Set<string>(['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note'])
 
+function Mistake({ j, others, onJoined, onGone }: { j: Job, others: Job[], onJoined: (id: number) => void, onGone: () => void }) {
+  const { run, busy, problem } = useAct(), [sure, setSure] = useState(false), twins = others.filter(o => !j.url || !o.url)
+  return (
+    <details class="mistake"><summary>Here twice, or by mistake?</summary>
+      {twins.length > 0 && <><p>If it's the same job as one of these, they become one, and nothing written on either is lost.</p><ul class="then">{twins.map(o => <li><span>{o.role}, {STAGE_NAME[o.stage].toLowerCase()}</span><button class="link" disabled={busy} onClick={() => { void run('join', { id: j.id, keep: o.id }).then((r) => { if (r) onJoined(o.id) }) }}>Same job</button></li>)}</ul></>}
+      {sure ? <><p><b>{j.applied_at ? 'You applied to this one. Removing it takes it out of your numbers, and your agent could apply there again.' : 'Everything written here goes with it.'}</b> This can't be undone.</p><div class="row"><button class="ink" disabled={busy} onClick={() => { void run('remove_job', { id: j.id }).then((r) => { if (r) onGone() }) }}>Remove it for good</button><button class="plain" onClick={() => setSure(false)}>Keep it</button></div></> : <div class="row"><button onClick={() => setSure(true)}>Remove this job</button></div>}
+      <Problem>{problem}</Problem>
+    </details>
+  )
+}
 export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, onClose: () => void, onOther: (id: number) => void }) {
   const { data, error } = useData<{ job: Job, catches: string[], events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [kind, setKind] = useState('note'), [sure, setSure] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), { run, busy, problem } = useAct()
   if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
@@ -160,6 +170,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       {others.length > 0 && <><h3>Also at {j.company}</h3><ul class="then">{others.map(o => <li><button class="link" onClick={() => onOther(o.id)}>{o.role}</button><span>{STAGE_NAME[o.stage]}</span></li>)}</ul></>}
       {j.description && <details><summary>The posting, as it was when it was saved</summary><div class="posting">{j.description}</div></details>}
       <p class="fine">{count(events.length, 'entry', 'entries')}. Job #{j.id}, if you want to tell your agent about it.</p>
+      <Mistake key={id} j={j} others={others} onJoined={onOther} onGone={onClose} />
     </Sheet>
   )
 }
