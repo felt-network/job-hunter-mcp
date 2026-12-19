@@ -61,7 +61,7 @@ Plenty of tools help you write an application. The hard part of a hunt is everyt
 | You're booked at 8 AM, on top of the dentist, or during the school run | Each day has its own interview hours. They're checked on every booking, and so is your calendar |
 | You're asked for your notice period nine times | You answer once. It's saved in your words and used from then on |
 | It makes something up about you | Answers carry where they came from. A missing one becomes a question for you, with the jobs it's holding up |
-| It does something you didn't agree to | Applying, replying and booking each start as "ask me". Every job it finds says why it fits, with Apply and Skip beside it. Only your words let it act alone |
+| It does something you didn't agree to | Applying, replying and booking each start as "ask me". Every job it finds shows what they ask for beside what you have, gaps first, with Apply and Skip under it. Only your words let it act alone |
 
 The duplicate check, the limits, the hours and the holds are code. Your agent can't talk its way past them. What it does in your browser and inbox is between you and your agent, so start with "ask me" and see how it does.
 

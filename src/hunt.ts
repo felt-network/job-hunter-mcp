@@ -17,12 +17,18 @@ export type AnyKind = EventKind | 'saved' | 'booked' | 'moved' | 'cancelled' | '
 export const FITS = ['strong', 'good', 'stretch'] as const
 export type Fit = typeof FITS[number]
 export const fitFrom = (score: number): Fit => (score >= 85 ? 'strong' : score >= 70 ? 'good' : 'stretch')
+export type Need = { ask: string, have: string | null, must: boolean }
+export const needsOf = (j: { needs: string | null }): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
+const holdsUp = (fit: Fit | null | undefined, needs: Need[]): void => {
+  const gap = needs.filter(n => n.must && !n.have)
+  if (fit === 'strong' && gap.length) throw new Refusal(`Strong means they have every must-have, and nothing is beside ${gap.map(n => `"${n.ask}"`).join(', ')}.`, 'Call it good or a stretch, or say what they have for it.')
+}
 const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
 
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null }
@@ -41,7 +47,7 @@ export type Tab = typeof TABS[number]
 
 export type NewJob = {
   company: string, role: string, url?: string, source?: string, place?: string, remote?: boolean, pay_min?: number, pay_max?: number, pay_currency?: string, pay_per?: 'year' | 'hour',
-  fit?: Fit, fit_why?: string, description?: string, posted?: string,
+  fit?: Fit, fit_why?: string, description?: string, posted?: string, needs?: Need[],
 }
 export type Check = { verdict: 'go' | 'ask' | 'stop', reasons: string[], same_posting: Job | null, at_company: Job[] }
 
@@ -163,6 +169,7 @@ export class Hunt {
   saveJob(n: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {
     if (n.company.trim() === '' || n.role.trim() === '') throw new Refusal('A job needs a company and a role.')
     if (n.fit && !n.fit_why?.trim()) throw new Refusal(NO_WHY)
+    holdsUp(n.fit, n.needs ?? [])
     const key = n.url ? postingKey(n.url) : null
     const known = key ? this.one<Job>('select * from jobs where posting_key = ?', key) : undefined
     if (known) return { job: known, made: false }
@@ -176,6 +183,7 @@ export class Hunt {
         values (?,?,?,?,?,?,?,?,?,?,?,?,'saved',?,?,?,?,?,?)`,
       n.company.trim(), companyKey(n.company), n.role.trim(), n.url ?? null, key, n.source ?? null, n.place ?? null, n.remote === undefined ? null : Number(n.remote),
       n.pay_min ?? null, n.pay_max ?? null, n.pay_currency ?? null, n.pay_per ?? null, n.fit ?? null, n.fit_why ?? null, n.description ?? null, at, at, posted ?? null)
+      if (n.needs?.length) this.run('update jobs set needs = ? where id = ?', JSON.stringify(n.needs), id)
       this.addEvent({ job_id: id, at, kind: 'saved', text: n.fit_why ?? 'Saved', who })
       return { job: this.job(id), made: true }
     })
@@ -184,8 +192,10 @@ export class Hunt {
   changeJob(id: number, change: Partial<NewJob>): Job {
     const before = this.job(id)
     if (change.fit && !(change.fit_why ?? before.fit_why)?.trim()) throw new Refusal(NO_WHY)
+    holdsUp(change.fit ?? before.fit, change.needs ?? needsOf(before))
     const cols: Record<string, string | number | null> = {}
     for (const [k, v] of Object.entries(change)) if (v !== undefined) cols[k] = typeof v === 'boolean' ? Number(v) : v as string | number
+    if (change.needs) cols.needs = JSON.stringify(change.needs)
     if (change.posted) cols.posted = asMoment(change.posted)
     if (change.company) cols.company_key = companyKey(change.company)
     if (change.url) {
@@ -198,6 +208,14 @@ export class Hunt {
     return this.job(id)
   }
 
+  haveIt(jobId: number, ask: string, have: string): Job {
+    const needs = needsOf(this.job(jobId))
+    if (!needs.some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
+    if (have.trim() === '') throw new Refusal('Say what you have, in a few words.')
+    this.run('update jobs set needs = ? where id = ?', JSON.stringify(needs.map(n => (n.ask === ask ? { ...n, have: have.trim() } : n))), jobId)
+    this.saveAnswer({ question: ask, answer: have.trim(), said_by: 'you' })
+    return this.job(jobId)
+  }
   private addEvent(e: { job_id: number | null, at: string, kind: AnyKind, text: string, who: string, person?: string, needs_reply?: boolean, source_ref?: string }): number {
     const id = this.run('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref) values (?,?,?,?,?,?,?,?,?)',
       e.job_id, e.at, this.stamp(), e.kind, e.text, e.who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null)

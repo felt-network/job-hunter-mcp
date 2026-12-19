@@ -75,13 +75,33 @@ function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
   return <>{low && <p class="low"><b>Under your pay floor.</b> {low}</p>}<div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
 }
 
+type Need = { ask: string, have: string | null, must: boolean }
+function Gap({ j, n }: { j: Job, n: Need }) {
+  const { run, busy, problem } = useAct(), [open, setOpen] = useState(false)
+  return (
+    <li class={n.must ? 'gap must' : 'gap'}><p><b>{n.ask}</b>{!n.must && <span class="mute"> (nice to have)</span>}</p>
+      {open ? <form class="row" onSubmit={(e) => { void run('have_it', { job_id: j.id, ask: n.ask, have: formData(e).have }) }}><input name="have" aria-label={`What you have for: ${n.ask}`} placeholder="In a few words" required autocomplete="off" /><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setOpen(false)}>Back</button></form>
+        : <button class="link" onClick={() => setOpen(true)}>I do have this</button>}<Problem>{problem}</Problem></li>
+  )
+}
+function Match({ j, whole }: { j: Job, whole?: boolean }) {
+  const needs = j.needs === null ? [] : JSON.parse(j.needs) as Need[], gaps = needs.filter(n => !n.have).sort((a, b) => Number(b.must) - Number(a.must)), met = needs.filter(n => n.have)
+  if (needs.length === 0) return null
+  return (
+    <div class="match">
+      {gaps.length > 0 && <><h4>Nothing you've said covers</h4><ul>{gaps.map(n => <Gap key={n.ask} j={j} n={n} />)}</ul></>}
+      {whole ? met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <li><p><b>{n.ask}</b></p><p>{n.have}</p></li>)}</ul></> : <p class="fine">{gaps.length === 0 ? 'You have everything they ask for.' : `You have ${met.length === 0 ? 'none' : met.length} of the ${needs.length} things they ask for.`}</p>}
+    </div>
+  )
+}
+
 export function ToDecide({ s }: { s: State }) {
   const { rows, total } = s.to_decide, [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
   if (rows.length === 0 && !skipped) return null
   return (
     <section class="to-decide" aria-labelledby="decide"><h2 id="decide">{s.rules.agent_applies === 'never' ? 'Jobs to apply to' : 'Jobs to decide on'}</h2>
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p>{(j.fit || j.fit_why) && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}<Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p>{(j.fit || j.fit_why) && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}<Match j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
       {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
   )
 }
@@ -112,6 +132,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
+      <Match j={j} whole />
       {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
       {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>

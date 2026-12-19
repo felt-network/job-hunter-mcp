@@ -92,7 +92,7 @@ test('a job the person adds is put in front of the agent until it has said how w
   const told = (await say('today')).text
   assert.match(told, /THE PERSON ADDED THESE[^]*#1 Acme[^\n]*pasted the posting[^\n]*UNDER THE FLOOR/); assert.doesNotMatch(told, /#2 Other/)
   assert.match((await say('find_jobs', { id: job.id })).text, /Bring boots/)
-  await say('save_jobs', { jobs: [{ id: job.id, fit: 'stretch', fit_why: 'It pays under the floor.' }] })
+  await say('save_jobs', { jobs: [{ id: job.id, fit: 'stretch', fit_why: 'It pays under the floor.', needs: [{ ask: 'TIG welding', have: null, must: true }] }] })
   assert.doesNotMatch((await say('today')).text, /THE PERSON ADDED THESE/)
 })
 test('pressing things on the page never counts as an agent being connected. A tool call does', async () => {
@@ -182,4 +182,18 @@ test('what one interviewer asked is there when the notes for the next are writte
   assert.equal(hunt.meeting(other.id).state, 'booked')
   const booked = await say('book', { title: 'Bolt, second call', starts: '2026-03-11T11:00', job_id: jobs[1], prep: 'Ask them:\nWhich shift?', said: 'Yes' })
   assert.match(booked.text, /WRITTEN WITHOUT THIS[\s\S]*Acme: Why did you leave\?/)
+})
+test('a fit rests on what they ask for, and strong is refused while a must-have is missing', async () => {
+  const { hunt, say } = await anAgent(), job = { company: 'Acme', role: 'Welder', fit: 'strong', fit_why: 'Night shifts, as you wanted.' }
+  assert.match((await say('save_jobs', { jobs: [job] })).text, /Say what the fit rests on/)
+  const needs = [{ ask: '3+ years of TIG welding', have: '6 years at Bolt', must: true }, { ask: 'Forklift license', have: null, must: true }, { ask: 'Spanish', have: null, must: false }]
+  assert.match((await say('save_jobs', { jobs: [{ ...job, needs }] })).text, /nothing is beside "Forklift license"/)
+  assert.equal(hunt.allJobs().length, 0)
+  await say('save_jobs', { jobs: [{ ...job, fit: 'good', needs }] })
+  const { id } = hunt.allJobs()[0]!
+  assert.match((await say('find_jobs', { id })).text, /"Forklift license": NOTHING SAVED COVERS IT/)
+  hunt.haveIt(id, 'Forklift license', 'Yes, until 2028')
+  assert.equal(hunt.findAnswers('Forklift license')[0]?.answer, 'Yes, until 2028')
+  assert.ok(!(await say('save_jobs', { jobs: [{ id, fit: 'strong' }] })).refused)
+  assert.throws(() => hunt.haveIt(id, 'Plumbing', 'Yes'), /isn't one of the things/)
 })

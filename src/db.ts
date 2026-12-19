@@ -79,6 +79,8 @@ create table tasks (
 update jobs set last_at = coalesce((select max(at) from events e where e.job_id = jobs.id and e.kind not in ('saved', 'note')), (select max(at) from events e where e.job_id = jobs.id), added_at);
 `, `
 alter table meetings add column asked text;
+`, `
+alter table jobs add column needs text;
 `]
 
 export type Db = DatabaseSync

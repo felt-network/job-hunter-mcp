@@ -83,6 +83,7 @@ export function webServer(o: WebOptions): Server {
     },
     add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); return hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you') },
     settle_reply: (b) => { const r = z.object({ id: z.number().int(), how: z.enum(['answered', 'waiting', 'nothing']) }).parse(b); hunt.settleReply(r.id, r.how, 'you') },
+    have_it: (b) => { const h = z.object({ job_id: z.number().int(), ask: z.string(), have: z.string() }).parse(b); return hunt.haveIt(h.job_id, h.ask, h.have) },
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
     take_back: b => hunt.takeBack(id.parse(b).id, 'you'),
     book: async (b) => { const m = hunt.book({ ...z.object({ title: z.string(), starts: z.string(), minutes: z.number().int().min(5).max(600), job_id: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b), who: 'you' }); await push(); return hunt.meeting(m.id) },
