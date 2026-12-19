@@ -390,12 +390,22 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
 
 const ASHBY_FORM = 'query ApiJobPosting($organizationHostedJobsPageName: String!, $jobPostingId: String!) { jobPosting(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId) { title descriptionHtml applicationLimitCalloutHtml applicationForm { sections { title descriptionHtml fieldEntries { ... on FormFieldEntry { isRequired descriptionHtml field } } } } } }'
 
+/** Boxes Greenhouse draws at the foot of a form and leaves out of its list of questions. */
+function consents(d: any): FormQuestion[] {
+  const on = (k: string) => (d.data_compliance ?? []).some((c: any) => c[k] === true), kept = (d.data_compliance ?? []).find((c: any) => c.retention_period)?.retention_period, who = d.company_name ?? 'the company'
+  const box = (question: string): FormQuestion => ({ question, note: 'The words on the page may differ a little. Go by those.', required: true, kind: 'checkbox', choices: ['I consent'] })
+  return [
+    ...(on('requires_consent') || on('requires_processing_consent') ? [box(`I consent to ${who} collecting, storing, and processing my personal data for this application`)] : []),
+    ...(on('requires_retention_consent') ? [box(`I consent to ${who} keeping my personal data${kept ? ` for ${kept} days` : ''} to consider me for other jobs`)] : []),
+    ...(on('demographic_data_consent_applies') ? [box(`I consent to ${who} collecting, storing, and processing my responses to the demographic data surveys above`)] : []),
+  ]
+}
 export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | null> {
   if (p.ats === 'greenhouse') {
     const d = await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(p.board)}/jobs/${enc(p.id)}?questions=true`)
     if (d === null) return { open: false }
     const ask = [...(d.questions ?? []), ...(d.location_questions ?? [])]
-    const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), note: under(q.description), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) }))
+    const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), note: under(q.description), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) })).concat(consents(d))
     return { open: true, title: d.title, questions, limit: limitIn(plain(d.content ?? '')), ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
   }
   if (p.ats === 'ashby') {

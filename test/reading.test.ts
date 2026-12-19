@@ -171,6 +171,14 @@ test('a scan that can\'t reach a board says so instead of looking empty', async 
   const r = await scan(hunt, { limit: 5 }, answerWith({ acme: new Response('', { status: 500 }) }))
   assert.equal(r.read, 0); assert.match(r.failed[0]!.error, /500/)
 })
+test('a consent box the board leaves out of its questions is still listed, and only where the form has one', async () => {
+  const form = async (...data_compliance: object[]) => { const f = await readForm({ ats: 'greenhouse', board: 'acme', id: '1' }, answerWith({ 'jobs/1': { title: 'Welder', company_name: 'Acme', questions: [], data_compliance } })); return f && f.open ? f.questions.map(q => [q.question, q.required, q.choices.length]) : [] }
+  const off = { requires_consent: false, requires_processing_consent: false, requires_retention_consent: false, retention_period: null, demographic_data_consent_applies: false }
+  assert.deepEqual([await form(), await form(off)], [[], []])
+  assert.deepEqual(await form({ ...off, demographic_data_consent_applies: true }), [['I consent to Acme collecting, storing, and processing my responses to the demographic data surveys above', true, 1]])
+  const both = await form({ ...off, requires_processing_consent: true, requires_retention_consent: true, retention_period: 365 })
+  assert.equal(both.length, 2); assert.match(String(both[1]![0]), /keeping my personal data for 365 days/)
+})
 test('a closed posting reads as closed', async () => {
   assert.deepEqual(await readForm({ ats: 'greenhouse', board: 'acme', id: '1' }, answerWith({})), { open: false })
 })
