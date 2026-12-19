@@ -5,6 +5,7 @@ import type { Insights } from '../src/insights.ts'
 import type { Rules } from '../src/rules.ts'
 import { landOf, US } from '../src/land.ts'
 import type { Copy } from '../src/copies.ts'
+import { makeAsk } from './signed-in.ts'
 
 export type { Gap, GotTo, No, Resume, Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
 export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
@@ -12,17 +13,26 @@ export type State = {
   now: string, version: string, demo: boolean, set_up: boolean, agent_seen: boolean, has_resume: boolean, asked: { company: string, title: string, at: string, asked: string, job_id: number | null }[], mail_read: string | null, stopped: Ask[], mended: string | null, offered: Job[], took: { job: Job, others: Job[] } | null, hours_guessed: boolean, zone_doubt: { place: string, zone: string } | null, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[], said: { question: string, answer: string }[] })[], to_send: (Ask & { job: Job, unsure: boolean })[], listening: boolean, wish: Wish | null, looking: Looking | null, just_said: { question: string, answer: string, at: string } | null, went: { id: number, at: string }[], to_apply: number[], hand: Job[], to_nudge: number[], to_decide: { rows: Job[], total: number }, full: Full[], gaps: Gap[], owed: (HuntEvent & { job: Job })[], unsettled: (HuntEvent & { job: Job })[], tasks: (Task & { job: Job })[], unfinished: Meeting[],
   meetings: (Meeting & { job: Job | null })[], unsure: { id: number, question: string, answer: string | null, note: string | null, from: string }[], holds: (Hold & { company: string | null, notes?: boolean })[], offers: (Hold & { company: string | null, notes?: boolean })[], recent: (HuntEvent & { company: string | null, role: string | null, got_to: GotTo | null })[], calendar: CalStatus, boards: number, pages_due: Page[], searches: Search[],
 }
-export type Setup = { on_phone: boolean, phone: { on: boolean, links: { url: string, anywhere: boolean }[] } | null, url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, pages: Page[], boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], ready: { tech: number, everyday: number }, applied: number, home: string | null, feeds: string[], copies: Copy[] }
+export type Setup = { on_phone: boolean, hosted: string | null, phone: { on: boolean, links: { url: string, anywhere: boolean }[] } | null, url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, pages: Page[], boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], ready: { tech: number, everyday: number }, applied: number, home: string | null, feeds: string[], copies: Copy[] }
+
+const { ask: askOnce, signInAt } = makeAsk((path, init) => fetch(path, init), job => 'locks' in navigator ? navigator.locks.request('job-hunter-sign-in', job) as ReturnType<typeof job> : job())
+export { signInAt }
+let waiting: number | undefined
+const lookAgain = (): void => { if (document.hidden) { waiting = window.setTimeout(lookAgain, 5000); return } waiting = undefined; tell() }
+const ask: typeof askOnce = async (path, init) => {
+  try { return await askOnce(path, init) }
+  finally { if (signInAt() !== null) waiting ??= window.setTimeout(lookAgain, 5000) }
+}
 
 async function read<T>(res: Response): Promise<T> {
   const d = await res.json() as T & { error?: string }
   if (!res.ok) throw new Error(d.error ?? `The dashboard answered ${res.status}.`)
   return d
 }
-export const load = async <T>(path: string): Promise<T> => read<T>(await fetch(path))
-export const act = async <T = unknown>(name: string, body: unknown = {}): Promise<T> => read<T>(await fetch(`/api/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+export const load = async <T>(path: string): Promise<T> => read<T>(await ask(path))
+export const act = async <T = unknown>(name: string, body: unknown = {}): Promise<T> => read<T>(await ask(`/api/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
 
-export const send = async <T>(path: string, file: File | null): Promise<T> => read<T>(await fetch(path, { method: 'POST', headers: { 'content-type': 'application/x-job-hunt-backup' }, body: file }))
+export const send = async <T>(path: string, file: File | null): Promise<T> => read<T>(await ask(path, { method: 'POST', headers: { 'content-type': 'application/x-job-hunt-backup' }, body: file }))
 
 const listeners = new Set<() => void>()
 let link: 'on' | 'off' = 'on', slip: number | undefined
@@ -31,7 +41,10 @@ export function listen(): void {
   const live = new EventSource('/api/live')
   live.onmessage = tell
   live.onopen = () => { if (slip === undefined) return; clearTimeout(slip); slip = undefined; link = 'on'; tell() }
-  live.onerror = () => { slip ??= window.setTimeout(() => { link = 'off'; tell() }, 5000) }
+  live.onerror = () => {
+    slip ??= window.setTimeout(() => { link = 'off'; tell() }, 5000)
+    if (live.readyState === EventSource.CLOSED) setTimeout(() => { ask('/api/state').catch(() => null).finally(listen) }, signInAt() === null ? 1000 : 15_000)
+  }
 }
 export const connected = (): boolean => link === 'on'
 
@@ -41,7 +54,7 @@ export function useData<T>(path: string): { data: T | null, error: string | null
   useEffect(() => {
     let off = false
     if (asked.current !== path) { asked.current = path }
-    load<T>(path).then((d) => { if (!off) { setData(d); setError(null) } }, (e: Error) => { if (!off) setError(connected() ? e.message : 'The dashboard has stopped. Start job-hunter-mcp again and this page comes back by itself.') })
+    load<T>(path).then((d) => { if (!off) { setData(d); setError(null) } }, (e: Error) => { if (!off) setError(connected() || signInAt() !== null ? e.message : 'The dashboard has stopped. Start job-hunter-mcp again and this page comes back by itself.') })
     return () => { off = true }
   }, [path, n])
   return { data, error, reload: () => setN(x => x + 1) }

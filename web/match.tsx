@@ -59,7 +59,7 @@ function TextThem({ j, t, name, now, onSettled, pay, listed }: { j: Job, t: ByTe
       {blanks.map((b, i) => <Field key={b} label={label(b)} name={`b${i}`} autocomplete="off" value={said[b] ?? ''} onInput={(e) => { type({ said: { ...said, [b]: e.currentTarget.value } }) }} hint={<>{missing === b ? 'The text needs this first. ' : ''}{'It\'s in '}<a href={j.url!} target="_blank" rel="noreferrer">their ad</a>.</>} {...(missing === b ? { 'aria-invalid': true } : {})} />)}
       <div class="field"><label for={`t${j.id}`}>Your text to {t.name}. Change anything you like.</label><textarea id={`t${j.id}`} rows={6} value={full} onInput={(e) => { type({ words: e.currentTarget.value, said: {} }) }} />{gaps.length > 0 && <small>The ad also mentions {gaps.join(' and ')}. If that's you, say so here.</small>}</div>
       <div class="row"><a class="button ink" href={`sms:${t.to.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(full)}`} onClick={open}>Open it in my texts</a><button disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: 'Skip' }).then((r) => { if (r) onSettled?.(j, 'passed') }) }}>Not for me</button></div>
-      <p class="fine">It goes to {t.name} at {t.to}, from your own phone, and you press send.<span class="on-computer"> On this computer, copy it: <Copy text={full} /></span></p>
+      <p class="fine">It goes to {t.name} at {t.to}, from your own phone, and you press send.<span class="on-computer"> On a computer, copy it: <Copy text={full} /></span></p>
       <p class="fine">{t.seen_open && dateKey(t.seen_open) === dateKey(now) && 'The ad was still open today. '}<a href={j.url!} target="_blank" rel="noreferrer">Read their ad</a></p>
       <Problem>{problem}</Problem></div>
   )

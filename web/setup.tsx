@@ -48,7 +48,7 @@ function Feed({ name }: { name?: string }) {
 
 function GoogleSetup({ s }: { s: SetupData }) {
   const { run, busy, problem } = useAct(), [change, setChange] = useState(false)
-  if (s.google_ready && !change) return <div class="inset"><p>Google asks you to sign in and say yes. Access stays on this computer.</p><div class="row"><a class="button ink" href={`${s.url}/oauth/google/start`}>Sign in with Google</a><button class="plain" onClick={() => setChange(true)}>Change the client</button></div></div>
+  if (s.google_ready && !change) return <div class="inset"><p>Google asks you to sign in and say yes. Access {s.hosted ? `is kept with your hunt, at ${s.hosted}` : 'stays on this computer'}.</p><div class="row"><a class="button ink" href={`${s.url}/oauth/google/start`}>Sign in with Google</a><button class="plain" onClick={() => setChange(true)}>Change the client</button></div></div>
   return (
     <div class="inset">
       {!s.feeds.includes('Google Calendar') && <>
@@ -92,7 +92,7 @@ function CalendarPart({ s, now }: { s: SetupData, now: string }) {
       <details><summary>Add another calendar's busy times</summary>
         <p>Paste its private link, which ends in .ics.</p><Feed />
       </details>
-      <details><summary>Only want to see interviews in Apple Calendar or Outlook?</summary><p>Subscribe to this link on this computer. It shows your interviews and updates itself, but it can't read your other events.</p><Code>{s.feed}</Code><p><a class="button quiet" href={s.feed.replace(/^http:/, 'webcal:')}>Subscribe</a></p></details>
+      {!s.hosted && <details><summary>Only want to see interviews in Apple Calendar or Outlook?</summary><p>Subscribe to this link on this computer. It shows your interviews and updates itself, but it can't read your other events.</p><Code>{s.feed}</Code><p><a class="button quiet" href={s.feed.replace(/^http:/, 'webcal:')}>Subscribe</a></p></details>}
     </section>
   )
 }
@@ -216,7 +216,7 @@ function DataPart({ s }: { s: SetupData }) {
   }
   const r = found?.r, turn = r?.dates
   return (
-    <section id="data"><h2>Your data</h2><p>It's all on this computer{s.home && <>, in <code>{s.home}</code></>}. There's no account, and nothing is sent to us.</p>
+    <section id="data"><h2>Your data</h2>{s.hosted ? <p>It's kept for you by whoever runs {s.hosted}, on their computer. Save a backup any time, and you can open it in your own copy of job-hunter.</p> : <p>It's all on this computer{s.home && <>, in <code>{s.home}</code></>}. There's no account, and nothing is sent to us.</p>}
       <label class="file"><span class="button">Bring in a file</span><input type="file" accept=".csv,.tsv,.md,.json,.txt,.db" onChange={(e) => { void bring(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label>
       <p class="fine">A spreadsheet saved as CSV, an export from another tracker, or applications.md from career-ops. It needs a column for the company and one for the role. A backup goes here too.</p>
       {said && <p role="status">{said}</p>}<Problem>{problem}</Problem>
@@ -226,8 +226,8 @@ function DataPart({ s }: { s: SetupData }) {
         {r.made > 0 && <ul class="then">{(Object.keys(STAGE_NAME) as Stage[]).filter(k => r.stages[k]).map(k => <li><span>{STAGE_NAME[k]}</span><b>{r.stages[k]!.toLocaleString()}</b></li>)}</ul>}
         {sayRead(r).map(l => <p>{l}{turn && l.startsWith('I read ') && <> <button class="link" onClick={() => { void ask(found.name, found.text, true, !turn.day_first) }}>{turn.day_first ? 'No, the month comes first' : 'No, the day comes first'}</button></>}</p>)}
         <div class="row">{(r.made > 0 || r.answers > 0) && <button class="ink" onClick={() => { void ask(found.name, found.text, false, turn?.day_first) }}>{r.made ? `Bring in ${r.made === 1 ? 'it' : `all ${r.made.toLocaleString()}`}` : 'Bring in the answers'}</button>}<button onClick={() => setFound(null)}>{r.made ? 'Don\'t bring it in' : 'Close'}</button></div></div>}
-      {s.copies.length > 0 && <details class="copies"><summary>Go back to an earlier copy</summary><p class="fine">One is made every day and before every update. The last {s.copies.length === 1 ? 'one is' : `${s.copies.length} are`} on this computer, so if it breaks they go with it.</p><ul class="then">{s.copies.map(c => <li key={c.name}><span>{weekdayName(c.taken)}, {monthDay(c.taken)} at {clock(c.taken)}{c.why !== 'day' && <span class="mute">, {c.why === 'update' ? 'before an update' : 'before you went back'}</span>}</span><button class="link" aria-label={`Look at the copy from ${weekdayName(c.taken)} at ${clock(c.taken)}`} onClick={() => { void putBack(c.name, true) }}>Look at it</button></li>)}</ul></details>}
-      <p><a class="button" href="/api/backup" download>Save a backup</a></p><p class="fine">One file with everything in it, to keep somewhere else: for a new computer, or in case this one breaks. Your calendar password isn't in it, but your resume and phone number are, so keep it somewhere private. You can also have <a href="/api/export.csv">your jobs as a spreadsheet</a>.</p>
+      {s.copies.length > 0 && <details class="copies"><summary>Go back to an earlier copy</summary><p class="fine">One is made every day and before every update. The last {s.copies.length === 1 ? 'one is' : `${s.copies.length} are`} on {s.hosted ? 'the same computer as your hunt' : 'this computer'}, so if it breaks they go with it.</p><ul class="then">{s.copies.map(c => <li key={c.name}><span>{weekdayName(c.taken)}, {monthDay(c.taken)} at {clock(c.taken)}{c.why !== 'day' && <span class="mute">, {c.why === 'update' ? 'before an update' : 'before you went back'}</span>}</span><button class="link" aria-label={`Look at the copy from ${weekdayName(c.taken)} at ${clock(c.taken)}`} onClick={() => { void putBack(c.name, true) }}>Look at it</button></li>)}</ul></details>}
+      <p><a class="button" href="/api/backup" download>Save a backup</a></p><p class="fine">One file with everything in it, to keep somewhere else: {s.hosted ? 'in case you move, or something breaks' : 'for a new computer, or in case this one breaks'}. Your calendar password isn't in it, but your resume and phone number are, so keep it somewhere private. You can also have <a href="/api/export.csv">your jobs as a spreadsheet</a>.</p>
     </section>
   )
 }
@@ -254,6 +254,6 @@ function PhonePart({ p }: { p: NonNullable<SetupData['phone']> }) {
 export function Setup({ s, part }: { s: State, part: string | null }) {
   const { data, error } = useData<SetupData>('/api/setup'), ready = data !== null, first = !s.agent_seen && !s.demo
   useEffect(() => { if (part && ready) document.getElementById(part)?.scrollIntoView() }, [part, ready])
-  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{first && !data.on_phone && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} />{!data.on_phone && <CalendarPart s={data} now={s.now} />}{data.phone && <PhonePart p={data.phone} />}<BoardsPart s={data} />{data.on_phone ? <section id="data"><h2>Everything else</h2><p>Your calendar, your agent and your backups are set up at the computer.</p></section> : <>{!first && <Connect s={data} />}<DataPart s={data} /></>}</>}</main>
+  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{first && !data.on_phone && !data.hosted && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} />{!data.on_phone && <CalendarPart s={data} now={s.now} />}{data.phone && <PhonePart p={data.phone} />}<BoardsPart s={data} />{data.on_phone ? <section id="data"><h2>Everything else</h2><p>Your calendar, your agent and your backups are set up at the computer.</p></section> : <>{!first && !data.hosted && <Connect s={data} />}<DataPart s={data} /></>}</>}</main>
 }
 export { Copy }

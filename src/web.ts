@@ -77,7 +77,7 @@ export function webServer(o: WebOptions): Server {
   const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = here, s = vault.read()
-    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name), copies: o.home && !o.demo && !o.on_phone ? copies(o.home) : [] }
+    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, hosted: o.public_url ? new URL(o.public_url).host : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name), copies: o.home && !o.demo && !o.on_phone ? copies(o.home) : [] }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -228,7 +228,7 @@ export function webServer(o: WebOptions): Server {
     if (path === '/oauth/google') {
       const s = oauth.get(q.get('state') ?? '')
       oauth.delete(q.get('state') ?? '')
-      if (!s || Date.now() - s.at > 15 * 60_000) throw new Http(400, 'That sign-in has expired. Start again from the Setup page.')
+      if (!s || Date.now() - s.at > 15 * 60_000) { res.writeHead(303, { location: `/#/setup?problem=${encodeURIComponent('That sign-in with Google ran out. Press Google again.')}` }).end(); return }
       if (q.get('error')) { res.writeHead(303, { location: `/#/setup?problem=${encodeURIComponent('Google says the sign-in was cancelled.')}` }).end(); return }
       try { await sync.connect({ kind: 'google', ...s.client, refresh_token: await finishSignIn(s.client, q.get('code') ?? '', s.verifier, s.redirect, get), calendar: 'primary', name: 'Google Calendar' }) }
       catch (e) { res.writeHead(303, { location: `/#/setup?problem=${encodeURIComponent((e as Error).message)}` }).end(); return }

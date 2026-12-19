@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Answers } from './answers.tsx'
 import { Calendar } from './calendar.tsx'
 import { Jobs } from './jobs.tsx'
-import { listen, type State, useData, useLand, useZone } from './lib.ts'
+import { listen, signInAt, type State, useData, useLand, useZone } from './lib.ts'
 import { Setup } from './setup.tsx'
 import { wishing } from './wish.tsx'
 import { Today, yoursNow } from './today.tsx'
@@ -29,7 +29,7 @@ function App() {
     <>
       <header class="sign"><nav aria-label="Pages">{s && page === '' && wishing(s) === 'asks' ? <span class="alone">Job hunt</span> : PAGES.map(([p, n, small]) => <a href={`#/${p}`} aria-current={p === page ? 'page' : undefined}>{small ? <><span class="long">{n}</span><span class="tiny-name">{small}</span></> : n}{p === '' && needs > 0 && <span class="badge" aria-label={`${needs} for you`}>{needs}</span>}</a>)}</nav>
         {s?.demo && <p class="strip">This is a made-up hunt, so press anything. Nothing here is kept.</p>}</header>
-      {error && <p class="strip bad" role="alert">{error}</p>}
+      {error && <p class="strip bad" role="alert">{error}{signInAt() !== null && <> <a href={signInAt()!} target="_blank" rel="noopener">Sign in</a></>}</p>}
       {s && (page === '' ? <Today s={s} /> : page === 'jobs' ? <Jobs s={s} query={new URLSearchParams(q)} open={sub ? Number(sub) : null} /> : page === 'calendar' ? <Calendar s={s} /> : page === 'working' ? <Working s={s} /> : page === 'answers' ? <Answers /> : page === 'setup' ? <Setup s={s} part={sub ?? null} /> : <main><h1>There's nothing here</h1><p><a href="#/">Go to Today</a></p></main>)}
     </>
   )

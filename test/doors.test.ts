@@ -54,8 +54,9 @@ test('with a token set, nothing is shown without it', async () => {
 })
 test('hosted behind a sign-in, every link it writes is the public one, and only that site can act on it', async () => {
   const at = 'https://jobs.example.com', bearer = { authorization: 'Bearer a-long-secret' }, { ask, hunt } = await door('a-long-secret', undefined, at)
-  const setup = JSON.parse((await ask('/api/setup', { headers: bearer })).body) as { url: string, mcp: string, feed: string, google_redirect: string }
-  assert.deepEqual([setup.url, setup.mcp, setup.google_redirect], [at, `${at}/mcp`, `${at}/oauth/google`]); assert.ok(setup.feed.startsWith(`${at}/feed/`))
+  const setup = JSON.parse((await ask('/api/setup', { headers: bearer })).body) as { url: string, mcp: string, feed: string, google_redirect: string, hosted: string | null }
+  assert.deepEqual([setup.url, setup.mcp, setup.google_redirect, setup.hosted], [at, `${at}/mcp`, `${at}/oauth/google`, 'jobs.example.com'])
+  assert.equal((JSON.parse((await (await door(null)).ask('/api/setup')).body) as { hosted: string | null }).hosted, null); assert.ok(setup.feed.startsWith(`${at}/feed/`))
   const say = (name: string) => ask('/mcp', { method: 'POST', headers: { ...json, ...bearer, accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }) })
   hunt.setRules({ titles: ['Cook'] }); const today = (await say('today')).body; assert.match(today, /Dashboard: https:\/\/jobs\.example\.com/); assert.doesNotMatch(today, /127\.0\.0\.1/)
   const save = (origin: string, more: object = bearer) => ask('/api/do/save_answer', { method: 'POST', headers: { ...json, origin, ...more }, body: '{"question":"a","answer":"b","private":false}' })
@@ -103,4 +104,8 @@ test('a dashboard steps aside for a newer copy of the same hunt, and for nothing
   assert.equal(await askAside(port, null, home), 'staying'); assert.equal(await portTaken(port, '127.0.0.1'), true)
   await new Promise<void>((r) => { s.close(() => r()); s.closeAllConnections() }); assert.equal(await portTaken(port, '127.0.0.1'), false)
   assert.deepEqual([newer('0.10.0', '0.9.9'), newer('0.7.0', '0.7.0'), newer('0.7.1', '0.7.0'), newer('1.0.0', '0.9.0'), newer('0.9.0', '1.0.0')], [true, false, true, true, false])
+})
+test('coming back from Google too late lands on Setup with the reason, not on a blank page of code', async () => {
+  const r = await (await door(null)).ask('/oauth/google?state=gone&code=x')
+  assert.equal(r.status, 303); assert.match(decodeURIComponent(String(r.headers.location)), /^\/#\/setup\?problem=That sign-in with Google ran out\. Press Google again\.$/)
 })
