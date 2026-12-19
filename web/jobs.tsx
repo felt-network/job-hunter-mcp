@@ -1,7 +1,7 @@
 import { Answered, AskCard, type Done } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
-import { byDay, clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
+import { byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
 import { NewMeeting, Notes } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
@@ -77,8 +77,9 @@ function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
   const { run, busy, problem } = useAct(), say = (d: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: d }).then((r) => { if (r && d === 'Skip') onSkip?.() }) }
   const sent = () => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }, self = s.rules.agent_applies === 'never'
   const form = (cls: string) => j.url && /^https?:/.test(j.url) && <a class={cls} href={j.url} target="_blank" rel="noreferrer">Open the form</a>
-  const low = underFloor(j, s.rules)
+  const low = underFloor(j, s.rules), full = s.full.find(f => f.job_id === j.id)
   if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
+  if (full) return <><p class="low"><b>This one can go {byDay(dateKey(full.opens), s.now)}.</b> {j.company} takes {count(full.most, 'application')} from one person in {full.days} days, and you've used {full.most === 1 ? 'it' : full.most === 2 ? 'both' : `all ${full.most}`}.</p><div class="row decide"><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
   if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">You said apply. Your agent sends it when you next talk to it. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
   return <>{low && <p class="low"><b>Under your pay floor.</b> {low}</p>}<div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
 }

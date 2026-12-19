@@ -4,11 +4,11 @@ import { closeness } from './closest.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
-export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], open: true } | { open: false }
+export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limit: Limit | null, open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 const ATS: Ats[] = ['ashby', 'greenhouse', 'workable', 'lever']
@@ -188,7 +188,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   const name = (l: Listing) => { const title = plainTitle(l.role); if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) } }
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
   const take = (l: Listing, rank: number, wider: boolean) => {
-    const shut = hunt.shut(l.company, l.role)
+    const shut = hunt.shut(l.company, l.role, l.text)
     if (q.since && l.posted && l.posted < q.since) out.left_out['older'] = (out.left_out['older'] ?? 0) + 1
     else if (!q.again && isSeen.get(l.key)) out.seen_before++
     else if (shut !== null) out.left_out[shut] = (out.left_out[shut] ?? 0) + 1
@@ -218,7 +218,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) {
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role) || away(l)) passOn(hunt, [no]); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
+      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) passOn(hunt, [no]); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
       const fit = fits(hunt, l, q)
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
@@ -271,7 +271,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   return out
 }
 
-const ASHBY_FORM = 'query ApiJobPosting($organizationHostedJobsPageName: String!, $jobPostingId: String!) { jobPosting(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId) { title descriptionHtml applicationForm { sections { title descriptionHtml fieldEntries { ... on FormFieldEntry { isRequired descriptionHtml field } } } } } }'
+const ASHBY_FORM = 'query ApiJobPosting($organizationHostedJobsPageName: String!, $jobPostingId: String!) { jobPosting(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId) { title descriptionHtml applicationLimitCalloutHtml applicationForm { sections { title descriptionHtml fieldEntries { ... on FormFieldEntry { isRequired descriptionHtml field } } } } } }'
 
 export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | null> {
   if (p.ats === 'greenhouse') {
@@ -279,7 +279,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     if (d === null) return { open: false }
     const ask = [...(d.questions ?? []), ...(d.location_questions ?? [])]
     const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) }))
-    return { open: true, title: d.title, questions, ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
+    return { open: true, title: d.title, questions, limit: limitIn(plain(d.content ?? '')), ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
   }
   if (p.ats === 'ashby') {
     const d = await json(get, 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'ApiJobPosting', variables: { organizationHostedJobsPageName: p.board, jobPostingId: p.id }, query: ASHBY_FORM }) })
@@ -287,7 +287,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     if (!post) return { open: false }
     const entries = post.applicationForm.sections.flatMap((s: any) => s.fieldEntries)
     const questions = entries.map((e: any): FormQuestion => ({ question: plain(e.field?.title ?? ''), required: e.isRequired === true, kind: String(e.field?.type ?? 'text').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), choices: (e.field?.selectableValues ?? []).map((v: any) => String(v.label)) }))
-    return { open: true, title: post.title, questions, ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
+    return { open: true, title: post.title, questions, limit: limitIn(`${plain(post.applicationLimitCalloutHtml ?? '')}\n${plain(post.descriptionHtml ?? '')}`), ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
   }
   return null
 }

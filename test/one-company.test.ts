@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { matchForm } from '../src/boards.ts'
-import { aboutThem } from '../src/text.ts'
+import { aboutThem, limitIn } from '../src/text.ts'
 import { aHunt } from './helpers.ts'
 
 const ask = (hunt: ReturnType<typeof aHunt>['hunt'], company: string, ...questions: string[]) => matchForm(hunt, questions.map(question => ({ question, required: true, kind: 'text', choices: [] })), null, company).map(m => [m.answer, m.sure])
@@ -30,4 +30,28 @@ test('a question about one company is asked once for each', () => {
   assert.notEqual(hunt.ask({ question: q, why: 'Form', jobs: [a] }).id, hunt.ask({ question: q, why: 'Form', jobs: [b] }).id)
   for (const t of ['Why us?', 'What excites you about our product?', 'What drew you to this company?', 'Why are you interested in this position?']) assert.ok(aboutThem(t), t)
   for (const t of ['Are you authorized to work in the US?', 'Why are you leaving your job?', 'What motivates you?', 'Are you able to work from our office?', 'What are your pay expectations for this role?']) assert.ok(!aboutThem(t), t)
+})
+test('an employer\'s own limit is read in the words they use, and a sentence about something else is not one', () => {
+  const says = (line: string) => { const l = limitIn(line); return l && [l.most, l.days] }
+  assert.deepEqual(says('- Application Limit: Candidates may submit a maximum of 3 applications within a 6-month period.'), [3, 183])
+  assert.deepEqual(says('Candidates may submit up to 5 applications during any rolling 30-day period.'), [5, 30])
+  assert.deepEqual(says('In order to run an efficient and fair recruiting process, we limit applicants to 2 applications across all roles per 60 days.'), [2, 60])
+  assert.deepEqual(says('You can only apply to one role every 90 days.'), [1, 90])
+  assert.deepEqual(says('Please apply to no more than two positions in a year.'), [2, 365])
+  for (const x of ['You may hear from us within 30 days of your application.', 'You can review up to 50 applications per day.', 'Only 3 applications were chosen.', 'Applicants must have 5 years in similar roles, with 2 in the last year.', 'You will ship 3 jobs per week.', 'Apply once you have read the role.', 'External applicants are expected in our office 2 times per week, so they can settle in.']) assert.equal(says(x), null, x)
+})
+test('a limit learned when the form refused holds the next one back, says the day, and brings it up then', async () => {
+  const { hunt, clock } = aHunt('2026-12-19T11:00:00.000Z'), put = (role: string) => hunt.saveJob({ company: 'Headwater', role, url: `https://example.com/${role.replace(/ /g, '-')}` }, 'agent').job
+  const a = put('Staff Engineer'), b = put('Agent Engineer')
+  hunt.log({ job_id: a.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-10-28T10:00:00Z' }); hunt.log({ job_id: b.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-12-09T10:00:00Z' })
+  const c = put('Product Engineer')
+  assert.equal(hunt.check({ company: 'Headwater', role: 'Product Engineer' }).verdict, 'go')
+  hunt.log({ job_id: c.id, kind: 'note', text: 'The form refused it: we limit applicants to 2 applications across all roles per 60 days.', who: 'agent' })
+  const no = hunt.check({ company: 'Headwater', role: 'Product Engineer' })
+  assert.equal(no.verdict, 'stop'); assert.match(no.reasons.join(' '), /2 applications from one person in 60 days[\s\S]*Dec 27/)
+  assert.equal(hunt.shut('Headwater', 'Designer'), 'company at its limit')
+  assert.deepEqual(hunt.full().map(f => [f.job_id, f.opens.slice(0, 10)]), [[c.id, '2026-12-27']]); assert.deepEqual(hunt.opened(), [])
+  clock.now = '2026-12-27T12:00:00.000Z'
+  assert.deepEqual([hunt.full(), hunt.opened().map(j => j.id), hunt.check({ company: 'Headwater', role: 'Product Engineer' }).verdict], [[], [c.id], 'go'])
+  hunt.log({ job_id: c.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' }); assert.deepEqual(hunt.opened(), [])
 })
