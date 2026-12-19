@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { missingBasics } from './basics.ts'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
@@ -51,7 +52,7 @@ export function todayText(c: Context): string {
   const at = c.dashboard()
   if (at) out[0] += ` Dashboard: ${at}`
   if (!hunt.isSetUp()) {
-    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare\nSave it with rules. Then save what every form asks with answers (full name, email, phone, city, work authorization, links, notice period), marking the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
+    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare\nSave it with rules. Then answers with op list names what every form asks and isn't saved yet: ask for those in one go, or point the person to Answers on the dashboard. Mark the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
   }
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
@@ -168,12 +169,12 @@ export function hunterServer(c: Context): McpServer {
         const form = await readForm(posting, get)
         if (form && !form.open) { verdict = 'stop'; r.reasons.push('The posting is closed. Log it as closed if it is saved.') }
         else if (form?.open) {
-          const asked = matchForm(hunt, form.questions), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
+          const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
-          const need = asked.filter(q => q.required && q.answer === null)
+          const need = asked.filter(q => q.required && q.answer === null && !q.file)
           if (form.ai_lines.length) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(`The form has a line about AI or the applicant's own words. Read it, and if it rules you out, the person writes those answers themselves: ${form.ai_lines.map(l => `"${l}"`).join(' ')}`) }
-          extra.push(`The form asks ${form.questions.length} questions. ${need.length ? `${need.length} required ones have no saved answer. A resume or cover letter is a file you attach. For facts, look in the resume, then ask_person. For anything about what they think, want or like, ask_person:` : 'Every required one has a saved answer.'}`)
-          extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${q.answer === null ? (q.required ? ' → NO SAVED ANSWER' : '') : ` → ${q.sure ? '' : `CLOSE, check it fits: "${q.from}" is `}${private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)}`}`), ''))
+          extra.push(`The form asks ${asked.length} questions. ${need.length ? `${need.length} required ones have no saved answer. For facts, look in the resume, then ask_person. For anything about what they think, want or like, ask_person:` : 'Every required one has a saved answer.'}`)
+          extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${q.file ? ' → a file you attach' : q.answer === null ? (q.required ? ' → NO SAVED ANSWER' : '') : ` → ${q.sure ? '' : `CLOSE, check it fits: "${q.from}" is `}${private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)}`}`), ''))
         }
       }
       catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
@@ -218,7 +219,7 @@ export function hunterServer(c: Context): McpServer {
     id: z.number().int().optional().describe('get and forget'), answers_question: z.number().int().optional().describe('save: the number of the question on the dashboard this settles'),
   }, {}, (a) => {
     const need = (v: unknown, n: string) => { if (v === undefined || v === '') throw new Refusal(`op ${a.op} needs ${n}.`) }
-    if (a.op === 'list') return list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')
+    if (a.op === 'list') { const left = missingBasics(hunt.answers()); return `${list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')}${left.length ? `\n\nNEARLY EVERY FORM ASKS THESE, AND THEY AREN'T SAVED: ${left.map(b => b.question).join(' · ')}. Look in the resume first, then ask the person for the rest in one go. They can also fill them in on the dashboard, under Answers.` : ''}` }
     if (a.op === 'find') { need(a.question, 'question'); return list(hunt.findAnswers(a.question!).map(x => answerLine(x, zone(), false)), 'Nothing saved is close to that.') }
     if (a.op === 'get') { need(a.id, 'id'); const x = hunt.answers().find(y => y.id === a.id); if (!x) throw new Refusal(`There is no answer #${a.id}.`); return answerLine(x, zone(), true) }
     if (a.op === 'forget') { need(a.id, 'id'); hunt.forgetAnswer(a.id!); return 'Forgotten.' }
@@ -348,4 +349,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.11.0'
+export const VERSION = '0.12.0'

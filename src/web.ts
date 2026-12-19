@@ -14,6 +14,7 @@ import { EVENT_KINDS, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
+import { missingBasics } from './basics.ts'
 import { catches, readPay } from './text.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
@@ -217,7 +218,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/state') { send(state()); return }
       if (path === '/api/insights') { send(numbers()); return }
       if (path === '/api/setup') { send(setup()); return }
-      if (path === '/api/answers') { send(hunt.answers()); return }
+      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers) }); return }
       if (path === '/api/jobs') { const tab = q.get('tab'); send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
       const one = /^\/api\/jobs\/(\d+)$/.exec(path)
       if (one) { const n = Number(one[1]), job = hunt.job(n); send({ job, catches: catches(job.description ?? ''), events: hunt.jobEvents(n), meetings: hunt.jobMeetings(n), others: hunt.check({ company: job.company }).at_company.filter(j => j.id !== n) }); return }
