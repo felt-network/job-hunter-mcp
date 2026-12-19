@@ -346,15 +346,16 @@ export function Today({ s }: { s: State }) {
   const panel = (title: string, list: State['asks']) => list.length > 0 && <li class="ask quicks" key={title}><h2>{title}</h2><ul>{list.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} fold onDone={answered} />)}</ul></li>
   const was = useRef(false), crowded = was.current = was.current || cards(s) > 4, asksOf = (gs: About[][]): State['asks'] => gs.flatMap(g => s.asks.filter(a => g.some(x => x.key === `a${a.id}`))), onlyAsks = (g: About[]): boolean => g.every(x => x.key.startsWith('a'))
   const others = first.filter(g => !timed(g) && !due(g) && !wide.includes(g)), write = [...asksOf(later), ...folded.filter(writing)], before = (a: State['asks'][number]) => s.meetings.find(m => a.jobs.some(j => j.id === m.job_id)), row = (a: State['asks'][number], among: string) => { const m = before(a), who = m && a.jobs.find(j => j.id === m.job_id)!.company; return <AskCard key={`a${a.id}`} a={a} now={s.now} fold among={among} onDone={answered} {...(m ? { note: `Before ${dayWord(m.starts, s.now).replace(/^T(?=oday|omorrow)/, 't')}, when you talk to ${who}` } : {})} /> }
-  const soonest = (a: State['asks'][number], b: State['asks'][number]) => (before(a)?.starts ?? '~').localeCompare(before(b)?.starts ?? '~')
+  const soonest = (a: State['asks'][number], b: State['asks'][number]) => Number(!before(a)) - Number(!before(b)) || (before(a)?.starts ?? '').localeCompare(before(b)?.starts ?? '')
+  const loose = [...asksOf(wide.slice(1)), ...asksOf(others.filter(onlyAsks)), ...folded.filter(a => !writing(a))].sort(soonest), tapped = [...loose.filter(a => isQuick(a) && !before(a)), ...quick].sort((a, b) => b.jobs.length - a.jobs.length), bigger = loose.filter(a => !tapped.includes(a)), helps = new Set(tapped.flatMap(a => a.jobs.map(j => j.id))).size
   const left = done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)
   const short = (
     <>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{s.unsettled.length > 0 && <Unsettled s={s} />}{wide.slice(0, 1).map(group)}{others.filter(g => !onlyAsks(g)).map(group)}{left}
       <li class="ask quicks" key="rest"><h2>The rest, a tap at a time</h2><ul>
-        {asksOf(wide.slice(1)).sort(soonest).map(a => row(a, 'rest'))}
+        {bigger.filter(before).map(a => row(a, 'rest'))}
+        {tapped.length > 0 && <Row title="Quick ones" note={`${count(tapped.length, 'question')}, for ${count(helps, 'job')}`}><ul>{tapped.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></Row>}
         {s.hand.length > 0 && <Row title={s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`} note={list(s.hand.slice(0, 3).map(j => j.company))}><ul>{s.hand.map(j => <li key={j.id}><Hand j={j} name /></li>)}</ul></Row>}
-        {quick.length > 0 && <Row title="Quick ones" note={`${quick.length} taps`}><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></Row>}
-        {[...asksOf(others.filter(onlyAsks)), ...folded.filter(a => !writing(a))].map(a => row(a, 'rest'))}
+        {bigger.filter(a => !before(a)).map(a => row(a, 'rest'))}
         {s.unsure.length > 0 && <GotRight s={s} row />}
         {write.length > 0 && <Row title="Something to write" note={list([...new Set(write.flatMap(a => a.jobs.map(j => j.company)))])}><ul>{write.map(a => row(a, 'asks'))}</ul></Row>}
       </ul></li>{noResume && <NoResume />}{bare && <FindSome s={s} />}</>

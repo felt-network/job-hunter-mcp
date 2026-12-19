@@ -13,11 +13,12 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
   const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
   const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
   const names = a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a>{at.length < a.jobs.length && a.jobs.some(x => x.id !== j.id && x.company === j.company) && ` (${j.role})`}</>), drop = <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Skip this question</button>
+  const places = at.map((c, i) => <>{i > 0 && (i === at.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${a.jobs.find(j => j.company === c)!.id}`}>{c}</a></>)
   const line = <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class={quick ? '' : 'ink'} disabled={busy}>{quick ? 'Save' : 'Answer'}</button></form>
   if (quick) return (
     <li class="quick"><h3 id={`ask${a.id}`}>{a.question}</h3>
       {choices && !own ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}</div> : line}
-      <p class="fine">{a.jobs.length > 0 && <>{names}. </>}{a.why}</p><p class="fine ways">{choices && !own && <button class="link" onClick={() => setOwn(true)}>Answer in my words</button>}{drop}</p><Problem>{problem}</Problem></li>
+      <p class="fine">{a.jobs.length > 0 && <>{a.jobs.length > 2 ? places : names}. </>}{a.why}</p><p class="fine ways">{choices && !own && <button class="link" onClick={() => setOwn(true)}>Answer in my words</button>}{drop}</p><Problem>{problem}</Problem></li>
   )
   const body = (
     <>
@@ -27,7 +28,7 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
         : atLength(a.question) ? <form class="long" onSubmit={(e) => { e.preventDefault(); answer(text) }}><textarea aria-labelledby={`ask${a.id}`} rows={2} value={text} onInput={e => setText(e.currentTarget.value)} required /><div class="row"><button class="ink" disabled={busy}>Save it</button></div></form>
         : line}
       <Problem>{problem}</Problem>
-      <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 2 ? <span class="co">For {a.jobs.length} jobs, at {at.map((c, i) => <>{i > 0 && (i === at.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${a.jobs.find(j => j.company === c)!.id}`}>{c}</a></>)}. </span> : !here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
+      <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 2 ? <span class="co">For {a.jobs.length} jobs, at {places}. </span> : !here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
     </>
   )
   if (fold) return <li class="fold"><details name={among}><summary><h3 id={`ask${a.id}`}>{a.question}</h3>{note ? <span class="fine"><b>{note}</b></span> : at.length > 0 && !(at.length === 1 && a.question.includes(at[0]!)) && <span class="fine">{at.length > 2 ? `${at[0]} and ${at.length - 1} more` : at.join(' and ')}</span>}</summary>{body}</details></li>
