@@ -27,7 +27,8 @@ function YourResume({ resume }: { resume: Resume | null }) {
   return (
     <section class="resume"><h2>Your resume</h2>
       <p>{resume ? `Your agent judges jobs and fills in forms from this. Saved ${monthDay(resume.at)}${resume.by === 'you' ? '' : ' by your agent'}, ${resume.text.split(/\s+/).length.toLocaleString()} words.` : 'There\'s none here yet, so your agent judges jobs without it. Save it once and it has it in every chat.'}</p>
-      {!resume || mode === 'replace' ? form : <div class="row"><button onClick={() => setMode(mode === 'read' ? 'shut' : 'read')}>{mode === 'read' ? 'Close it' : 'Read it'}</button><button onClick={() => setMode('replace')}>Replace it</button></div>}
+      {!resume || mode === 'replace' ? form : <div class="row"><button onClick={() => setMode(mode === 'read' ? 'shut' : 'read')}>{mode === 'read' ? 'Close it' : 'Read it'}</button><a class="button" href="/api/resume.docx" download>Download it</a><button onClick={() => setMode('replace')}>Replace it</button></div>}
+      {resume && mode !== 'replace' && <p class="fine">It downloads as a Word file made from this text, for forms that want one. If you have a file of your own that you like better, send that.</p>}
       {resume && mode === 'read' && <div class="posting">{resume.text}</div>}
     </section>
   )

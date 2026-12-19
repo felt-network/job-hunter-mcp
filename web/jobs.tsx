@@ -2,7 +2,7 @@ import { Answered, AskCard, type Done } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
 import { atTime, byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
-import { Hand, Match, needsOf, Told } from './match.tsx'
+import { Hand, YourFile, Match, needsOf, Told } from './match.tsx'
 import { NewMeeting, Notes } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -124,6 +124,7 @@ export function ToDecide({ s }: { s: State }) {
   return (<>
     <Gaps s={s} />
     <section class="to-decide" aria-labelledby="decide"><h2 id="decide">{s.rules.agent_applies === 'never' ? 'Jobs to apply to' : 'Jobs to decide on'}</h2>
+      {s.rules.agent_applies === 'never' && s.has_resume && s.hand.length === 0 && <YourFile />}
       {rows.some(changed) && <p class="fine">You've said something new about yourself, so your agent judges these again next time it runs.</p>}
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
       <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
@@ -168,7 +169,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.hear_by && <p><b>They said you'd hear by {byDay(j.hear_by, s.now)}.</b></p>}
       {open.length + done.length > 0 && <ul class="waiting">{done.filter(d => !open.some(a => a.id === d.id)).map(d => <Answered key={d.id} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{open.map(a => <AskCard key={a.id} a={a} now={now} here onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}</ul>}
-      {j.hand_over && j.stage === 'saved' && <Hand j={j} wait={s.stopped.length > 0} />}
+      {j.hand_over && j.stage === 'saved' && <Hand j={j} wait={s.stopped.length > 0} file={s.has_resume} />}
       {talks && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} /></section>}
       <Verdict j={j} />
       <Match j={j} />

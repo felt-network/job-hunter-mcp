@@ -354,9 +354,10 @@ export function hunterServer(c: Context): McpServer {
     const need = (v: unknown, n: string) => { if (v === undefined || v === '') throw new Refusal(`op ${a.op} needs ${n}.`) }
     if (a.op === 'resume') {
       const cv = hunt.resume()
-      if (a.answer === undefined) return cv ? `Saved ${sayDay(cv.at, zone())}:\n\n${cv.text}` : 'No resume is saved. Ask the person for it, then call this again with the text in answer.'
+      const file = c.dashboard() ? `When a form wants a file and they have none of their own, this text is a Word file at ${c.dashboard()}/api/resume.docx. They get it under Answers, with Download it, or with the download link beside the jobs they send, on their phone too. Never tell them to make one by hand.` : ''
+      if (a.answer === undefined) return cv ? `Saved ${sayDay(cv.at, zone())}. ${file}\n\n${cv.text}` : 'No resume is saved. Ask the person for it, then call this again with the text in answer.'
       if (cv && cv.text !== a.answer.trim() && a.from !== 'person') throw new Refusal(`A resume is already saved, from ${sayDay(cv.at, zone())}.`, 'Replace it only with a newer one the person gave you, and pass from person.')
-      return `Saved, ${hunt.saveResume(a.answer, who).text.split(/\s+/).length} words. Every later session can read it with answers, op resume.`
+      return `Saved, ${hunt.saveResume(a.answer, who).text.split(/\s+/).length} words. Every later session can read it with answers, op resume. ${file}`
     }
     if (a.op === 'list') { const left = missingBasics(hunt.answers()); return `${list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')}${left.length ? `\n\nNEARLY EVERY FORM ASKS THESE, AND THEY AREN'T SAVED: ${left.map(b => b.question).join(' · ')}. Look in the resume first, then ask the person for the rest in one go. They can also fill them in on the dashboard, under Answers.` : ''}` }
     if (a.op === 'find') { need(a.question, 'question'); return list(hunt.findAnswers(a.question!).map(x => answerLine(x, zone(), false)), 'Nothing saved is close to that.') }
@@ -582,4 +583,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.86.0'
+export const VERSION = '0.87.0'

@@ -1,3 +1,4 @@
+import { DOCX, resumeFile, resumeName } from './docx.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -261,6 +262,12 @@ export function webServer(o: WebOptions): Server {
         return
       }
       if (path === '/api/backup') { res.writeHead(200, { 'content-type': BACKUP, 'content-disposition': `attachment; filename="job-hunt-${localDate(hunt.now(), hunt.rules().time_zone)}.db"` }).end(backup(hunt)); return }
+      if (path === '/api/resume.docx') {
+        const cv = hunt.resume()
+        if (!cv) throw new Http(404, 'No resume is saved.')
+        const name = resumeName(cv.text)
+        res.writeHead(200, { 'content-type': DOCX, 'content-disposition': `attachment; filename="${name.normalize('NFD').replace(/[^\x20-\x7e]/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}` }).end(resumeFile(cv.text, /^America\//.test(hunt.rules().time_zone))); return
+      }
       if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }
       if (path === '/api/export.json') { res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="job-hunt.json"' }).end(JSON.stringify(exportJson(hunt), null, 2)); return }
       throw new Http(404, 'No such page.')
