@@ -85,12 +85,12 @@ The duplicate check, the limits, your hours and the held times are code, so your
 | | How |
 |---|---|
 | **Apple** | Your Apple account email and an app-specific password |
-| **Google** | Sign in with Google. For now you register your own free Google client first, which takes a few minutes. Setup walks you through it |
+| **Google** | Paste your calendar's secret address, and it knows when you're busy. Each interview has a button that opens Google Calendar with it filled in. For that to happen by itself, you register your own free Google client first, about ten minutes of Google's developer pages |
 | **Fastmail, Nextcloud and other CalDAV** | Server address, user name, password |
 | **Any calendar, to read** | Paste its private `.ics` link |
 | **Through your agent** | If your agent already has a calendar tool, it can keep the two in step |
 
-Interviews go on with the link, your notes and a pop-up. Move or delete one on your phone and the hunt follows within five minutes. It never changes anything on your calendar that it didn't put there.
+Once it's connected, interviews go on with the link, your notes and a pop-up. Move or delete one on your phone and the hunt follows within five minutes. It never changes anything on your calendar that it didn't put there.
 
 ![The calendar: interviews, held times and your own events in one week](docs/calendar.png)
 

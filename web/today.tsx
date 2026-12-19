@@ -280,7 +280,7 @@ export function Today({ s }: { s: State }) {
         </>
       )}
       {job !== null && <JobSheet id={job} s={s} onClose={() => setJob(null)} onOther={setJob} />}
-      {open !== null && <MeetingSheet id={open} meetings={s.meetings} asked={s.asked} now={s.now} onClose={() => setOpen(null)} />}
+      {open !== null && <MeetingSheet id={open} meetings={s.meetings} asked={s.asked} now={s.now} loose={s.calendar.kind === 'none'} onClose={() => setOpen(null)} />}
     </main>
   )
 }

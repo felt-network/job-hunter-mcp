@@ -1,3 +1,4 @@
+import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { missingBasics } from './basics.ts'
@@ -125,7 +126,7 @@ export function hunterServer(c: Context): McpServer {
   }
   const pushed = async (m: Meeting): Promise<string> => {
     const kind = sync.status().kind
-    if (kind === 'none') return 'No calendar is connected, so it is only on the dashboard. Tell the person, or put it on their calendar yourself.'
+    if (kind === 'none') return m.state === 'booked' ? `No calendar is connected, so it is only on the dashboard. Put it on their calendar yourself if you can. If not, and they use Google Calendar, give them this link: it opens there filled in, and they press Save.\n${googleLink(m, false)}` : 'No calendar is connected. If it is on their own calendar, tell them to take it off.'
     if (kind === 'agent') return `Now do this with your own calendar tool, then call calendar with op done:\n${list(calendarTodo(hunt).filter(t => t.startsWith(`meeting #${m.id}:`)), 'Nothing to change.')}`
     await sync.sync()
     const after = hunt.meeting(m.id)
@@ -424,4 +425,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.27.0'
+export const VERSION = '0.28.0'

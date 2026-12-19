@@ -45,7 +45,7 @@ export type Resume = { text: string, at: string, by: string }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
-  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null,
+  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null,
 }
 export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released' }
 export type Busy = { cal: string, uid: string, starts: string, ends: string, title: string, all_day: number }
@@ -567,7 +567,11 @@ export class Hunt {
     return m
   }
   holds(): Hold[] { return this.all(`select * from holds where state = 'offered' and ends > ? order by starts`, this.stamp()) }
-  busy(from: string, to: string): Busy[] { return this.all('select * from busy where ends > ? and starts < ? order by starts', from, to) }
+  busy(from: string, to: string): Busy[] {
+    const copies = new Set(this.all<Meeting>("select * from meetings where state = 'booked'").map(m => `${fold(m.title)} ${m.starts}`))
+    return this.all<Busy>('select * from busy where ends > ? and starts < ? order by starts', from, to).filter(b => !copies.has(`${fold(b.title)} ${b.starts}`))
+  }
+  addedByHand(id: number): Meeting { this.run('update meetings set by_hand = ? where id = ?', this.meeting(id).starts, id); return this.meeting(id) }
   setBusy(cal: string, rows: Omit<Busy, 'cal'>[]): void {
     inTx(this.db, () => {
       this.run('delete from busy where cal = ?', cal)

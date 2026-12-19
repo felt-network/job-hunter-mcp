@@ -88,6 +88,8 @@ alter table tasks add column notes text;
 `, `
 alter table tasks add column own text;
 alter table meetings add column own text;
+`, `
+alter table meetings add column by_hand text;
 `]
 
 export type Db = DatabaseSync

@@ -107,6 +107,7 @@ export function webServer(o: WebOptions): Server {
     google_calendars: async () => { const c = vault.read().calendar; return c?.kind === 'google' ? new Google(c, get).list() : [] },
     google_calendar: async (b) => { const c = z.object({ url: z.string(), name: z.string() }).parse(b), cur = vault.read().calendar; if (cur?.kind !== 'google') throw new Refusal('Google Calendar isn\'t connected.'); await sync.connect({ ...cur, calendar: c.url, name: `Google Calendar, ${c.name}` }) },
     disconnect_calendar: () => sync.disconnect(),
+    by_hand: b => hunt.addedByHand(id.parse(b).id),
     add_feed: async (b) => { const f = z.object({ url: z.string(), name: z.string().min(1) }).parse(b); return { entries: await sync.addFeed(f.url, f.name.trim()) } },
     drop_feed: b => sync.dropFeed(z.object({ name: z.string() }).parse(b).name),
     add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),

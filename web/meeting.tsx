@@ -1,3 +1,4 @@
+import { googleLink } from '../src/calendar/link.ts'
 import { useState } from 'preact/hooks'
 import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf } from './match.tsx'
@@ -27,7 +28,13 @@ export function TheyAsk({ id }: { id: number }) {
   return data && needs.length > 0 ? <details><summary>What they ask for{open > 0 && `, ${count(open, 'thing')} you haven't covered`}</summary><Match j={data.job} /></details> : null
 }
 
-export function MeetingSheet({ id, meetings, asked, now, onClose }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void }) {
+function ToGoogle({ m }: { m: Meeting }) {
+  const { run } = useAct(), open = <a class="button quiet" href={googleLink(m)} target="_blank" rel="noreferrer" onClick={() => { void run('by_hand', { id: m.id }) }}>{m.by_hand ? 'Add it again' : 'Put it on Google Calendar'}</a>
+  if (m.by_hand === m.starts) return <p class="fine">You opened this in Google Calendar. It's there if you pressed Save. <a href={googleLink(m)} target="_blank" rel="noreferrer">Open it again</a></p>
+  return <div class="to-google">{m.by_hand && <p><b>It has moved since you put it on Google Calendar.</b> Delete the one on {weekdayName(m.by_hand)} at {clock(m.by_hand)} there, then add this one.</p>}<p>{open}</p></div>
+}
+
+export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void, loose: boolean }) {
   const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read')
   if (!m) return null
   const minutes = Math.round((Date.parse(m.ends) - Date.parse(m.starts)) / 60_000), ahead = Date.parse(m.starts) > Date.parse(now)
@@ -36,6 +43,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose }: { id: number
       {mode === 'read' && <>
         {m.with_whom && <p>With {m.with_whom}</p>}
         {m.link && (/^https?:\/\//.test(m.link) ? <p><a class="button" href={m.link} target="_blank" rel="noreferrer">Join</a></p> : <p>{m.link}</p>)}
+        {ahead && loose && <ToGoogle m={m} />}
         {ahead ? <Notes id={id} act="change_meeting" text={m.prep} /> : m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
         {ahead && m.job_id !== null && <TheyAsk id={m.job_id} />}
         {ahead && asked.length > 0 && <details><summary>What you've been asked before</summary><ul class="asked">{asked.map(a => <li><b>{a.company}</b>{a.asked.split('\n').filter(l => l.trim()).map(l => <p>{l}</p>)}</li>)}</ul></details>}

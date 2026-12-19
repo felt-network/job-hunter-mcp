@@ -38,16 +38,32 @@ function Apple({ apple, onDone }: { apple: boolean, onDone: () => void }) {
   )
 }
 
+function Feed({ name }: { name?: string }) {
+  const { run, busy, problem } = useAct()
+  return <form onSubmit={(e) => { const t = e.currentTarget as HTMLFormElement; void run('add_feed', { name, ...formData(e) }).then((r) => { if (r) t.reset() }) }}><Field label={name ? 'Secret address' : 'Private link'} name="url" required autocomplete="off" />{!name && <Field label="What to call it" name="name" required placeholder="Family" />}<Problem>{problem}</Problem><div class="row"><button class={name ? 'ink' : undefined} disabled={busy}>{busy ? 'Reading…' : 'Add it'}</button></div></form>
+}
+
 function GoogleSetup({ s }: { s: SetupData }) {
   const { run, busy, problem } = useAct(), [change, setChange] = useState(false)
   if (s.google_ready && !change) return <div class="inset"><p>Google asks you to sign in and say yes. Access stays on this computer.</p><div class="row"><a class="button ink" href={`${s.url}/oauth/google/start`}>Sign in with Google</a><button class="plain" onClick={() => setChange(true)}>Change the client</button></div></div>
   return (
-    <form class="inset" onSubmit={(e) => { void run('google_client', formData(e)).then((r) => { if (r) setChange(false) }) }}>
-      <p>Google makes each copy of an app like this register once. It takes a few minutes and it's free.</p>
-      <ol><li>In <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud</a>, make a project.</li><li>Turn on the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noreferrer">Google Calendar API</a>.</li><li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Clients</a>, create one of type Desktop app.</li><li>Under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">Audience</a>, publish the app. Left in testing, Google signs you out every 7 days.</li></ol>
-      <Field label="Client ID" name="client_id" required autocomplete="off" /><Field label="Client secret" name="client_secret" type="password" required autocomplete="off" /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button>{change && <button type="button" class="plain" onClick={() => setChange(false)}>Back</button>}</div>
-      <p class="fine">In a hurry? "A link to read" below shows your Google Calendar here in under a minute, without any of this. Interviews won't be written to it, though your agent can do that with its own Google Calendar tool.</p>
-    </form>
+    <div class="inset">
+      {!s.feeds.includes('Google Calendar') && <>
+        <h3>Know when you're busy</h3>
+        <ol><li>On a computer, open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noreferrer">Google Calendar's settings</a>.</li><li>On the left, under Settings for my calendars, choose yours, then <b>Integrate calendar</b>.</li><li>Copy the <b>Secret address in iCal format</b> and paste it here.</li></ol>
+        <Feed name="Google Calendar" />
+        <p class="fine">It can only be read with this, never changed. No such address? Some work accounts turn it off.</p>
+      </>}
+      <h3>Put interviews on it</h3>
+      <p>Open any interview here and press <b>Put it on Google Calendar</b>. It opens there filled in, and you press Save.</p>
+      <details><summary>Have that happen by itself</summary>
+        <form onSubmit={(e) => { void run('google_client', formData(e)).then((r) => { if (r) setChange(false) }) }}>
+          <p>For this, Google makes you register your own copy of the app. It's free, and takes ten minutes of Google's developer pages.</p>
+          <ol><li>In <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud</a>, make a project.</li><li>Turn on the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noreferrer">Google Calendar API</a>.</li><li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Clients</a>, create one of type Desktop app.</li><li>Under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">Audience</a>, publish the app. Left in testing, Google signs you out every 7 days.</li></ol>
+          <Field label="Client ID" name="client_id" required autocomplete="off" /><Field label="Client secret" name="client_secret" type="password" required autocomplete="off" /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button>{change && <button type="button" class="plain" onClick={() => setChange(false)}>Back</button>}</div>
+        </form>
+      </details>
+    </div>
   )
 }
 
@@ -65,14 +81,13 @@ function CalendarPart({ s, now }: { s: SetupData, now: string }) {
     <section id="calendar">
       <h2>Your calendar</h2>
       <Problem>{phrase.get('problem')}</Problem>
+      {s.feeds.length > 0 && <div class="inset on"><p><b>Read every five minutes, so nobody is offered a time you're busy.</b></p><ul class="then">{s.feeds.map(f => <li><span>{f}</span><button class="link" onClick={() => { void feed.run('drop_feed', { name: f }) }}>Remove</button></li>)}</ul><Problem>{feed.problem}</Problem></div>}
       {direct || c.kind === 'agent' ? <div class="inset on"><p><b>{c.kind === 'agent' ? 'Your agent keeps your calendar in step with its own calendar tool.' : `Connected to ${c.name}.`}</b> {c.synced_at && `Last in step ${since(c.synced_at, now) === 'just now' ? 'just now' : `${since(c.synced_at, now)} ago`}.`} {c.waiting > 0 && `${count(c.waiting, 'meeting')} waiting to go on it.`}</p><Problem>{c.error}</Problem>{c.kind === 'google' && <GoogleWhich />}
         <p class="fine">{direct && 'Move or delete an interview there and it changes here too, within five minutes. Nothing else on your calendar is ever touched.'}</p><div class="row">{direct && <button disabled={busy} onClick={() => { void run('sync') }}>{busy ? 'Checking…' : 'Check now'}</button>}<button class="plain" disabled={busy} onClick={() => { void run('disconnect_calendar') }}>Disconnect</button></div><Problem>{problem}</Problem></div>
-        : <><p>Interviews go on it with the link, your notes and a pop-up. Times you're busy never get offered to anyone.</p><div class="ways" role="group" aria-label="Which calendar">{([['google', 'Google'], ['apple', 'Apple'], ['other', 'Another one']] as const).map(([k, n]) => <button aria-pressed={way === k} onClick={() => setWay(way === k ? null : k)}>{n}</button>)}</div>
+        : <>{s.feeds.length === 0 && <p>Interviews go on it with the link and your notes, and nobody gets offered a time you're busy.</p>}<div class="ways" role="group" aria-label="Which calendar">{([['google', 'Google'], ['apple', 'Apple'], ['other', 'Another one']] as const).map(([k, n]) => <button aria-pressed={way === k} onClick={() => setWay(way === k ? null : k)}>{n}</button>)}</div>
           {way === 'google' && <GoogleSetup s={s} />}{way === 'apple' && <Apple key="a" apple onDone={() => setWay(null)} />}{way === 'other' && <Apple key="o" apple={false} onDone={() => setWay(null)} />}</>}
-      <details><summary>A link to read, for a second calendar or a quick start</summary>
-        <p>Paste a calendar's private link (it ends in .ics) and its busy times count too. In Google Calendar it's in Settings, under your calendar's name, as "Secret address in iCal format".</p>
-        {s.feeds.length > 0 && <ul class="then">{s.feeds.map(f => <li><span>{f}</span><button class="link" onClick={() => { void feed.run('drop_feed', { name: f }) }}>Remove</button></li>)}</ul>}
-        <form onSubmit={(e) => { const t = e.currentTarget as HTMLFormElement; void feed.run('add_feed', formData(e)).then((r) => { if (r) t.reset() }) }}><Field label="Private link" name="url" required autocomplete="off" /><Field label="What to call it" name="name" required placeholder="Family" /><Problem>{feed.problem}</Problem><div class="row"><button disabled={feed.busy}>Add it</button></div></form>
+      <details><summary>Add another calendar's busy times</summary>
+        <p>Paste its private link, which ends in .ics.</p><Feed />
       </details>
       <details><summary>Only want to see interviews in Apple Calendar or Outlook?</summary><p>Subscribe to this link on this computer. It shows your interviews and updates itself, but it can't read your other events.</p><Code>{s.feed}</Code><p><a class="button quiet" href={s.feed.replace(/^http:/, 'webcal:')}>Subscribe</a></p></details>
     </section>

@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { CalDav } from '../src/calendar/caldav.ts'
 import { finishSignIn, Google, GOOGLE, startSignIn } from '../src/calendar/google.ts'
 import { calendarFile, readEvents } from '../src/calendar/ics.ts'
+import { googleLink } from '../src/calendar/link.ts'
 import { CalendarSync, readFeed, Vault } from '../src/calendar/sync.ts'
 import { aHunt, answerWith } from './helpers.ts'
 
@@ -81,4 +82,22 @@ test('the Google sign-in carries a proof key, and one without calendar access is
   const client = { client_id: 'c', client_secret: 's' }, s = startSignIn(client, 'http://127.0.0.1:1/oauth/google'), u = new URL(s.url)
   assert.equal(u.searchParams.get('code_challenge_method'), 'S256'); assert.notEqual(u.searchParams.get('code_challenge'), s.verifier); assert.ok(s.url.startsWith(GOOGLE.auth))
   await assert.rejects(finishSignIn(client, 'x', s.verifier, 'http://127.0.0.1:1/oauth/google', answerWith({ token: { access_token: 't', refresh_token: 'r', scope: 'email' } })), /without calendar access/)
+})
+test('an interview opens in Google Calendar filled in, and notes too long for a link are cut at a line', () => {
+  const m = { title: 'Acme, call & tour', starts: '2026-03-10T17:00:00.000Z', ends: '2026-03-10T17:30:00.000Z', link: 'https://x.test/a?b=1&c=2', with_whom: 'Ann', prep: 'Bring a pen' }, read = (u: string) => new URL(u).searchParams
+  const q = read(googleLink(m))
+  assert.deepEqual([q.get('text'), q.get('dates'), q.get('location'), q.get('details')], [m.title, '20260310T170000Z/20260310T173000Z', m.link, 'Join: https://x.test/a?b=1&c=2\n\nWith Ann\n\nBring a pen'])
+  const long = googleLink({ ...m, prep: Array.from({ length: 900 }, (_, i) => `Line ${i}.`).join('\n') })
+  assert.ok(long.length <= 5000)
+  assert.match(read(long).get('details')!, /Line \d+\.$/)
+})
+test('an interview the person copied to their own calendar is not in its own way', () => {
+  const { hunt } = aHunt(), m = hunt.book({ title: 'Acme, call', starts: '2026-03-10T11:00', minutes: 30, who: 'agent' })
+  hunt.setBusy('link:Google Calendar', [{ uid: 'x@google.com', title: 'Acme, call', starts: m.starts, ends: m.ends, all_day: 0 }])
+  assert.deepEqual(hunt.busy('2026-03-01T00:00:00Z', '2026-04-01T00:00:00Z'), [])
+  assert.deepEqual(hunt.clashes(m.starts, m.ends, { meeting: m.id }), [])
+  hunt.addedByHand(m.id)
+  const moved = hunt.changeMeeting(m.id, { starts: '2026-03-11T11:00', who: 'you' })
+  assert.notEqual(moved.by_hand, moved.starts)
+  assert.equal(hunt.busy('2026-03-01T00:00:00Z', '2026-04-01T00:00:00Z').length, 1)
 })
