@@ -67,6 +67,9 @@ alter table jobs add column pay_max real;
 update jobs set pay_min = low, pay_max = high;
 alter table jobs drop column low;
 alter table jobs drop column high;
+`, `
+alter table jobs add column posted text;
+alter table seen add column posted text;
 `]
 
 export type Db = DatabaseSync

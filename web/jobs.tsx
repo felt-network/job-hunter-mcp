@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
+import { ageOf } from '../src/text.ts'
 import { clock, count, daysSince, FIT_NAME, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, useAct, useData, without } from './lib.ts'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
@@ -45,7 +46,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
         parts.map(({ name, rows }) => <section class="jobs-part" key={name} aria-label={name ?? 'Jobs'}>{name && <h2>{name}</h2>}{name === 'Waiting to hear' && i && <About tab="waiting" i={i} counts={s.counts} />}<ul class="jobs">{rows.map(j => (
           <li key={j.id}><a href={`#/jobs/${j.id}${tail}`}>
             <span class="who"><b>{j.company}</b><span>{j.role}</span></span>
-            <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}</span>
+            <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && <Age j={j} now={s.now} />}</span>
             <span class="state">{state(j)}</span>
             {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
           </a>{j.stage === 'saved' && !text && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
@@ -55,6 +56,12 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
       {adding && <AddJob onClose={() => setAdding(false)} />}
     </main>
   )
+}
+
+function Age({ j, now }: { j: Job, now: string }) {
+  if (!j.posted) return null
+  const { words, old } = ageOf(j.posted, now)
+  return <span class={old ? 'age old' : 'age'}>{old ? 'First posted' : 'Posted'} {words} ago</span>
 }
 
 function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
@@ -72,7 +79,7 @@ export function ToDecide({ s }: { s: State }) {
   return (
     <section class="to-decide" aria-labelledby="decide"><h2 id="decide">{s.rules.agent_applies === 'never' ? 'Jobs to apply to' : 'Jobs to decide on'}</h2>
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}</p>{(j.fit || j.fit_why) && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}<Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p>{(j.fit || j.fit_why) && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}<Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
       {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
   )
 }
@@ -96,7 +103,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
   const facts = [payText(j), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
   return (
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
-      <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}</p>
+      <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
       {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>

@@ -21,7 +21,7 @@ const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the bigg
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked'
@@ -39,9 +39,11 @@ export type Tab = typeof TABS[number]
 
 export type NewJob = {
   company: string, role: string, url?: string, source?: string, place?: string, remote?: boolean, pay_min?: number, pay_max?: number, pay_currency?: string, pay_per?: 'year' | 'hour',
-  fit?: Fit, fit_why?: string, description?: string,
+  fit?: Fit, fit_why?: string, description?: string, posted?: string,
 }
 export type Check = { verdict: 'go' | 'ask' | 'stop', reasons: string[], same_posting: Job | null, at_company: Job[] }
+
+const asMoment = (d: string): string => (d.length === 10 ? `${d}T12:00:00.000Z` : d)
 
 export class Refusal extends Error {
   readonly next: string
@@ -149,11 +151,12 @@ export class Hunt {
       const twin = this.all<Job>('select * from jobs where company_key = ? and posting_key is null', companyKey(n.company)).find(j => likeness(j.role, n.role) === 1 && (OPEN_STAGES as readonly string[]).includes(j.stage))
       if (twin) return { job: twin, made: false }
     }
+    const posted = n.posted ? asMoment(n.posted) : key ? this.one<{ posted: string | null }>('select posted from seen where posting_key = ?', key)?.posted : null
     return inTx(this.db, () => {
-      const id = this.run(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, last_at)
-        values (?,?,?,?,?,?,?,?,?,?,?,?,'saved',?,?,?,?,?)`,
+      const id = this.run(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, last_at, posted)
+        values (?,?,?,?,?,?,?,?,?,?,?,?,'saved',?,?,?,?,?,?)`,
       n.company.trim(), companyKey(n.company), n.role.trim(), n.url ?? null, key, n.source ?? null, n.place ?? null, n.remote === undefined ? null : Number(n.remote),
-      n.pay_min ?? null, n.pay_max ?? null, n.pay_currency ?? null, n.pay_per ?? null, n.fit ?? null, n.fit_why ?? null, n.description ?? null, at, at)
+      n.pay_min ?? null, n.pay_max ?? null, n.pay_currency ?? null, n.pay_per ?? null, n.fit ?? null, n.fit_why ?? null, n.description ?? null, at, at, posted ?? null)
       this.addEvent({ job_id: id, at, kind: 'saved', text: n.fit_why ?? 'Saved', who })
       return { job: this.job(id), made: true }
     })
@@ -164,6 +167,7 @@ export class Hunt {
     if (change.fit && !(change.fit_why ?? before.fit_why)?.trim()) throw new Refusal(NO_WHY)
     const cols: Record<string, string | number | null> = {}
     for (const [k, v] of Object.entries(change)) if (v !== undefined) cols[k] = typeof v === 'boolean' ? Number(v) : v as string | number
+    if (change.posted) cols.posted = asMoment(change.posted)
     if (change.company) cols.company_key = companyKey(change.company)
     if (change.url) {
       cols.posting_key = postingKey(change.url)

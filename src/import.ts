@@ -8,7 +8,7 @@ const iso = z.iso.datetime({ offset: true }).transform(s => new Date(s).toISOStr
 const jobShape = z.object({
   company: z.string().min(1), role: z.string().min(1), url: z.url().optional(), source: z.string().optional(), place: z.string().optional(), remote: z.boolean().optional(),
   pay_min: z.number().optional(), pay_max: z.number().optional(), pay_currency: z.string().optional(), pay_per: z.enum(['year', 'hour']).optional(),
-  fit: z.union([z.enum(FITS), z.number().transform(fitFrom)]).optional(), fit_why: z.string().optional(), description: z.string().optional(),
+  fit: z.union([z.enum(FITS), z.number().transform(fitFrom)]).optional(), fit_why: z.string().optional(), description: z.string().optional(), posted: iso.optional(),
   added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
   events: z.array(z.object({ at: iso, kind: z.enum(KINDS), text: z.string(), person: z.string().optional(), who: z.string().optional(), needs_reply: z.boolean().optional(), source_ref: z.string().optional() })).optional(),
 })
@@ -20,7 +20,7 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import'): Import
   const d = fileShape.parse(data), out: ImportReport = { made: 0, already: 0, answers: 0, skipped: [] }
   const now = hunt.now().toISOString()
   inTx(hunt.db, () => {
-    const put = hunt.db.prepare(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, applied_at, proof, last_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    const put = hunt.db.prepare(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, applied_at, proof, last_at, posted) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     const event = hunt.db.prepare('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref) values (?,?,?,?,?,?,?,?,?)')
     const byKey = hunt.db.prepare('select id from jobs where posting_key = ?')
     const twin = hunt.db.prepare('select id from jobs where company_key = ? and lower(role) = lower(?) and coalesce(applied_at, added_at) = ?')
@@ -33,7 +33,7 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import'): Import
       if ((ends as string[]).includes(j.stage) && !events.some(e => e.kind === j.stage)) events.push({ at: events.reduce((a, e) => (e.at > a ? e.at : a), added), kind: j.stage as typeof KINDS[number], text: `Imported as ${j.stage}, date not known` })
       events.sort((a, b) => a.at.localeCompare(b.at))
       const last = events.at(-1)?.at ?? added
-      const id = Number(put.run(j.company, companyKey(j.company), j.role, j.url ?? null, key, j.source ?? null, j.place ?? null, j.remote === undefined ? null : Number(j.remote), j.pay_min ?? null, j.pay_max ?? null, j.pay_currency ?? null, j.pay_per ?? null, j.stage, j.fit ?? null, j.fit_why ?? null, j.description ?? null, added, j.applied_at ?? null, j.applied_at ? j.proof ?? 'Imported' : null, last).lastInsertRowid)
+      const id = Number(put.run(j.company, companyKey(j.company), j.role, j.url ?? null, key, j.source ?? null, j.place ?? null, j.remote === undefined ? null : Number(j.remote), j.pay_min ?? null, j.pay_max ?? null, j.pay_currency ?? null, j.pay_per ?? null, j.stage, j.fit ?? null, j.fit_why ?? null, j.description ?? null, added, j.applied_at ?? null, j.applied_at ? j.proof ?? 'Imported' : null, last, j.posted ?? null).lastInsertRowid)
       for (const e of events) event.run(id, e.at, e.at, e.kind, e.text, e.who ?? who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null)
       out.made++
     }
@@ -121,7 +121,7 @@ const quote = (v: unknown): string => {
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 export function exportCsv(hunt: Hunt): string {
-  const cols = ['id', 'company', 'role', 'stage', 'applied_at', 'url', 'source', 'place', 'remote', 'pay_min', 'pay_max', 'pay_currency', 'pay_per', 'fit', 'fit_why', 'proof', 'added_at', 'last_at'] as const
+  const cols = ['id', 'company', 'role', 'stage', 'applied_at', 'url', 'source', 'place', 'remote', 'pay_min', 'pay_max', 'pay_currency', 'pay_per', 'fit', 'fit_why', 'proof', 'posted', 'added_at', 'last_at'] as const
   return [cols.join(','), ...hunt.allJobs().map(j => cols.map(c => quote(j[c])).join(','))].join('\r\n') + '\r\n'
 }
 export function exportJson(hunt: Hunt): ImportFile {
@@ -129,7 +129,7 @@ export function exportJson(hunt: Hunt): ImportFile {
   return {
     jobs: hunt.allJobs().map(j => ({
       company: j.company, role: j.role, url: opt(j.url), source: opt(j.source), place: opt(j.place), remote: j.remote === null ? undefined : j.remote === 1, pay_min: opt(j.pay_min), pay_max: opt(j.pay_max), pay_currency: opt(j.pay_currency), pay_per: opt(j.pay_per) as 'year' | 'hour' | undefined,
-      fit: opt(j.fit), fit_why: opt(j.fit_why), description: opt(j.description), added_at: j.added_at, applied_at: opt(j.applied_at), proof: opt(j.proof), stage: j.stage,
+      fit: opt(j.fit), fit_why: opt(j.fit_why), description: opt(j.description), posted: opt(j.posted), added_at: j.added_at, applied_at: opt(j.applied_at), proof: opt(j.proof), stage: j.stage,
       events: hunt.jobEvents(j.id).map(e => ({ at: e.at, kind: e.kind, text: e.text, person: opt(e.person), who: e.who, needs_reply: e.needs_reply === 1 && e.answered_at === null, source_ref: opt(e.source_ref) })),
     })),
     answers: hunt.answers().map(a => ({ question: a.question, answer: a.answer, private: a.private === 1, said_by: a.said_by })),

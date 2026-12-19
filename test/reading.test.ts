@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addBoards, fits, lookedAt, pages, pagesDue, readForm, readPosting, scan } from '../src/boards.ts'
 import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
-import { aiLines, boardOf, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
+import { ageOf, aiLines, boardOf, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
 
 test('pay is read the ways postings write it', () => {
@@ -118,4 +118,15 @@ test('one posting can be read whole, and a link that can\'t be read says so', as
   const get = answerWith({ 'posting-api/job-board/acme': { jobs: [{ id: '11111111-2222-3333-4444-555555555555', title: 'Engineer', jobUrl: ASHBY, location: 'Remote', isRemote: true, descriptionPlain: 'All of it.' }] } })
   assert.equal((await readPosting(get, `${ASHBY}/application`))!.text, 'All of it.')
   assert.equal(await readPosting(get, 'https://example.com/jobs/1'), null)
+})
+test('a job keeps the day it was first posted, from the scan or from a later one, and an old one is said out loud', async () => {
+  const { hunt } = aHunt(), url = (n: number) => `https://jobs.ashbyhq.com/acme/${n}1111111-2222-3333-4444-555555555555`
+  const job = (n: number, publishedAt: string) => ({ id: `${n}1111111-2222-3333-4444-555555555555`, title: 'Product Engineer', location: 'Remote', isRemote: true, publishedAt, jobUrl: url(n) })
+  const get = answerWith({ 'job-board/acme': { jobs: [job(1, '2025-08-02T00:00:00Z'), job(2, '2026-03-01T00:00:00Z')] } })
+  const early = hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: url(2) }, 'you').job
+  await addBoards(hunt, ['Acme'], get); await scan(hunt, { limit: 10 }, get)
+  assert.equal(hunt.job(early.id).posted, '2026-03-01T00:00:00Z')
+  const { job: late } = hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: url(1) }, 'agent')
+  assert.deepEqual([ageOf(late.posted!, hunt.now()), ageOf(hunt.job(early.id).posted!, hunt.now()).old], [{ days: 214, words: '7 months', old: true }, false])
+  assert.deepEqual([0.2, 1, 13, 14, 59, 60, 900].map(d => ageOf(new Date(hunt.now().getTime() - d * 86_400_000).toISOString(), hunt.now()).words), ['a day', '1 day', '13 days', '2 weeks', '8 weeks', '2 months', '2 years'])
 })

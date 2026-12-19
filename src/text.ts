@@ -88,6 +88,12 @@ const PAY = /(?:US|CA|A)?([$£€])\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([
 
 const SIGN: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR' }
 
+export const OLD_AFTER = 60
+export function ageOf(posted: string, now: Date | string): { days: number, words: string, old: boolean } {
+  const days = Math.max(0, Math.floor((new Date(now).getTime() - new Date(posted).getTime()) / 86_400_000)), n = (x: number, one: string) => `${x} ${one}${x === 1 ? '' : 's'}`
+  return { days, words: days < 1 ? 'a day' : days < 14 ? n(days, 'day') : days < OLD_AFTER ? n(Math.round(days / 7), 'week') : days < 730 ? n(Math.round(days / 30.4), 'month') : n(Math.floor(days / 365), 'year'), old: days >= OLD_AFTER }
+}
+
 export type Pay = { min: number, max: number, currency: string, per: 'year' | 'hour' }
 
 export function readPay(words: string): Pay | null {

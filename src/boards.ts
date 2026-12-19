@@ -126,10 +126,15 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
 
 export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, seen_before: number, found: (Listing & { known: string | null })[] }
 
+export function rememberPosted(hunt: Hunt, l: Listing): void {
+  if (l.posted) hunt.db.prepare('update jobs set posted = ? where posting_key = ? and posted is not ?').run(l.posted, l.key, l.posted)
+  hunt.db.prepare('insert into seen (posting_key, first_seen, posted) values (?, ?, ?) on conflict (posting_key) do update set posted = excluded.posted').run(l.key, hunt.now().toISOString(), l.posted)
+}
+
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
   const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, seen_before: 0, found: [] }
   const ranked: { l: Listing, rank: number }[] = []
-  const isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?')
+  const isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
   await each(boards(hunt), 8, async (b) => {
     const stamp = hunt.now().toISOString()
     let list: Listing[]
@@ -148,6 +153,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     out.read++; out.open += list.length
     for (const l of list) {
       if (b.company) l.company = b.company
+      if (kept.has(l.key)) rememberPosted(hunt, l)
       const fit = fits(hunt, l, q)
       if (!fit.ok) { out.left_out[fit.why] = (out.left_out[fit.why] ?? 0) + 1; continue }
       if (q.since && l.posted && l.posted < q.since) { out.left_out['older'] = (out.left_out['older'] ?? 0) + 1; continue }
@@ -156,9 +162,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     }
   })
   ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
-  const mark = hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)')
   for (const { l } of ranked.slice(0, q.limit)) {
-    mark.run(l.key, hunt.now().toISOString())
+    rememberPosted(hunt, l)
     const j = jobAt.get(l.key) as { id: number, stage: string } | undefined
     out.found.push({ ...l, known: j ? `job #${j.id}, ${j.stage}` : null })
   }

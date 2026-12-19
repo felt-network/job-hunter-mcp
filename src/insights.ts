@@ -1,5 +1,5 @@
 import type { Fit, Hunt, HuntEvent, Job } from './hunt.ts'
-import { fold, titleAt } from './text.ts'
+import { ageOf, fold, OLD_AFTER, titleAt } from './text.ts'
 import { addDays, localDate, weekday } from './time.ts'
 
 export type Outcome = { job: Job, sent: string, heard: string | null, forward: string | null, interview: string | null, offer: string | null, end: string | null }
@@ -68,6 +68,13 @@ const payBand = (j: Job): string | null => {
   return low >= 250_000 ? 'Tops out at 250K or more' : `Tops out at ${low / 1000}-${(low + step) / 1000}K`
 }
 
+const AGES = ['Posted under a week before', 'Posted 1 to 4 weeks before', 'Posted 1 to 2 months before', 'Posted over 2 months before']
+const postingAge = (j: Job): string | null => {
+  if (j.posted === null || j.applied_at === null) return null
+  const { days } = ageOf(j.posted, j.applied_at)
+  return AGES[days < 7 ? 0 : days < 28 ? 1 : days < OLD_AFTER ? 2 : 3]!
+}
+
 const titleGroup = (role: string, titles: string[]): string => titles[titleAt(role, titles)] ?? 'Other titles'
 
 export function ratesBy(rows: Outcome[], now: Date, titles: string[], window: number, measure: 'heard' | 'forward' = 'forward'): { window: number, old: number, overall: Rate, groups: { by: string, rates: Rate[] }[] } {
@@ -89,6 +96,7 @@ export function ratesBy(rows: Outcome[], now: Date, titles: string[], window: nu
     ...(titles.length ? [group('Title', j => titleGroup(j.role, titles))] : []),
     group('Where you found it', j => j.source),
     group('Pay', payBand),
+    group('How old the posting was when you applied', postingAge, AGES),
     group('Your agent\'s own judgment', j => (j.fit === null ? null : FIT_NAME[j.fit]), Object.values(FIT_NAME)),
     group('Remote', j => (j.remote === null ? null : j.remote ? 'Remote' : 'Not remote')),
   ].filter(g => g.rates.length > 1)
