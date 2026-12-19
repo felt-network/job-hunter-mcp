@@ -323,7 +323,7 @@ export class Hunt {
   room(company: string, limit: Limit | null = null, at = this.clock()): Room | null {
     const key = companyKey(company), sent = this.all<{ applied_at: string }>('select applied_at from jobs where company_key = ? and applied_at <= ? order by applied_at desc', key, at.toISOString()).map(j => j.applied_at)
     if (sent.length === 0) return null
-    const said = limit ?? this.all<{ text: string }>(`select e.text from events e join jobs j on j.id = e.job_id where j.company_key = ? and e.text like '%appl%' union all select description from jobs where company_key = ? and description like '%applications%'`, key, key).map(r => limitIn(r.text)).find(l => l !== null)
+    const said = limit ?? this.all<{ text: string }>(`select e.text from events e join jobs j on j.id = e.job_id where j.company_key = ? and e.kind in ('note', 'receipt', 'reply', 'rejected') and e.text like '%appl%' union all select description from jobs where company_key = ? and description like '%applications%'`, key, key).map(r => limitIn(r.text)).find(l => l !== null)
     if (!said) return null
     const since = new Date(at.getTime() - said.days * 86_400_000).toISOString(), used = sent.filter(a => a > since)
     return { ...said, used: used.length, opens: used.length < said.most ? null : new Date(Date.parse(used[said.most - 1]!) + said.days * 86_400_000).toISOString() }

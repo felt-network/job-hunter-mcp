@@ -44,7 +44,7 @@ test('a limit learned when the form refused holds the next one back, says the da
   const { hunt, clock } = aHunt('2026-12-19T11:00:00.000Z'), put = (role: string) => hunt.saveJob({ company: 'Headwater', role, url: `https://example.com/${role.replace(/ /g, '-')}` }, 'agent').job
   const a = put('Staff Engineer'), b = put('Agent Engineer')
   hunt.log({ job_id: a.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-10-28T10:00:00Z' }); hunt.log({ job_id: b.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-12-09T10:00:00Z' })
-  const c = put('Product Engineer')
+  const c = hunt.saveJob({ company: 'Headwater', role: 'Product Engineer', url: 'https://example.com/pe', fit: 'strong', fit_why: 'You can only send 1 application there in 90 days, I think.' }, 'agent').job
   assert.equal(hunt.check({ company: 'Headwater', role: 'Product Engineer' }).verdict, 'go')
   hunt.log({ job_id: c.id, kind: 'note', text: 'The form refused it: we limit applicants to 2 applications across all roles per 60 days.', who: 'agent' })
   const no = hunt.check({ company: 'Headwater', role: 'Product Engineer' })
