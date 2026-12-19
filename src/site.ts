@@ -3,7 +3,7 @@ import type { Hunt } from './hunt.ts'
 import type { Fetch, Listing } from './boards.ts'
 import { type Ats, boardOf, fold, type Pay, plain, postingKey, readPay } from './text.ts'
 
-const NAME = 'job-hunter-mcp', AGENT = `${NAME} (+https://github.com/felt-network/job-hunter-mcp)`
+export const NAME = 'job-hunter-mcp', AGENT = `${NAME} (+https://github.com/felt-network/job-hunter-mcp)`
 const MOST = { maps: 40, pages: 20, bytes: 30_000_000 }, GAP = 400, PATIENCE = 25_000
 const NEVER = /(^|\.)(myworkdayjobs|workday|smartrecruiters|linkedin|indeed|glassdoor|ziprecruiter|monster|careerbuilder|snagajob|simplyhired|talent|jooble|google)\.com$/i
 const PRIVATE = /^(localhost|[\d.]+|\[.*\])$|\.(local|internal|localhost|lan|home)$/i
@@ -20,7 +20,7 @@ async function turn(host: string): Promise<void> {
   if (at > now) await new Promise(r => setTimeout(r, at - now))
 }
 
-export async function words(get: Fetch, url: string): Promise<{ status: number, text: string, at: string }> {
+async function words(get: Fetch, url: string): Promise<{ status: number, text: string, at: string }> {
   if (get === fetch) await turn(new URL(url).hostname)
   const res = await get(url, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': AGENT } })
   const at = res.url || url
@@ -52,7 +52,7 @@ export function readRobots(text: string): Robots {
   } }
 }
 
-export async function robotsOf(get: Fetch, host: string): Promise<Robots> {
+async function robotsOf(get: Fetch, host: string): Promise<Robots> {
   const { status, text } = await words(get, `https://${host}/robots.txt`)
   if (status >= 400 && status !== 404 && status !== 410) throw new Error(`it doesn't let programs in (answered ${status})`)
   const robots = readRobots(text)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { type NetworkInterfaceInfo, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { type AddressInfo, createServer } from 'node:net'
 import { test } from 'node:test'
 import { phone, ways } from '../src/phone.ts'
 import { webServer } from '../src/web.ts'
@@ -10,11 +11,13 @@ import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { aHunt } from './helpers.ts'
 
 const net = (address: string, internal = false) => [{ address, family: 'IPv4', internal } as NetworkInterfaceInfo]
+const aFreePort = () => new Promise<number>((done) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => done(port)) }) })
+
 test('the home network comes first, Tailscale after it, and nothing public or made by Docker', () => {
   assert.deepEqual(ways({ lo: net('127.0.0.1', true), docker0: net('172.17.0.1'), ts: net('100.101.5.6'), wan: net('8.8.4.4'), wifi: net('192.168.1.20') }), [{ address: '192.168.1.20', anywhere: false }, { address: '100.101.5.6', anywhere: true }])
 })
 test('a phone gets in with the key, only to its own part, and turning it off shuts the door', async (t) => {
-  const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home), sync = new CalendarSync(hunt, vault), port = 20_000 + Math.floor(Math.random() * 30_000), at = '127.0.0.1'
+  const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home), sync = new CalendarSync(hunt, vault), port = await aFreePort(), at = '127.0.0.1'
   const door = phone(port, { get: () => hunt.setting('phone_token'), set: k => hunt.set('phone_token', k) }, (host, token) => webServer({ hunt, sync, vault, assets: home, port, host, token, on_phone: true }), () => [{ address: at, anywhere: false }])
   t.after(() => door.close())
   await door.check(); assert.deepEqual([door.on(), door.links()], [false, []])

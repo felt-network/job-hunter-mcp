@@ -1,6 +1,6 @@
 import ready from '../data/starter-boards.json' with { type: 'json' }
 import { basicAnswer, boxFor } from './basics.ts'
-import { type Everyone, searchPages, searchWorkable } from './workable.ts'
+import { type Everyone, type Ask, asks, searchWorkable } from './workable.ts'
 import { closeness } from './closest.ts'
 import { notOnResume } from './named.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
@@ -10,7 +10,7 @@ import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './si
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
-export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean }
+export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
 export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limit: Limit | null, open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -214,15 +214,15 @@ async function readLately(get: Fetch, ats: Ats, board: string): Promise<{ list: 
   return { list, kept: false }
 }
 const searchedLately = new WeakMap<Fetch, Map<string, { at: number, got: Promise<Everyone> }>>()
-function lookedFor(get: Fetch, pages: string[], towns: string[], stop: number, reuse: boolean): Promise<Everyone> {
-  const kept = searchedLately.get(get) ?? new Map<string, { at: number, got: Promise<Everyone> }>(), key = pages.join(' '), was = kept.get(key)
+function lookedFor(get: Fetch, list: Ask[], days: number, further: boolean, stop: number, reuse: boolean): Promise<Everyone> {
+  const kept = searchedLately.get(get) ?? new Map<string, { at: number, got: Promise<Everyone> }>(), key = JSON.stringify([list, days]), was = kept.get(key)
   searchedLately.set(get, kept)
   if (reuse && was && Date.now() - was.at < FRESH) return was.got
-  const got = searchWorkable(get, pages, towns, stop).then((r) => { if (r.trouble) kept.delete(key); return r })
+  const got = searchWorkable(get, list, days, further, stop).then((r) => { if (r.trouble) kept.delete(key); return r })
   kept.clear(); kept.set(key, { at: Date.now(), got })
   return got
 }
-export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { pages: number, jobs: number, trouble: string | null } | null }
+export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { asked: number, jobs: number, days: number, trouble: string | null } | null }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -264,7 +264,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     if (q.since && l.posted && l.posted < q.since) out.left_out['older'] = (out.left_out['older'] ?? 0) + 1
     else if (!q.again && isSeen.get(l.key)) out.seen_before++
     else if (shut !== null) out.left_out[shut] = (out.left_out[shut] ?? 0) + 1
-    else ranked.push({ l, rank: rank + (l.posted && ageOf(l.posted, hunt.now()).old ? 500 : 0), broader: wider })
+    else ranked.push({ l, rank: rank + (l.aged || (l.posted && ageOf(l.posted, hunt.now()).old) ? 500 : 0), broader: wider })
   }
   const forget = hunt.db.prepare('delete from seen where rowid = ?'), settle = hunt.db.prepare('update seen set open = 0 where rowid = ?')
   const undecided = new Map(openPostings(hunt).map(o => [o.posting_key, o.no])), isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
@@ -286,7 +286,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
       take(l, fit.rank, false)
     }
   }
-  const everyone = titles.length ? lookedFor(get, searchPages(hunt.rules(), titles, broadPlace), hunt.rules().places, stop, q.reuse ?? false) : null
+  const wanted = asks(hunt.rules(), titles, broadPlace), within = q.since ? Math.max(1, Math.round((hunt.now().getTime() - Date.parse(q.since)) / 86_400_000)) : OLD_AFTER
+  const everyone = wanted.length ? lookedFor(get, wanted, within, !q.since, stop, q.reuse ?? false) : null
   await each(oldest, 8, async (b) => {
     if (Date.now() >= stop || told.has(b.ats)) { out.unread++; return }
     const stamp = hunt.now().toISOString()
@@ -328,7 +329,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   if (everyone) {
     const { list, asked, trouble } = await everyone, spot = (l: Listing) => `${companyKey(l.company)}|${fold(l.role)}|${fold(l.place.split(/[,/]/)[0]!)}`, there = new Set(every.map(spot)), mine = new Set((hunt.db.prepare('select company_key, role from jobs').all() as { company_key: string, role: string }[]).map(j => `${j.company_key}|${fold(j.role)}`))
     const fresh = list.filter(l => !there.has(spot(l)) && (kept.has(l.key) || !mine.has(`${companyKey(l.company)}|${fold(l.role)}`)) && !met.has(l.key) && met.add(l.key))
-    every.push(...fresh); out.searched = { pages: asked, jobs: list.length, trouble }
+    every.push(...fresh); out.searched = { asked, jobs: list.length, days: within, trouble }
     sift(fresh)
   }
   for (const { l, rank } of wide) {
@@ -339,7 +340,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) { if (key.startsWith(SEARCHED)) forget.run(no); else settle.run(no) }
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   const resume = hunt.resume(), tries = hunt.triesAt(), tried = (l: Listing): number => Math.min(2, tries.get(companyKey(l.company)) ?? 0)
-  const days = (l: Listing): number => (l.posted === null ? 0 : ageOf(l.posted, hunt.now()).days), stale = (l: Listing): number => Number(days(l) > 365), fade = (l: Listing): number => 0.5 ** (Math.max(0, days(l) - OLD_AFTER) / 180)
+  const days = (l: Listing): number => (l.posted === null ? (l.aged ? 2 * OLD_AFTER : 0) : ageOf(l.posted, hunt.now()).days), stale = (l: Listing): number => Number(days(l) > 365), fade = (l: Listing): number => 0.5 ** (Math.max(0, days(l) - OLD_AFTER) / 180)
   let of = fade
   if (resume) {
     const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0

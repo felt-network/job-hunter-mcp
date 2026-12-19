@@ -1,60 +1,52 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Fetch, Listing } from './boards.ts'
 import type { Rules } from './rules.ts'
-import { robotsOf, words } from './site.ts'
+import { AGENT, NAME } from './site.ts'
 import { stateOf, statesIn } from './states.ts'
-import { fold, plain, postingKey, readPay } from './text.ts'
+import { fold, postingKey, readPay } from './text.ts'
 
-const HOST = 'jobs.workable.com', TITLES = 6, MOST = 12
-const slug = (t: string): string => fold(t).replace(/ /g, '-')
+const DOOR = 'https://jobs.workable.com/mcp', TITLES = 6, MOST = 12, FEW = 5, YEAR = 365
 const COUNTRY = /^(us|usa|u s|u s a|united states|united states of america)$/
 
-export function searchPages(rules: Pick<Rules, 'places' | 'remote'>, titles: string[], broad: (place: string) => boolean): string[] {
-  const named = rules.places.filter(p => broad(p) && !/remote|anywhere|worldwide/i.test(p)), country = (p: string) => (COUNTRY.test(fold(p)) ? 'united-states-of-america' : slug(p))
-  const towns = rules.remote === 'only' ? [] : rules.places.filter(p => !broad(p)).map(slug), far = [...new Set(named.map(country))]
-  const at = (title: string) => [...towns.map(t => `${t}/${slug(title)}-jobs`), ...far.map(c => `${c}/${rules.remote === 'only' || towns.length ? 'remote-' : ''}${slug(title)}-jobs`)]
-  const each = titles.slice(0, TITLES).filter(t => slug(t)).map(at), longest = Math.max(0, ...each.map(e => e.length))
-  return [...new Set([...Array(longest).keys()].flatMap(i => each.flatMap(e => e[i] ?? [])))].slice(0, MOST).map(p => `https://${HOST}/search/${p}`)
+export type Ask = { query: string, location: string, workplace?: ['remote'] }
+export function asks(rules: Pick<Rules, 'places' | 'remote'>, titles: string[], broad: (place: string) => boolean): Ask[] {
+  const countries = rules.places.filter(p => broad(p) && !/remote|anywhere|worldwide/i.test(p)).map(p => (COUNTRY.test(fold(p)) ? 'United States' : p))
+  const towns = rules.remote === 'only' ? [] : rules.places.filter(p => !broad(p)), far = rules.remote === 'only' || towns.length > 0
+  const where = [...towns.map(location => ({ location })), ...[...new Set(countries)].map(location => ({ location, ...(far ? { workplace: ['remote'] as ['remote'] } : {}) }))]
+  return where.flatMap(w => titles.filter(t => fold(t)).slice(0, TITLES).map(query => ({ query, ...w }))).slice(0, MOST)
 }
 
-export function fromSearchPage(html: string): Listing[] {
-  const at = /initialState:\s*/.exec(html)
-  if (!at) throw new Error('its page has changed')
-  const from = html.slice(at.index + at[0].length), jobs = (JSON.parse(from.slice(0, endOf(from))) as any)['api/v1/jobs']?.data?.jobs as any[] | undefined
-  if (!jobs) throw new Error('its page has changed')
-  return jobs.filter(j => j.state === 'published' && j.company?.title && URL.canParse(j.url)).map((j): Listing => {
-    const text = [j.description, j.requirementsSection, j.benefitsSection].filter(Boolean).map((h: string) => plain(h)).join('\n\n') || null, at = (j.locations ?? []).filter((l: string) => l !== 'TELECOMMUTE') as string[]
-    return { key: postingKey(j.url), company: j.company.title.trim(), role: j.title.trim(), url: j.url, place: at.join(' / '), remote: j.workplace === 'remote', posted: j.created ?? null, pay: text ? readPay(text) : null, text }
+const unmarked = (t: string): string => t.replace(/\\([^\w\s])/g, '$1').replace(/\*\*|__/g, '').replace(/(^|\s)_(?=\S)|(?<=\S)_(?=\s|$)/g, '$1').replace(/^#+\s*/gm, '').replace(/^[-*]\s+/gm, '- ').trim()
+type Job = { title: string, url: string, company?: { name?: string }, location?: string, workplace?: string, description?: string, requirements?: string, benefits?: string }
+export function fromWorkable(jobs: Job[], town: string | null): Listing[] {
+  const state = town ? stateOf(town) : null
+  return jobs.filter(j => j.company?.name && URL.canParse(j.url)).map((j) => {
+    const text = [j.description, j.requirements, j.benefits].filter((t): t is string => Boolean(t)).map(unmarked).join('\n\n') || null, place = j.location ?? ''
+    return { key: postingKey(j.url), company: j.company!.name!.trim(), role: j.title.trim(), url: j.url, place, remote: j.workplace === 'remote', posted: null, pay: text ? readPay(text) : null, text, ...(state && statesIn(place).has(state) ? { near: true } : {}) }
   })
-}
-function endOf(t: string): number {
-  let deep = 0, quoted = false
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i]
-    if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false }
-    else if (c === '"') quoted = true
-    else if (c === '{' || c === '[') deep++
-    else if ((c === '}' || c === ']') && --deep === 0) return i + 1
-  }
-  throw new Error('its page has changed')
 }
 
 export type Everyone = { list: Listing[], asked: number, trouble: string | null }
-export async function searchWorkable(get: Fetch, pages: string[], towns: string[], stop: number): Promise<Everyone> {
-  const list: Listing[] = [], seen = new Set<string>()
+export async function searchWorkable(get: Fetch, list: Ask[], days: number, further: boolean, stop: number): Promise<Everyone> {
+  const found = new Map<string, Listing>(), client = new Client({ name: NAME, version: '1' }), left = (): { timeout: number } => ({ timeout: Math.max(1, Math.min(20_000, stop - Date.now())) })
   let asked = 0
   try {
-    const robots = pages.length ? await robotsOf(get, HOST) : null
-    for (const url of pages) {
+    await client.connect(new StreamableHTTPClientTransport(new URL(DOOR), { fetch: (url, init) => get(String(url), init), requestInit: { headers: { 'user-agent': AGENT } }, reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1, maxReconnectionDelay: 1, reconnectionDelayGrowFactor: 1 } }), left())
+    const queue = list.map(ask => ({ ask, within: days }))
+    for (const { ask, within } of queue) {
       if (Date.now() >= stop) break
-      if (!robots!.may(url)) throw new Error('it asks programs to stay out')
-      const { status, text } = await words(get, url)
-      if (status === 404) continue
-      if (status >= 400) throw new Error(status === 429 ? 'it asked for a pause' : `answered ${status}`)
+      const r = await client.callTool({ name: 'search_jobs', arguments: { ...ask, day_range: within } }, undefined, left()), said = r.content as { text?: string }[] | undefined
+      if (r.isError) throw new Error(said?.[0]?.text?.slice(0, 120) ?? 'it refused')
+      const jobs = ((r.structuredContent ?? JSON.parse(said?.[0]?.text ?? '{}')) as { jobs?: Job[] }).jobs
+      if (!jobs) throw new Error('its answer has changed')
       asked++
-      const town = towns.find(t => url.includes(`/search/${slug(t)}/`)), state = town ? stateOf(town) : null
-      for (const l of fromSearchPage(text).map(l => (state && statesIn(l.place).has(state) ? { ...l, near: true } : l))) if (!seen.has(l.key)) { seen.add(l.key); list.push(l) }
+      if (further && within === days && jobs.length < FEW) queue.push({ ask, within: YEAR })
+      for (const l of fromWorkable(jobs, ask.workplace ? null : ask.location)) if (!found.has(l.key)) found.set(l.key, within > days ? { ...l, aged: true } : l)
     }
-    return { list, asked, trouble: null }
+    return { list: [...found.values()], asked, trouble: null }
   }
-  catch (e) { return { list, asked, trouble: (e as Error).name === 'TimeoutError' ? 'no answer' : (e as Error).message } }
+  catch (e) { return { list: [...found.values()], asked, trouble: troubleIn(e as Error & { code?: number }) } }
+  finally { await client.close().catch(() => {}) }
 }
+const troubleIn = (e: Error & { code?: number }): string => (e.code === 429 ? 'it asked for a pause' : e.code === -32001 ? 'no answer' : e.code && e.code >= 400 ? `it answered ${e.code}` : e.message)

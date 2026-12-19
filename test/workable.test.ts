@@ -1,44 +1,67 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addBoards, scan } from '../src/boards.ts'
-import { fromSearchPage, searchPages } from '../src/workable.ts'
+import { asks, fromWorkable } from '../src/workable.ts'
 import { aHunt, answerWith } from './helpers.ts'
 
-const broad = (p: string) => /united states|canada/i.test(p)
-const job = (n: number, title: string, company: string, town: string, more = {}) => ({ state: 'published', title, url: `https://jobs.workable.com/view/Ab${n}/some-title-${n}`, description: '<p>Say "hello" to { every } guest.</p>', requirementsSection: '<ul><li>1 year at a desk</li></ul>', benefitsSection: '<p>$41,000 - $45,000 a year</p>', locations: [`${town}, Idaho, United States`], workplace: 'on_site', created: '2026-03-01T00:00:00Z', company: { title: company }, ...more })
-const page = (...jobs: object[]) => `<html><script>window.jobBoard = { supportedLanguages: [], initialState: ${JSON.stringify({ 'api/v1/jobs': { data: { jobs } } })}, other: { a: 1 } }</script></html>`
-const web = (pages: Record<string, string>, rest: Record<string, unknown> = {}) => answerWith({ ...Object.fromEntries(Object.entries(pages).map(([k, v]) => [k, new Response(v)])), ...rest })
+const broad = (p: string) => /united states|canada|^us$/i.test(p)
+const job = (n: number, title: string, company: string, town: string, more = {}) => ({ uid: String(n), title, url: `https://jobs.workable.com/view/Ab${n}/some-title-${n}?utm_medium=mcp`, description: 'Say "hello" to every guest. \\--- ', requirements: '-   **Experience:** 1 year at a desk', benefits: '_$41,000 - $45,000 a year_', location: `${town}, Idaho, United States`, workplace: 'on_site', company: { name: company }, ...more })
+type Said = { query: string, location: string, workplace?: string[], day_range: number }
+function workable(jobs: object[] | number | ((a: Said) => object[]), rest: Record<string, unknown> = {}): { get: typeof fetch, said: Said[] } {
+  const said: Said[] = [], others = answerWith(rest)
+  return { said, get: (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url) !== 'https://jobs.workable.com/mcp') return others(url)
+    if (init?.method !== 'POST') return new Response('', { status: 405 })
+    const m = JSON.parse(String(init.body)) as { id?: number, method: string, params: { protocolVersion: string, arguments: Said } }, answer = (result: object) => new Response(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }), { headers: { 'content-type': 'application/json' } })
+    if (m.method === 'initialize') return answer({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'workable-jobs', version: '1' } })
+    if (m.method !== 'tools/call') return new Response(null, { status: 202 })
+    said.push(m.params.arguments)
+    if (typeof jobs === 'function') return answer({ content: [{ type: 'text', text: JSON.stringify({ jobs: jobs(m.params.arguments) }) }] })
+    return typeof jobs === 'number' ? new Response('', { status: jobs }) : answer({ content: [{ type: 'text', text: JSON.stringify({ totalItems: jobs.length, jobs }) }] })
+  }) as typeof fetch }
+}
 
-test('it looks in their towns first, and for remote work in their country', () => {
-  const at = (places: string[], remote: 'only' | 'any', titles = ['Office Manager']) => searchPages({ places, remote }, titles, broad).map(u => u.slice(33))
-  assert.deepEqual(at(['Boise, ID', 'United States'], 'any'), ['boise-id/office-manager-jobs', 'united-states-of-america/remote-office-manager-jobs'])
-  assert.deepEqual(at(['Boise, ID', 'Canada'], 'only'), ['canada/remote-office-manager-jobs'])
-  assert.deepEqual(at(['United States'], 'any'), ['united-states-of-america/office-manager-jobs'])
+test('it asks about their towns first, and for remote work in their country', () => {
+  const at = (places: string[], remote: 'only' | 'any', titles = ['Office Manager']) => asks({ places, remote }, titles, broad)
+  assert.deepEqual(at(['Boise, ID', 'Canada'], 'only'), [{ query: 'Office Manager', location: 'Canada', workplace: ['remote'] }])
+  assert.deepEqual(at(['Boise, ID', 'US'], 'any'), [{ query: 'Office Manager', location: 'Boise, ID' }, { query: 'Office Manager', location: 'United States', workplace: ['remote'] }])
+  assert.deepEqual(at(['United States'], 'any'), [{ query: 'Office Manager', location: 'United States' }])
   assert.equal(at(['A', 'B', 'C', 'D'], 'any', ['One', 'Two', 'Three', 'Four', 'Five']).length, 12)
   assert.deepEqual(at([], 'any'), [])
 })
-test('a job on the search page comes with its words, its pay and its place', () => {
-  const [l] = fromSearchPage(page(job(1, 'Office Manager ', 'Alder Dental', 'Boise')))
-  assert.deepEqual([l!.key, l!.role, l!.company, l!.place, l!.remote, l!.pay!.max], ['workable-view:Ab1', 'Office Manager', 'Alder Dental', 'Boise, Idaho, United States', false, 45_000]); assert.match(l!.text!, /1 year at a desk/)
-  assert.throws(() => fromSearchPage('<html></html>'), /its page has changed/)
+test('a job comes with its words as plain text, its pay, and the link as Workable gave it', () => {
+  const [l] = fromWorkable([job(1, 'Office Manager ', 'Alder Dental', 'Boise')], null)
+  assert.deepEqual([l!.key, l!.role, l!.place, l!.remote, l!.posted, l!.pay!.max, l!.url.endsWith('?utm_medium=mcp')], ['workable-view:Ab1', 'Office Manager', 'Boise, Idaho, United States', false, null, 45_000, true])
+  assert.match(l!.text!, /^- Experience: 1 year at a desk$/m); assert.match(l!.text!, /^\$41,000 - \$45,000 a year$/m); assert.doesNotMatch(l!.text!, /\\/)
 })
 test('with no employers followed, a scan still finds jobs, under their floor left out, and none twice', async () => {
   const { hunt } = aHunt(); hunt.setRules({ titles: ['Office Manager'], places: ['Boise, ID'], pay_floor: 42_000 })
-  const found = page(job(1, 'Office Manager', 'Alder Dental', 'Boise'), job(2, 'Office Manager', 'Low Pay', 'Boise', { benefitsSection: '<p>$30,000 - $32,000 a year</p>' }), job(3, 'Office Manager', 'Beans', 'Boise'), job(4, 'Office Manager', 'Kept', 'Boise'), job(5, 'Welder', 'Forge', 'Boise'))
+  const jobs = [job(1, 'Office Manager', 'Alder Dental', 'Boise'), job(2, 'Office Manager', 'Low Pay', 'Boise', { benefits: '$30,000 - $32,000 a year' }), job(3, 'Office Manager', 'Beans', 'Boise'), job(4, 'Office Manager', 'Kept', 'Boise'), job(5, 'Welder', 'Forge', 'Boise')]
   hunt.saveJob({ company: 'Kept', role: 'Office Manager', url: 'https://kept.example/1' }, 'agent')
   const beans = { name: 'Beans', jobs: [{ title: 'Office Manager', shortcode: 'B1', locations: [{ city: 'Boise', region: 'Idaho', country: 'United States' }], description: '<p>Run the office.</p>' }] }
-  const alone = await scan(hunt, { limit: 10 }, web({ '/search/boise-id/office-manager-jobs': found }))
-  assert.deepEqual([alone.read, alone.searched, alone.found.map(f => f.company).sort(), alone.left_out['pay']], [0, { pages: 1, jobs: 5, trouble: null }, ['Alder Dental', 'Beans'], 1])
-  const { hunt: other } = aHunt(), get = (): typeof fetch => web({ '/search/boise-id/office-manager-jobs': found }, { 'accounts/beans': beans }); other.setRules({ titles: ['Office Manager'], places: ['Boise, ID'] }); await addBoards(other, ['workable/beans'], get())
-  assert.deepEqual((await scan(other, { limit: 10 }, get())).found.filter(f => f.company === 'Beans').map(f => f.url), ['https://apply.workable.com/beans/j/B1/'])
+  const w = workable(jobs), alone = await scan(hunt, { limit: 10 }, w.get)
+  assert.deepEqual(w.said, [{ query: 'Office Manager', location: 'Boise, ID', day_range: 60 }])
+  assert.deepEqual([alone.read, alone.searched, alone.found.map(f => f.company).sort(), alone.left_out['pay']], [0, { asked: 1, jobs: 5, days: 60, trouble: null }, ['Alder Dental', 'Beans'], 1])
+  const { hunt: other } = aHunt(), both = workable(jobs, { 'accounts/beans': beans }).get; other.setRules({ titles: ['Office Manager'], places: ['Boise, ID'] }); await addBoards(other, ['workable/beans'], both)
+  assert.deepEqual((await scan(other, { limit: 10 }, both)).found.filter(f => f.company === 'Beans').map(f => f.url), ['https://apply.workable.com/beans/j/B1/'])
 })
 test('a suburb Workable counts as near their town is kept, and another state is not', async () => {
   const { hunt } = aHunt(); hunt.setRules({ titles: ['Office Manager'], places: ['Boise, ID'] })
-  const r = await scan(hunt, { limit: 10 }, web({ '/search/boise-id/office-manager-jobs': page(job(1, 'Office Manager', 'Alder', 'Meridian'), job(2, 'Office Manager', 'Far', 'x', { locations: ['Montgomery, Alabama, United States'] })) }))
+  const r = await scan(hunt, { limit: 10 }, workable([job(1, 'Office Manager', 'Alder', 'Meridian'), job(2, 'Office Manager', 'Far', 'x', { location: 'Montgomery, Alabama, United States' })]).get)
   assert.deepEqual([r.found.map(f => f.company), r.left_out['place']], [['Alder'], 1])
 })
-test('when Workable asks programs to stay out, or asks for a pause, it stops and says so', async () => {
+test('where two months bring only a few, it looks back a year, and the older ones come last and say so', async () => {
+  const fresh = job(1, 'Office Manager', 'New', 'Boise'), old = job(2, 'Office Manager', 'Old', 'Boise'), many = [1, 2, 3, 4, 5].map(n => job(n, 'Office Manager', `Shop ${n}`, 'Boise'))
   const { hunt } = aHunt(); hunt.setRules({ titles: ['Office Manager'], places: ['Boise, ID'] })
-  const shut = await scan(hunt, { limit: 5 }, web({ '/robots.txt': 'User-agent: *\nDisallow: /search/' })); assert.match(shut.searched!.trouble!, /stay out/)
-  const busy = await scan(hunt, { limit: 5 }, web({}, { '/search/': new Response('', { status: 429 }) })); assert.match(busy.searched!.trouble!, /pause/)
+  const r = await scan(hunt, { limit: 10 }, workable(a => (a.day_range > 60 ? [old, fresh] : [fresh])).get); assert.deepEqual(r.found.map(f => [f.company, f.aged ?? false]), [['New', false], ['Old', true]])
+  const { hunt: other } = aHunt(), w = workable(many); other.setRules({ titles: ['Office Manager'], places: ['Boise, ID'] }); await scan(other, { limit: 10 }, w.get); assert.equal(w.said.length, 1)
+})
+test('asked for the last week, it asks Workable for the last week', async () => {
+  const { hunt } = aHunt(), w = workable([]); hunt.setRules({ titles: ['Office Manager'], places: ['Boise, ID'] })
+  await scan(hunt, { limit: 5, since: new Date(hunt.now().getTime() - 7 * 86_400_000).toISOString() }, w.get); assert.deepEqual(w.said.map(s => s.day_range), [7])
+})
+test('when Workable asks for a pause or is down, it stops, says so, and the rest of the scan goes on', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ titles: ['Office Manager', 'Bookkeeper'], places: ['Boise, ID'] })
+  const busy = workable(429), r = await scan(hunt, { limit: 5 }, busy.get); assert.deepEqual([r.searched!.trouble, busy.said.length], ['it asked for a pause', 1])
+  assert.equal((await scan(hunt, { limit: 5 }, answerWith({}))).searched!.trouble, 'it answered 404')
 })
