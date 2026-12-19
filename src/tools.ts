@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { missingBasics } from './basics.ts'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
-import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, ENOUGH, needsOf } from './hunt.ts'
+import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { ageOf, catches, likeness, postingKey, postingOf } from './text.ts'
@@ -82,7 +82,7 @@ export function todayText(c: Context): string {
   const theirsToRead = hunt.addedByPerson()
   part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per))}`))
   const lost = hunt.unconfirmed()
-  part('SENT, BUT NOTHING EVER CONFIRMED IT, on sites that usually do. Look in the mailbox once more, spam too. If it isn\'t there, open the posting and see whether the site knows them. If there is no trace, tell the person, and don\'t send it again without asking:', [...lost.slice(0, 5).map(x => `${jobLine(x.job, zone)} · ${x.of < ENOUGH ? `${x.site}: too few sent to know what's usual` : `${x.site} got back to them on ${x.heard} of ${x.of}`}`), ...(lost.length > 5 ? [`and ${lost.length - 5} more like these`] : [])])
+  part('THESE MAY NOT HAVE ARRIVED. What the page showed doesn\'t say it got them, and no email has come. Look in the mailbox once more, spam too, then open the posting and see whether the site knows them. If there is no trace, tell the person, and don\'t send it again without asking:', [...lost.slice(0, 5).map(j => `${jobLine(j, zone)} · the page showed: "${clip(j.proof ?? 'nothing', 90)}"`), ...(lost.length > 5 ? [`and ${lost.length - 5} more like these`] : [])])
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}`))
   const due = pagesDue(hunt)
   if (due.length) out.push(byHand(due))
@@ -221,7 +221,7 @@ export function hunterServer(c: Context): McpServer {
       if (unasked) hunt.sentUnasked(a.job_id)
       const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : null
       if (to_do_done !== undefined) hunt.settleTask(to_do_done, 'done', who)
-      return `Logged. ${jobLine(r.job, zone())}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
+      return `Logged. ${jobLine(r.job, zone())}${a.kind === 'applied' && !saysItArrived(a.text) ? '\nTHAT DOESN\'T SAY IT ARRIVED. Look at the page again. If it says they got the application, log a receipt with its words. If it doesn\'t, the form may not have gone.' : ''}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
     }
     const out = events.map((e) => { try { return { ok: true, line: one(e) } } catch (x) { if (x instanceof Refusal) return { ok: false, line: `NOT LOGGED, job #${e.job_id}, ${e.kind}: ${[x.message, x.next].filter(Boolean).join(' ')}` }; throw x } })
     if (out.length && !out.some(o => o.ok)) throw new Refusal(out.map(o => o.line.replace(/^NOT LOGGED, /, '')).join('\n'))

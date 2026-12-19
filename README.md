@@ -70,7 +70,7 @@ Already tracking your hunt? Bring in a spreadsheet, or `applications.md` from [c
 They forget, repeat themselves and sound sure. So:
 
 - **Nothing goes out twice.** The same job through two links is one job. There's a limit per company too.
-- **"Sent" needs proof.** An application only counts with the words the page showed. It learns which job sites usually confirm one for you, and flags those that didn't.
+- **"Sent" needs proof.** An application only counts with the words the page showed. If those don't say it arrived, and no email does either, it's flagged.
 - **People come first.** Anyone waiting for an answer is at the top, every session, with a reply drafted for you to change and send.
 - **One time, one person.** A time you've offered is held until they pick. Nothing lands outside your hours or on top of the dentist.
 - **Your answers are yours.** Each one is kept with where it came from. A missing one becomes a question for you, not a guess.

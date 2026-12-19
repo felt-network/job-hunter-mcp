@@ -240,16 +240,17 @@ test('the resume is kept whole, told to every session, and not swapped for a rew
   importData(other, exportJson(hunt))
   assert.deepEqual(other.resume(), hunt.resume())
 })
-test('a missing receipt is flagged only where the site usually sends one, once the mailbox is read', async () => {
+test('an application is doubted only when neither the page nor an email says it arrived', async () => {
   const { hunt, say, clock } = await anAgent()
-  for (const [site, heard] of [['boards.greenhouse.io', 11], ['jobs.ashbyhq.com', 6]] as const) for (let i = 0; i < 12; i++) {
-    const { job } = hunt.saveJob({ company: `${site} ${i}`, role: 'Welder', url: site.startsWith('jobs') ? `https://${site}/co${i}/00000000-0000-4000-8000-0000000000${10 + i}` : `https://${site}/co${i}/jobs/90000${10 + i}` }, 'agent')
-    await say('log_event', { events: [{ job_id: job.id, kind: 'applied', text: 'Application sent' }] })
-    if (i < heard) await say('log_event', { events: [{ job_id: job.id, kind: 'receipt', text: 'We got it' }] })
+  for (const [company, proof, receipt] of [['Said so', 'Thank you for applying. We received it.', false], ['Emailed', 'The form closed', true], ['Neither', 'The form closed', false]] as const) {
+    const { job } = hunt.saveJob({ company, role: 'Welder' }, 'agent')
+    await say('log_event', { events: [{ job_id: job.id, kind: 'applied', text: proof }, ...(receipt ? [{ job_id: job.id, kind: 'receipt', text: 'We got it' }] : [])] })
   }
+  const { job: late } = hunt.saveJob({ company: 'Late', role: 'Welder' }, 'agent')
+  assert.match((await say('log_event', { events: [{ job_id: late.id, kind: 'applied', text: 'Clicked the button' }, { job_id: late.id, kind: 'receipt', text: 'Got it' }] })).text, /DOESN'T SAY IT ARRIVED/)
   clock.now = new Date(Date.parse(clock.now) + 2 * 86_400_000).toISOString()
-  assert.doesNotMatch((await say('today')).text, /NOTHING EVER CONFIRMED IT/)
+  assert.doesNotMatch((await say('today')).text, /MAY NOT HAVE ARRIVED/)
   await say('log_event', { events: [], mailbox_read: true })
-  assert.deepEqual(hunt.unconfirmed().map(x => [x.job.company, x.heard, x.of]), [['boards.greenhouse.io 11', 11, 12]])
-  assert.match((await say('today')).text, /greenhouse got back to them on 11 of 12/)
+  assert.deepEqual(hunt.unconfirmed().map(j => j.company), ['Neither'])
+  assert.match((await say('today')).text, /Neither, Welder.*the page showed: "The form closed"/)
 })
