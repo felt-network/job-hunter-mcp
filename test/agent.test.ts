@@ -56,6 +56,14 @@ test('when bookings need a yes, booking, moving and cancelling are all refused w
   clock.now = '2026-03-05T20:00:00.000Z'
   assert.ok(!(await say('book', { id: 1, went: 'Well' })).refused)
 })
+test('an answer the agent decided itself is put to the person, and never replaces one they gave', async () => {
+  const { hunt, say } = await anAgent()
+  assert.ok(!(await say('answers', { op: 'save', question: 'Can you travel?', answer: 'Yes', from: 'my_call' })).refused)
+  assert.deepEqual(hunt.unsureAnswers().map(x => x.question), ['Can you travel?'])
+  await say('answers', { op: 'save', question: 'Can you travel?', answer: 'No', from: 'person' })
+  assert.ok((await say('answers', { op: 'save', question: 'Can you travel?', answer: 'Yes', from: 'my_call' })).refused)
+  assert.equal(hunt.answers()[0]!.answer, 'No')
+})
 test('a time the other side never agreed to says so to the agent, the calendar and the story, until they confirm or it moves', async () => {
   const { hunt, say } = await anAgent()
   const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY }, 'agent'), b = { job_id: job.id, title: 'Acme, first call', starts: '2026-03-05T11:00', not_confirmed: 'He said Thursday, no time yet' }

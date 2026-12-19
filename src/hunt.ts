@@ -46,6 +46,7 @@ export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Resume = { text: string, at: string, by: string }
 export const APPROVED_DRAFT = 'a draft you approved'
+export const MY_CALL = 'your agent\'s call'
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number, about: string | null, note: string | null }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
