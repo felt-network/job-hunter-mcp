@@ -448,6 +448,14 @@ test('notes for a first talk need an answer to "tell me about yourself", and a s
   assert.doesNotMatch((await say('book', { id: m.id, prep: 'What they do:\n- Gates.' })).text, /NO OPENER/)
 })
 
+test('one value where a list belongs is taken as a list of one', async () => {
+  const { hunt, say } = await anAgent()
+  assert.match((await say('save_jobs', { jobs: { company: 'Acme', role: 'Welder' } })).text, /saved #1/)
+  assert.match((await say('find_jobs', { companies: 'Acme' })).text, /Acme/)
+  assert.ok(!(await say('ask_person', { question: 'Do you have a truck?', why: 'Acme', choices: '["Yes","No"]', jobs: 1 })).refused)
+  assert.deepEqual(hunt.openAsks()[0]!.jobs.map(j => j.id), [1]); assert.equal(hunt.openAsks()[0]!.choices, '["Yes","No"]')
+})
+
 test('interview notes say what they will likely be asked, and where that came from', async () => {
   const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
   const opener = 'If they say "tell me about yourself":\n- "I weld gates."'

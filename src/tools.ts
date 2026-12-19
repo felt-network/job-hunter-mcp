@@ -135,7 +135,7 @@ export function hunterServer(c: Context): McpServer {
         return { ...text(`That didn't work: ${(e as Error).message}`), isError: true }
       }
     }
-    server.registerTool(name, { title, description, inputSchema: z.strictObject(shape), annotations: { title, destructiveHint: false, openWorldHint: false, ...hints } }, answer as never)
+    server.registerTool(name, { title, description, inputSchema: z.strictObject(forgiving(shape)), annotations: { title, destructiveHint: false, openWorldHint: false, ...hints } }, answer as never)
   }
   const pushed = async (m: Meeting): Promise<string> => {
     const kind = sync.status().kind
@@ -392,7 +392,7 @@ const unkept = (prep: string): string => {
   const opensCold = (jobId: number | null, withWhom: string | null, prep: string | null): string => {
     if (!firstTalk(hunt, jobId, withWhom) || (prep !== null && OPENER.test(prep))) return ''
     const at = endsAt(talks(hunt, hunt.now().toISOString()))
-    return `It nearly always opens with "Tell me about yourself".${at.where === 'first' ? ` ${at.first} of the ${at.no} companies that said no did it after a single talk, so nothing in these notes matters more.` : ''} Under "They will likely ask:", give them an answer to say out loud, three or four short sentences from their resume and what they've said: what they do and for how long, the work nearest this job with one result in it, and why this one. Plain words, the way they talk, and nothing they haven't told you.`
+    return `It nearly always opens with "Tell me about yourself".${at.where === 'first' ? ` ${at.first} of the ${at.no} companies that said no did it after a single talk, so nothing in these notes matters more.` : ''} Under "They will likely ask:", give them an answer to say out loud, three or four short sentences from their resume and what they've said: what they do and for how long, what they do now, by name (the first job on their resume, which the other side is looking at), the work nearest this job with one result in it, and why this one. Read the resume again first, with answers, op resume: notes copied from older notes go stale. Plain words, the way they talk, and nothing they haven't told you.`
   }
   const coldLine = (jobId: number | null, withWhom: string | null, prep: string): string => { const t = opensCold(jobId, withWhom, prep); return t ? `\nTHESE NOTES HAVE NO OPENER, and it's their first talk there. ${t} Then save the notes again.` : '' }
   const WILL_ASK = /\b(likely|may|might|could|probably|will)\s+(\w+\s+)?(ask|press|want to know)\b/i
@@ -543,4 +543,11 @@ const unkept = (prep: string): string => {
   return server
 }
 
+const asList = (v: unknown): unknown => { if (v === undefined || Array.isArray(v)) return v; if (typeof v === 'string' && /^\s*\[/.test(v)) { try { const l: unknown = JSON.parse(v); if (Array.isArray(l)) return l } catch { return [v] } } return [v] }
+const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(Object.entries(shape).map(([k, f]) => {
+  const at = f as z.ZodType, inner = at instanceof z.ZodOptional ? at.unwrap() as z.ZodType : at
+  if (!(inner instanceof z.ZodArray)) return [k, f]
+  const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
+  return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
+})) as unknown as S
 export const VERSION = '0.69.0'
