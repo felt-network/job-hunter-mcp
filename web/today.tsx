@@ -203,7 +203,7 @@ function Held({ s }: { s: State }) {
   for (const h of [...s.holds, ...s.offers]) { const k = [h.person, h.company && h.person.includes(h.company) ? null : h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
   if (who.size === 0) return null
   return (
-    <section aria-labelledby="held"><h2 id="held">Times offered, not booked yet</h2><p class="fine">When they tell you which, press it.</p>
+    <section aria-labelledby="held"><h2 id="held">Times offered, not booked yet</h2><p class="fine">Your agent books it when they write back. If they told you another way, press the time.</p>
       <ul class="then held">{[...who].map(([k, all]) => { const exact = all.filter(h => !h.loose), loose = stretches(all.filter(h => h.loose), s.now); return (
         <li key={k}><span>{k}{[...s.to_send, ...s.owed].some(a => a.job.id === all[0]!.job_id) && <span class="mute">, not sent yet</span>}{loose.map(([l, words]) => <button class="link loose" key={l[0]!.id} onClick={() => setOpen(l)}>{exact.length ? `or ${words}` : `A${words.slice(1)}`}</button>)}{all.some(h => h.notes) && <a class="notes-link" href={`#/jobs/${all[0]!.job_id}`}>Your notes</a>}</span>
           {exact.length > 0 && <span>{exact.map(h => <button class="link" key={h.id} onClick={() => setOpen([h])}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span>}
@@ -295,6 +295,8 @@ export const yoursNow = (s: State): number => things(s) + Number(s.to_decide.tot
 const list = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 const small = (t: string): string => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t)
 const taskFor = (t: State['tasks'][number]): string => `${small(t.what)}${t.what.includes(t.job.company) ? '' : `, for ${t.job.company}`}`
+const held = (s: State): number => new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.filter(j => j.stage === 'saved').map(j => j.id))).size
+const topAsk = (s: State): State['asks'][number] | undefined => s.asks.filter(settlesMany).sort((a, b) => b.jobs.length - a.jobs.length)[0]
 function dueToday(s: State): string[] {
   const today = dateKey(s.now), late = overdue(s), draft = s.asks.filter(a => a.kind === 'reply'), who = [...new Set([...draft.map(a => a.jobs[0]?.company ?? a.to_whom ?? 'Someone'), ...late.map(o => o.job.company)])]
   return [
@@ -308,7 +310,8 @@ function Plan({ s, today }: { s: State, today: string[] }) {
   const task = s.tasks.filter(t => t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0], meet = s.meetings[0], soon = task && (!meet || task.due! < meet.starts) ? `${taskFor(task).replace(`, for ${task.job.company}`, ` for ${task.job.company}`)}, due ${lower(dayWord(task.due!, s.now))} at ${clock(task.due!)}` : meet ? `${meet.title}, ${lower(dayWord(meet.starts, s.now))} at ${clock(meet.starts)}` : null
   const others = things(s) - Number(!!task && !!soon?.startsWith(small(task.what)))
   if (!soon && others === 0) return null
-  return <p class="plan">{soon && <>Next: <b>{soon}</b>. </>}{others > 0 && `${count(others, soon ? 'other thing' : 'thing')} below, for when you have a few minutes.`}</p>
+  const top = held(s) > 1 ? topAsk(s) : undefined
+  return <p class="plan">{held(s) > 1 && 'Nothing is due today. '}{soon && <>Next: <b>{soon}</b>. </>}{top ? <>If you only do one thing now, <button class="link" onClick={() => document.getElementById(`ask${top.id}`)?.scrollIntoView({ block: 'center' })}>answer the question that settles {top.jobs.length} jobs</button>.</> : others > 0 && `${count(others, soon ? 'other thing' : 'thing')} below, for when you have a few minutes.`}</p>
 }
 
 const AT_ONCE = 4
@@ -327,7 +330,7 @@ export function Today({ s }: { s: State }) {
   const bare = talked(s) && s.counts.open === 0, noResume = talked(s) && !s.has_resume, main = bare || noResume || yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
   const empty = !talked(s) && Object.values(s.counts).every(n => n === 0)
   const today = dueToday(s)
-  const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}nothing is due today.` : bare ? `${hi}let's find some jobs.` : noResume ? `${hi}one thing to do when you can.` : `${hi}nothing needs you right now.`
+  const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : held(s) > 1 ? `${hi}${held(s)} jobs are waiting on your answers.` : yours > 0 ? `${hi}nothing is due today.` : bare ? `${hi}let's find some jobs.` : noResume ? `${hi}one thing to do when you can.` : `${hi}nothing needs you right now.`
   const quick = quickOnes(s), folded = foldedOnes(s, quick), answered = (d: Done) => setDone([...done.filter(x => x.id !== d.id), d])
   const about: About[] = [
     ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, now: t.due !== null && dateKey(t.due) <= dateKey(s.now), el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
