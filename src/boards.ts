@@ -212,7 +212,7 @@ async function readLately(get: Fetch, ats: Ats, board: string): Promise<{ list: 
   if (list) { kept.set(key, { at: Date.now(), zip: gzipSync(JSON.stringify(list), { level: 1 }) }); setTimeout(() => { const now = kept.get(key); if (now && Date.now() - now.at >= FRESH) kept.delete(key) }, FRESH + 1000).unref() }
   return { list, kept: false }
 }
-export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean }
+export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -239,7 +239,7 @@ export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: str
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
   const stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
-  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
+  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0 }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
@@ -312,18 +312,18 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   }
   if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) settle.run(no)
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
-  const resume = hunt.resume()
+  const resume = hunt.resume(), tries = hunt.triesAt(), tried = (l: Listing): number => Math.min(2, tries.get(companyKey(l.company)) ?? 0)
   let of = (_: Listing): number => 0
   if (resume) {
     const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
     const lacks = new Map([...ranked.map(r => r.l), ...out.still].map(l => [l.key, l.text ? notOnResume(resume.text, l.text) : []]))
     for (const l of [...ranked.map(r => r.l), ...out.still]) l.lacks = lacks.get(l.key)!
-    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length)
+    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l)
     out.by_resume = true
     ranked.sort((a, b) => Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
     out.still.sort((a, b) => of(b) - of(a))
   }
-  else ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
+  else ranked.sort((a, b) => a.rank - b.rank || tried(a.l) - tried(b.l) || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
   if (!q.again) {
     const most = hunt.rules().per_company, at = new Map<string, number>(), held = new Map<string, number>(), old = (l: Listing) => Number(l.posted !== null && ageOf(l.posted, hunt.now()).old)
     const room = (l: Listing): boolean => { const k = companyKey(l.company), n = (at.get(k) ?? 0) + 1; at.set(k, n); if (n > most) held.set(l.company, (held.get(l.company) ?? 0) + 1); return n <= most }
@@ -331,7 +331,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     out.still = out.still.filter(l => stay.has(l.key)); ranked.splice(0, ranked.length, ...ranked.filter(r => stay.has(r.l.key)))
     out.held = [...held].map(([company, jobs]) => ({ company, jobs })).sort((a, b) => b.jobs - a.jobs)
   }
-  const room = q.titles ? q.limit : Math.max(0, q.limit - out.still.length), bring = ranked.slice(0, room), undecidedAll = out.still.length
+  const room = q.titles ? q.limit : Math.max(Math.ceil(q.limit / 2), q.limit - out.still.length), bring = ranked.slice(0, room), undecidedAll = out.still.length
   out.still = out.still.slice(0, q.limit - bring.length); out.waiting = undecidedAll - out.still.length
   for (const { l, broader: wider } of bring) {
     rememberPosted(hunt, l)
@@ -339,6 +339,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     const { no } = showing.get(l.key) as { no: number }, j = jobAt.get(l.key) as { id: number, stage: string } | undefined
     out.found.push({ ...l, no, known: j ? `job #${j.id}, ${j.stage}` : hunt.twin(l.company, l.role), broader: wider })
   }
+  out.tried = [...out.still, ...out.found].filter(l => tried(l) > 0).length
   out.near = nearTitles([...passed.values()], titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
   for (const n of out.near) hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)').run(`title:${n.title}`, hunt.now().toISOString())
   out.left_out['over the limit, shown next time'] = ranked.length - bring.length

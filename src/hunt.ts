@@ -363,6 +363,14 @@ export class Hunt {
     return r.opens ? `${company} takes ${r.most} ${r.most === 1 ? 'application' : 'applications'} from one person in ${r.days} days, for all its jobs together, and ${r.used === 1 ? 'one has' : `${r.used} have`} gone out: "${said}" The next can go on ${sayDay(r.opens, zone)}. Save this one now if it fits. today brings it up that day.`
       : `${company} takes ${r.most} applications from one person in ${r.days} days, and this would be number ${r.used + 1}: "${said}"${r.used + 1 === r.most ? ' It is the last one, so be sure it is the best job there.' : ''}`
   }
+  triesAt(): Map<string, number> {
+    const since = new Date(this.clock().getTime() - this.rules().company_days * 86_400_000).toISOString()
+    return new Map(this.all<{ k: string, n: number }>('select company_key k, count(*) n from jobs where applied_at >= ? group by company_key', since).map(r => [r.k, r.n]))
+  }
+  sentThere(company: string): string | null {
+    const zone = this.rules().time_zone, jobs = this.all<Job>('select * from jobs where company_key = ? and applied_at is not null order by applied_at desc', companyKey(company))
+    return jobs.length ? `${jobs.slice(0, 4).map(j => `${j.role} (sent ${localDate(new Date(j.applied_at!), zone)}, ${stands(j)})`).join('; ')}${jobs.length > 4 ? `; and ${jobs.length - 4} more` : ''}` : null
+  }
   passedOn(key: string): string | null {
     const p = this.one<{ why: string, passed_at: string }>('select why, passed_at from seen where posting_key = ? and open = 0 and why is not null', key)
     return p ? `You passed on this posting on ${sayDay(p.passed_at, this.rules().time_zone)}: "${p.why}".` : null

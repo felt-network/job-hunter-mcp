@@ -334,16 +334,16 @@ test('what a posting asks for is found under its own heading, not the duties, th
   assert.deepEqual(asksFor('About you\n- You care\n- You learn\nMinimum qualifications\n- 5+ years of sales\n- A driving license'), ['5+ years of sales', 'A driving license'])
   assert.deepEqual(asksFor('We are a small shop and want someone kind.'), [])
 })
-test('a scan gives the undecided ones first and new ones only in the places left, unless other titles are asked for', async () => {
+test('new postings always get half the places, and undecided ones wait their turn without being lost', async () => {
   const { hunt } = aHunt(); hunt.setRules({ titles: ['Engineer'], per_company: 9 })
   const job = (id: number, title = `Engineer ${id}`) => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, location: { name: 'Remote' }, content: '' })
   const get = answerWith({ 'boards/acme': { jobs: [1, 2, 3, 4, 5].map(n => job(n)).concat(job(6, 'Welder')) } })
   await addBoards(hunt, ['greenhouse/acme'], get)
   const go = async (o = {}) => { const r = await scan(hunt, { limit: 3, ...o }, get); return [r.still.length, r.found.length, r.waiting] }
   assert.deepEqual(await go(), [0, 3, 0])
-  assert.deepEqual(await go({ limit: 2 }), [2, 0, 1])
-  assert.deepEqual(await go({ limit: 4 }), [3, 1, 0])
-  assert.deepEqual(await go({ titles: ['Welder'] }), [2, 1, 2])
+  assert.deepEqual(await go({ limit: 2 }), [1, 1, 2])
+  assert.deepEqual(await go({ limit: 4 }), [3, 1, 1])
+  assert.deepEqual(await go({ titles: ['Welder'] }), [2, 1, 3])
 })
 test('a town is the same town with its state in letters or in full, and accounting is not account sales', () => {
   const { hunt } = aHunt(), fit = (role: string, place: string) => fits(hunt, { role, place, remote: null, pay: null } as never).ok
@@ -409,6 +409,8 @@ test('a pass is kept with its reason, and shown before anyone applies', () => {
   assert.throws(() => passOn(hunt, [openPostings(hunt)[0]!.no], ' '), /Say why/)
   assert.equal(passOn(hunt, [openPostings(hunt)[0]!.no], 'Nights only'), 1)
   const told = hunt.check({ company: 'Acme', role: 'Welder', url })
+  const sent = hunt.saveJob({ company: 'Acme, Inc.', role: 'Fitter' }, 'agent').job.id; assert.equal(hunt.sentThere('Acme'), null)
+  hunt.log({ job_id: sent, kind: 'applied', text: 'Thank you for applying', who: 'agent' }); hunt.log({ job_id: sent, kind: 'rejected', text: 'Filled', who: 'agent' }); assert.deepEqual([...hunt.triesAt()], [['acme', 1]]); assert.match(hunt.sentThere('Acme')!, /^Fitter \(sent \d{4}-\d\d-\d\d, they said no\)$/)
   assert.equal(told.verdict, 'stop'); assert.match(told.reasons.join(' '), /You passed on this posting on .+: "Nights only"\./)
   assert.equal(passOn(hunt, ['https://jobs.lever.co/birch/0b6d993e-1111-4222-8333-444455556666'], 'Three there already'), 1)
   assert.match(hunt.check({ company: 'Birch', url: 'https://jobs.lever.co/birch/0b6d993e-1111-4222-8333-444455556666/apply' }).reasons.join(' '), /Three there already/)
