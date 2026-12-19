@@ -4,9 +4,9 @@ import { addBoards, boards, dropBoard, matchForm, readForm, scan } from './board
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
-import { type Rules, rulesShape } from './rules.ts'
+import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { likeness, postingOf } from './text.ts'
-import { localTime, parseWhen, sayDay, sayWhen } from './time.ts'
+import { DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They watch it on a dashboard.
 
@@ -44,7 +44,7 @@ export function todayText(c: Context): string {
   const at = c.dashboard()
   if (at) out[0] += ` Dashboard: ${at}`
   if (!hunt.isSetUp()) {
-    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for\n- the hours and days they can do interviews, in their time zone (this computer says ${zone}), and any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time\nSave it with rules. Then save what every form asks with answers (full name, email, phone, city, work authorization, links, notice period), marking the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
+    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time\nSave it with rules. Then save what every form asks with answers (full name, email, phone, city, work authorization, links, notice period), marking the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
   }
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
@@ -71,6 +71,7 @@ export function todayText(c: Context): string {
   return out.join('\n\n')
 }
 
+const sayHours = (r: Rules): string => DAY_KEYS.map(k => `${k} ${r.hours[k] ? `${r.hours[k].from} to ${r.hours[k].until}` : 'none'}`).join(', ')
 const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(m => m.state === 'booked' || m.cal_ref).map((m) => {
   if (m.state === 'cancelled') return `meeting #${m.id}: delete event ${m.cal_ref}`
   return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${m.prep}` : ''}`
@@ -222,7 +223,7 @@ export function hunterServer(c: Context): McpServer {
     for (const f of free) { const last = runs.at(-1), day = sayDay(f.starts, z0); if (last?.day === day && Date.parse(f.starts) - Date.parse(last.to) === step * 60_000) last.to = f.starts; else runs.push({ day, from: f.starts, to: f.starts }) }
     const days = new Map<string, string[]>()
     for (const r of runs) { const t = r.from === r.to ? at(r.from) : `any start from ${at(r.from)} to ${at(r.to)}`; const l = days.get(r.day); if (l) l.push(t); else days.set(r.day, [t]) }
-    return `Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays that aren't in days_off are not.`
+    return `Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
   tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
@@ -295,16 +296,15 @@ export function hunterServer(c: Context): McpServer {
 
   tool('insights', 'What\'s working', 'The hunt in numbers: how many replies, how long replies take, when silence means no, and which titles, sources and pay bands get a person to write back. It says so when there is too little to judge. Look before changing what you apply to.', {}, { readOnlyHint: true }, () => insightsText(insights(hunt)))
 
-  const optional = Object.fromEntries(Object.entries(rulesShape).map(([k, v]) => [k, v.optional()])) as { [K in keyof typeof rulesShape]: z.ZodOptional<typeof rulesShape[K]> }
-  tool('rules', 'Rules', 'What the person wants and what you may do without asking. With nothing given, shows them. Give only what changes, and only what the person has told you. agent_applies, agent_replies and agent_books are theirs to grant: switching one to "itself" needs said, their own words allowing it.', { ...optional, said: z.string().optional().describe('The person\'s own words, when you switch one of the agent_ rules to "itself"'), add_note: z.string().optional().describe('Add one thing they asked for, in their words, and keep the rest') }, {}, (a) => {
-    const { add_note, said, ...given } = a as Partial<Rules> & { add_note?: string, said?: string }
+  tool('rules', 'Rules', 'What the person wants and what you may do without asking. With nothing given, shows them. Give only what changes, and only what the person has told you. agent_applies, agent_replies and agent_books are theirs to grant: switching one to "itself" needs said, their own words allowing it.', { ...changeShape, said: z.string().optional().describe('The person\'s own words, when you switch one of the agent_ rules to "itself"'), add_note: z.string().optional().describe('Add one thing they asked for, in their words, and keep the rest') }, {}, (a) => {
+    const { add_note, said, ...given } = a as RulesChange & { add_note?: string, said?: string }
     const now = hunt.rules(), grants = (['agent_applies', 'agent_replies', 'agent_books'] as const).filter(k => given[k] === 'itself' && now[k] !== 'itself')
     if (grants.length && !said) throw new Refusal(`Only the person can let you act on your own. To switch ${grants.join(' and ')} to itself, pass said with the words they used. Nothing was saved.`)
-    const change: Partial<Rules> = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined))
+    const change: RulesChange = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined))
     if (add_note) change.notes = [...(change.notes ?? hunt.rules().notes), add_note]
     if (grants.length) change.notes = [...(change.notes ?? now.notes), `Said when letting the agent act on its own (${grants.map(g => g.slice(6)).join(', ')}): "${said}"`]
     const r = Object.keys(change).length ? hunt.setRules(change) : now
-    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries(r).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
+    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, hours: sayHours(r) }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
   })
 
   const prompt = (name: string, title: string, description: string, words: string) => server.registerPrompt(name, { title, description }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: words } }] }))

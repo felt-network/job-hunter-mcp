@@ -1,15 +1,16 @@
 import { z } from 'zod'
-import { isZone } from './time.ts'
+import { DAY_KEYS, isZone } from './time.ts'
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time like 10:00')
 const zone = z.string().refine(isZone, 'a time zone name like America/Denver')
 
+const open = z.object({ from: clock, until: clock }).nullable()
+const hours = z.object({ sun: open, mon: open, tue: open, wed: open, thu: open, fri: open, sat: open })
+
 export const rulesShape = {
   name: z.string().describe('What to call the person'),
   time_zone: zone.describe('The person\'s time zone, like America/Denver'),
-  meet_from: clock.describe('Earliest an interview may start, in their time zone, like 10:00'),
-  meet_until: clock.describe('When interviews must be over, like 17:00'),
-  meet_days: z.array(z.number().int().min(0).max(6)).min(1).describe('Days interviews may land on. 0 is Sunday, 6 is Saturday'),
+  hours: hours.describe('When they can do interviews each day, in their time zone: { wed: { from: "10:00", until: "12:30" } }. null means none that day. Give only the days that change. If they want a day kept light or an afternoon free, shorten it here, because a note isn\'t enforced'),
   days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'a date like 2026-12-25')).describe('Dates with no interviews: holidays, travel, appointments that take the day'),
   start_on: z.union([z.literal(15), z.literal(30), z.literal(60)]).describe('Interviews start on these minute marks: 30 means :00 or :30'),
   gap_minutes: z.number().int().min(0).max(240).describe('Empty minutes kept before and after every interview'),
@@ -30,9 +31,14 @@ export const rulesShape = {
 
 export const rulesSchema = z.object(rulesShape)
 export type Rules = z.infer<typeof rulesSchema>
+export const changeShape = { ...rulesSchema.partial().shape, hours: hours.partial().optional().describe(rulesShape.hours.description!) }
+export const changeSchema = z.object(changeShape)
+export type RulesChange = z.infer<typeof changeSchema>
+
+export const sameHours = (days: number[], from: string, until: string): Rules['hours'] => Object.fromEntries(DAY_KEYS.map((k, i) => [k, days.includes(i) ? { from, until } : null])) as Rules['hours']
 
 export const firstRules = (timeZone: string): Rules => ({
-  name: '', time_zone: timeZone, meet_from: '10:00', meet_until: '17:00', meet_days: [1, 2, 3, 4, 5], days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
+  name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '10:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
   pay_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', never: [],
   agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', notes: [],
 })

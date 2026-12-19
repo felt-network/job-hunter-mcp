@@ -74,9 +74,10 @@ test('a rejection clears what was owed and lets go of the times held', () => {
 })
 test('rules that make no sense are refused and the old ones stay', () => {
   const { hunt } = aHunt()
-  assert.throws(() => hunt.setRules({ meet_from: '17:00', meet_until: '10:00' }))
+  assert.throws(() => hunt.setRules({ hours: { mon: { from: '17:00', until: '10:00' } } }))
   assert.throws(() => hunt.setRules({ time_zone: 'Mars/Olympus' }))
-  assert.equal(hunt.rules().meet_from, '10:00')
+  assert.throws(() => hunt.setRules({ hours: { mon: null, tue: null, wed: null, thu: null, fri: null } }), /At least one day/)
+  assert.deepEqual(hunt.rules().hours.mon, { from: '10:00', until: '17:00' })
 })
 test('an answer taken back is forgotten, and a skipped job comes back', () => {
   const { hunt } = aHunt()

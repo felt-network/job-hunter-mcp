@@ -55,7 +55,7 @@ Plenty of tools help you write an application. The hard part of a hunt is everyt
 | It says "sent", and the form never went | An application only counts with the words the page showed. If no receipt is logged after a day, it's flagged |
 | A recruiter's email sits for three days | People waiting for an answer come first, every session. The reply is drafted on your dashboard: change it if you like, and press Send |
 | Two people are offered the same Tuesday at 2 | Offered times are held until someone picks. Nothing else can land on them |
-| You're booked at 8 AM, or on top of the dentist | Interview hours and your calendar are checked on every booking |
+| You're booked at 8 AM, on top of the dentist, or during the school run | Each day has its own interview hours. They're checked on every booking, and so is your calendar |
 | You're asked for your notice period nine times | You answer once. It's saved in your words and used from then on |
 | It makes something up about you | Answers carry where they came from. A missing one becomes a question for you, with the jobs it's holding up |
 | It does something you didn't agree to | Applying, replying and booking each start as "ask me". Only your words switch one off |

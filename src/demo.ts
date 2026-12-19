@@ -1,6 +1,7 @@
 import type { Hunt } from './hunt.ts'
 import { type ImportFile, importData } from './import.ts'
-import { addDays, localDate, wallToUtc, weekday } from './time.ts'
+import { sameHours } from './rules.ts'
+import { addDays, localDate, localTime, wallToUtc, weekday } from './time.ts'
 
 function dice(seed: number): () => number {
   let s = seed
@@ -17,8 +18,8 @@ const PLACES: [string, boolean][] = [['Remote, United States', true], ['Chicago,
 export function fillDemo(hunt: Hunt): void {
   const roll = dice(41), now = hunt.now(), zone = 'America/Chicago', day = 86_400_000
   hunt.setRules({
-    name: 'Maya', time_zone: zone, meet_from: '10:00', meet_until: '16:30', pay_floor: 110_000, titles: ['Senior Product Designer', 'Design Lead', 'Service Designer', 'Product Designer'], skip_words: ['intern', 'contract'], places: ['United States', 'Chicago', 'North America'], remote: 'prefer',
-    per_company: 2, agent_applies: 'asks', agent_replies: 'asks', agent_books: 'itself', notes: ['No gambling companies.', 'Keep Wednesdays light if you can, I have my daughter in the afternoon.'],
+    name: 'Maya', time_zone: zone, hours: { ...sameHours([1, 2, 3, 4, 5], '10:00', '16:30'), wed: { from: '10:00', until: '12:30' } }, pay_floor: 110_000, titles: ['Senior Product Designer', 'Design Lead', 'Service Designer', 'Product Designer'], skip_words: ['intern', 'contract'], places: ['United States', 'Chicago', 'North America'], remote: 'prefer',
+    per_company: 2, agent_applies: 'asks', agent_replies: 'asks', agent_books: 'itself', notes: ['No gambling companies.', 'I\'d rather not be the only designer.'],
   })
   const pick = <T>(list: [T, ...unknown[]][], w: number) => { const total = list.reduce((a, x) => a + (x[w] as number), 0); let r = roll() * total; for (const x of list) { r -= x[w] as number; if (r <= 0) return x } return list[0]! }
   const today = localDate(now, zone), jobs: ImportFile['jobs'] = []
@@ -64,15 +65,15 @@ export function fillDemo(hunt: Hunt): void {
   hunt.ask({ question: 'Would you travel about one week a quarter?', why: 'Ferrywell asked before the portfolio review.', choices: ['Yes', 'No'], jobs: [ferry] })
   for (const [question, answer, hide] of [['Full name', 'Maya Torres', false], ['Email', 'maya@example.com', false], ['Phone', '555-0142', true], ['Are you authorized to work in the United States?', 'Yes', false], ['Will you need visa sponsorship?', 'No', false], ['What is your notice period?', 'Two weeks', false], ['What salary are you looking for?', 'Within the posted range. Where nothing is posted, $140,000.', false], ['Portfolio link', 'https://example.com/maya', false]] as const) hunt.saveAnswer({ question, answer, private: hide, said_by: 'you' })
 
-  const work: string[] = []
-  for (let d = addDays(today, 1); work.length < 5; d = addDays(d, 1)) if (![0, 6].includes(weekday(d))) work.push(d)
-  hunt.book({ title: 'Ternwick, first call', starts: `${work[0]}T11:00`, minutes: 30, who: 'agent', job_id: tern, link: 'https://meet.example.com/ternwick', with_whom: 'Ines Duarte, Design Manager', prep: 'Ternwick runs ticketing for 14 city transit systems.\nInes joined in March from a hospital group.\nShe will ask for a project where the service went past the screen: use the clinic check-in desk.\nAsk her: which city is hardest to design for, and why?' })
-  hunt.book({ title: 'Ferrywell, portfolio review', starts: `${work[2]}T13:30`, minutes: 60, who: 'agent', job_id: ferry, link: 'https://meet.example.com/ferrywell', with_whom: 'Priya Raman, Head of Design, and two designers', prep: 'Three projects, 12 minutes each. Start with clinic booking: no-shows fell by a fifth.\nPriya gave a talk about designing for tired people. Mention the night-shift nurses.\nAsk: what would you want to be different a year after I start?' })
-  hunt.holdTimes({ person: 'Tom Okafor', job_id: lumen, slots: [{ starts: `${work[1]}T14:00`, minutes: 45 }, { starts: `${work[3]}T13:00`, minutes: 45 }] })
-  const named = (d: string) => new Date(`${d}T12:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
-  hunt.askReply({ job_id: lumen, draft: `Hi Tom,\n\nYes, I'd love to. I could do ${named(work[1]!)} at 2:00 PM or ${named(work[3]!)} at 1:00 PM, Central time. Does either work for you?\n\nMaya` })
-  const holiday = work.filter(d => /-(12-25|01-01|07-04)$/.test(d))
-  if (holiday.length) hunt.setRules({ days_off: holiday })
-  const busy = (d: number, from: string, to: string, title: string) => ({ uid: `${title}-${d}`, title, starts: wallToUtc(work[d]!, from, zone).toISOString(), ends: wallToUtc(work[d]!, to, zone).toISOString(), all_day: 0 })
-  hunt.setBusy('demo', [busy(0, '15:00', '16:00', 'Dentist'), busy(1, '10:00', '11:30', 'Freelance check-in'), busy(2, '15:00', '17:00', 'School pickup'), busy(3, '15:30', '16:30', 'Yoga'), busy(4, '12:00', '13:30', 'Lunch with Dana')])
+  const ahead = Array.from({ length: 16 }, (_, i) => addDays(today, i + 1)), off = ahead.filter(d => /-(12-24|12-25|12-31|01-01|07-04)$/.test(d)), work = ahead.filter(d => ![0, 6].includes(weekday(d)) && !off.includes(d))
+  hunt.setRules({ days_off: off })
+  const busy = (date: string, from: string, to: string, title: string) => ({ uid: `${title}-${date}`, title, starts: wallToUtc(date, from, zone).toISOString(), ends: wallToUtc(date, to, zone).toISOString(), all_day: 0 })
+  hunt.setBusy('demo', [busy(work[0]!, '15:00', '16:00', 'Dentist'), busy(work[1]!, '10:00', '11:30', 'Freelance check-in'), busy(work[3]!, '17:00', '18:00', 'Yoga'), busy(work[4]!, '12:00', '13:30', 'Lunch with Dana'), ...ahead.filter(d => weekday(d) === 3).map(d => busy(d, '13:30', '16:30', 'Afternoon with Noa'))])
+  const free = (from: string, minutes: number, earliest: string, latest: string) => hunt.freeTimes({ minutes, from, to: ahead.at(-1)!, limit: 400 }).find((f) => { const t = localTime(new Date(f.starts), zone); return t >= earliest && t <= latest })!.starts
+  hunt.book({ title: 'Ternwick, first call', starts: free(work[0]!, 30, '11:00', '12:00'), minutes: 30, who: 'agent', job_id: tern, link: 'https://meet.example.com/ternwick', with_whom: 'Ines Duarte, Design Manager', prep: 'Ternwick runs ticketing for 14 city transit systems.\nInes joined in March from a hospital group.\nShe will ask for a project where the service went past the screen: use the clinic check-in desk.\nAsk her: which city is hardest to design for, and why?' })
+  hunt.book({ title: 'Ferrywell, portfolio review', starts: free(work[2]!, 60, '10:00', '13:30'), minutes: 60, who: 'agent', job_id: ferry, link: 'https://meet.example.com/ferrywell', with_whom: 'Priya Raman, Head of Design, and two designers', prep: 'Three projects, 12 minutes each. Start with clinic booking: no-shows fell by a fifth.\nPriya gave a talk about designing for tired people. Mention the night-shift nurses.\nAsk: what would you want to be different a year after I start?' })
+  const first = free(work[1]!, 45, '13:30', '16:00'), second = free(addDays(localDate(new Date(first), zone), 1), 45, '13:00', '16:00')
+  hunt.holdTimes({ person: 'Tom Okafor', job_id: lumen, slots: [first, second].map(starts => ({ starts, minutes: 45 })) })
+  const named = (iso: string) => `${new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: zone })} at ${new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }).replace(/\u202f/g, ' ')}`
+  hunt.askReply({ job_id: lumen, draft: `Hi Tom,\n\nYes, I'd love to. I could do ${named(first)} or ${named(second)}, Central time. Does either work for you?\n\nMaya` })
 }

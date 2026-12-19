@@ -1,10 +1,15 @@
 export type Zone = string
 
+const clocks = new Map<Zone, Intl.DateTimeFormat>()
+const clockIn = (zone: Zone): Intl.DateTimeFormat => {
+  const made = clocks.get(zone) ?? new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+  clocks.set(zone, made)
+  return made
+}
+
 const partsOf = (at: Date, zone: Zone): Record<string, number> => {
   const out: Record<string, number> = {}
-  for (const p of new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-  }).formatToParts(at)) if (p.type !== 'literal') out[p.type] = Number(p.value)
+  for (const p of clockIn(zone).formatToParts(at)) if (p.type !== 'literal') out[p.type] = Number(p.value)
   return out
 }
 
@@ -14,7 +19,7 @@ const offsetMs = (at: Date, zone: Zone): number => {
 }
 
 export const isZone = (zone: string): boolean => {
-  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true }
+  try { clockIn(zone); return true }
   catch { return false }
 }
 
@@ -42,6 +47,11 @@ export const addDays = (date: string, days: number): string => {
 }
 
 export const weekday = (date: string): number => new Date(`${date}T12:00:00Z`).getUTCDay()
+
+export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+export type DayKey = typeof DAY_KEYS[number]
+export type DayHours = { from: string, until: string } | null
+export const hoursOn = (r: { hours: Record<DayKey, DayHours>, days_off: string[] }, date: string): DayHours => (r.days_off.includes(date) ? null : r.hours[DAY_KEYS[weekday(date)]!])
 
 const LOCAL = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2})(?::\d{2})?$/
 const DATE = /^\d{4}-\d{2}-\d{2}$/

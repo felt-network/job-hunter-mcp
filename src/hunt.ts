@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { type Db, inTx } from './db.ts'
-import { firstRules, rulesSchema, type Rules } from './rules.ts'
+import { firstRules, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { companyKey, likeness, postingKey } from './text.ts'
-import { addDays, daysBetween, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
+import { addDays, DAY_KEYS, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
 export const DONE_STAGES = ['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'] as const
@@ -84,9 +84,10 @@ export class Hunt {
     return saved === null ? firstRules(this.systemZone) : rulesSchema.parse({ ...firstRules(this.systemZone), ...JSON.parse(saved) })
   }
   isSetUp(): boolean { return this.setting('rules') !== null }
-  setRules(change: Partial<Rules>): Rules {
-    const next = rulesSchema.parse({ ...this.rules(), ...change })
-    if (next.meet_from >= next.meet_until) throw new Refusal(`Interviews can't start at ${next.meet_from} and be over by ${next.meet_until}.`)
+  setRules(change: RulesChange): Rules {
+    const now = this.rules(), next = rulesSchema.parse({ ...now, ...change, hours: { ...now.hours, ...change.hours } })
+    for (const k of DAY_KEYS) { const h = next.hours[k]; if (h && h.from >= h.until) throw new Refusal(`Interviews can't start at ${h.from} and be over by ${h.until}.`) }
+    if (DAY_KEYS.every(k => next.hours[k] === null)) throw new Refusal('At least one day needs interview hours.')
     this.set('rules', JSON.stringify(next))
     return next
   }
@@ -355,27 +356,31 @@ export class Hunt {
   }
   dropBusy(cal: string): void { this.run('delete from busy where cal = ?', cal) }
 
+  private taken(from: string, to: string, not: { meeting?: number, job?: number | null } = {}): { starts: string, ends: string, gap: number, why: string }[] {
+    const { gap_minutes: gap, time_zone: zone } = this.rules(), ours = new Set(this.all<{ uid: string }>('select uid from meetings').map(m => m.uid)), a = addIso(from, -1), b = addIso(to, 1)
+    return [
+      ...this.meetings(a, b).filter(m => m.state === 'booked' && m.id !== not.meeting).map(m => ({ ...m, gap, why: `${m.title}, ${sayWhen(m.starts, zone)}` })),
+      ...this.holds().filter(h => !(not.job && h.job_id === not.job)).map(h => ({ ...h, gap, why: `${sayWhen(h.starts, zone)} was offered to ${h.person}` })),
+      ...this.busy(a, b).filter(x => !ours.has(x.uid) && !x.all_day).map(x => ({ ...x, gap: 0, why: `"${x.title}" on the calendar, ${sayWhen(x.starts, zone)}` })),
+    ]
+  }
   clashes(starts: string, ends: string, not: { meeting?: number, job?: number | null } = {}): string[] {
-    const rules = this.rules(), zone = rules.time_zone, out: string[] = []
-    for (const m of this.meetings(addIso(starts, -1), addIso(ends, 1))) if (m.state === 'booked' && m.id !== not.meeting && overlaps(m, starts, ends, rules.gap_minutes)) out.push(`${m.title}, ${sayWhen(m.starts, zone)}`)
-    for (const h of this.holds()) if (overlaps(h, starts, ends, rules.gap_minutes) && !(not.job && h.job_id === not.job)) out.push(`${sayWhen(h.starts, zone)} was offered to ${h.person}`)
-    const ours = new Set(this.all<{ uid: string }>('select uid from meetings').map(m => m.uid))
-    for (const b of this.busy(addIso(starts, -1), addIso(ends, 1))) if (!ours.has(b.uid) && !b.all_day && overlaps(b, starts, ends)) out.push(`"${b.title}" on the calendar, ${sayWhen(b.starts, zone)}`)
-    return out
+    return this.taken(starts, ends, not).filter(t => overlaps(t, starts, ends, t.gap)).map(t => t.why)
   }
 
   freeTimes(q: { minutes: number, from?: string, to?: string, limit?: number }): { starts: string, ends: string }[] {
     const rules = this.rules(), zone = rules.time_zone, now = this.clock()
     const first = q.from ? parseWhen(q.from, zone) : new Date(now.getTime() + 60 * 60_000)
     const last = q.to ? (/^\d{4}-\d{2}-\d{2}$/.test(q.to.trim()) ? parseWhen(addDays(q.to.trim(), 1), zone) : parseWhen(q.to, zone)) : new Date(now.getTime() + 8 * 86_400_000)
-    const out: { starts: string, ends: string }[] = []
+    const out: { starts: string, ends: string }[] = [], taken = this.taken(first.toISOString(), last.toISOString())
     for (let day = localDate(first, zone); day <= localDate(last, zone) && out.length < (q.limit ?? 40); day = addDays(day, 1)) {
-      if (!rules.meet_days.includes(weekday(day)) || rules.days_off.includes(day)) continue
-      const close = wallToUtc(day, rules.meet_until, zone).getTime()
-      for (let t = wallToUtc(day, rules.meet_from, zone).getTime(); t + q.minutes * 60_000 <= close; t += rules.start_on * 60_000) {
+      const open = hoursOn(rules, day)
+      if (!open) continue
+      const close = wallToUtc(day, open.until, zone).getTime()
+      for (let t = wallToUtc(day, open.from, zone).getTime(); t + q.minutes * 60_000 <= close; t += rules.start_on * 60_000) {
         if (t < first.getTime() || t <= now.getTime() || t + q.minutes * 60_000 > last.getTime()) continue
         const starts = new Date(t).toISOString(), ends = new Date(t + q.minutes * 60_000).toISOString()
-        if (this.clashes(starts, ends).length === 0) out.push({ starts, ends })
+        if (!taken.some(x => overlaps(x, starts, ends, x.gap))) out.push({ starts, ends })
         if (out.length >= (q.limit ?? 40)) break
       }
     }
@@ -402,11 +407,13 @@ export class Hunt {
   }
 
   outsideHours(starts: string, ends: string): string[] {
-    const rules = this.rules(), zone = rules.time_zone, day = localDate(new Date(starts), zone), out: string[] = []
-    if (!rules.meet_days.includes(weekday(day))) out.push(`${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekday(day)]} is not a day they take interviews`)
-    if (rules.days_off.includes(day)) out.push(`${day} is a day off`)
-    if (new Date(starts) < wallToUtc(day, rules.meet_from, zone)) out.push(`it starts before ${rules.meet_from}, the earliest they take interviews`)
-    if (new Date(ends) > wallToUtc(day, rules.meet_until, zone)) out.push(`it ends after ${rules.meet_until}`)
+    const rules = this.rules(), zone = rules.time_zone, day = localDate(new Date(starts), zone), open = hoursOn(rules, day)
+    const name = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekday(day)]!
+    if (rules.days_off.includes(day)) return [`${day} is a day off`]
+    if (!open) return [`${name} is not a day they take interviews`]
+    const out: string[] = []
+    if (new Date(starts) < wallToUtc(day, open.from, zone)) out.push(`it starts before ${open.from}, the earliest they take interviews on a ${name}`)
+    if (new Date(ends) > wallToUtc(day, open.until, zone)) out.push(`it ends after ${open.until}, when they're done on a ${name}`)
     return out
   }
 

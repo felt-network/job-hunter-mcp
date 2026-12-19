@@ -12,7 +12,7 @@ import type { CalendarSync, Vault } from './calendar/sync.ts'
 import { EVENT_KINDS, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
-import { rulesSchema } from './rules.ts'
+import { changeSchema } from './rules.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
 export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, get?: typeof fetch }
@@ -60,7 +60,7 @@ export function webServer(o: WebOptions): Server {
   }
 
   const actions: Record<string, (body: unknown) => unknown> = {
-    rules: b => hunt.setRules(rulesSchema.partial().parse(b)),
+    rules: b => hunt.setRules(changeSchema.parse(b)),
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
     reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
     drop_ask: b => hunt.dropAsk(id.parse(b).id),

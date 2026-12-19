@@ -2,10 +2,11 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { sameHours } from './rules.ts'
 
 export const homeDir = (): string => process.env.JOB_HUNTER_HOME ?? join(homedir(), '.job-hunter')
 
-const MIGRATIONS = [`
+const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [`
 create table jobs (
   id integer primary key, company text not null, company_key text not null, role text not null, url text, posting_key text,
   source text, place text, remote integer, pay_min integer, pay_max integer, pay_currency text, pay_per text,
@@ -46,7 +47,12 @@ alter table asks add column to_whom text;
 alter table asks add column draft text;
 update asks set kind = 'apply' where choices = '["Apply","Skip"]';
 update asks set kind = 'sent_unasked' where choices = '["That''s fine","Always ask me first"]';
-`]
+`, (db) => {
+  const row = db.prepare('select value from settings where key = ?').get('rules') as { value: string } | undefined
+  if (!row) return
+  const { meet_from, meet_until, meet_days, ...rules } = JSON.parse(row.value)
+  db.prepare('update settings set value = ? where key = ?').run(JSON.stringify({ ...rules, hours: sameHours(meet_days, meet_from, meet_until) }), 'rules')
+}]
 
 export type Db = DatabaseSync
 
@@ -59,7 +65,7 @@ export function openDb(path: string): Db {
   try {
     const at = (db.prepare('pragma user_version').get() as { user_version: number }).user_version
     if (at > MIGRATIONS.length) throw new Error(`This data was written by a newer job-hunter-mcp (data version ${at}, this one knows ${MIGRATIONS.length}). Update job-hunter-mcp.`)
-    for (const sql of MIGRATIONS.slice(at)) db.exec(sql)
+    for (const m of MIGRATIONS.slice(at)) { if (typeof m === 'string') db.exec(m); else m(db) }
     db.exec(`pragma user_version = ${MIGRATIONS.length}`)
     db.exec('commit')
   }

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { openDb } from '../src/db.ts'
+import { fillDemo } from '../src/demo.ts'
+import { Hunt } from '../src/hunt.ts'
 import { localTime, parseWhen, wallToUtc } from '../src/time.ts'
 import { aHunt, ZONE } from './helpers.ts'
 
@@ -12,7 +18,7 @@ test('a clock time becomes the right moment on both sides of the clocks changing
 })
 test('free times keep to the hours, the days and the half hours, and leave a gap around what is booked', () => {
   const { hunt } = aHunt()
-  hunt.setRules({ meet_from: '10:00', meet_until: '13:00', gap_minutes: 15 })
+  hunt.setRules({ hours: { thu: { from: '10:00', until: '13:00' } }, gap_minutes: 15 })
   hunt.book({ title: 'Acme', starts: '2026-03-05T11:00', minutes: 30, who: 'agent' })
   const at = hunt.freeTimes({ minutes: 30, from: '2026-03-05', to: '2026-03-05' }).map(f => localTime(new Date(f.starts), ZONE))
   assert.deepEqual(at, ['10:00', '12:00', '12:30'])
@@ -40,4 +46,30 @@ test('something on the calendar blocks a time, but an all-day entry does not', (
   hunt.setBusy('mine', [{ uid: 'a', title: 'Dentist', starts: '2026-03-05T18:00:00.000Z', ends: '2026-03-05T19:00:00.000Z', all_day: 0 }, { uid: 'b', title: 'Birthday', starts: '2026-03-06T07:00:00.000Z', ends: '2026-03-07T07:00:00.000Z', all_day: 1 }])
   assert.throws(() => hunt.book({ title: 'Acme', starts: '2026-03-05T11:30', minutes: 30, who: 'agent' }), /Dentist/)
   assert.equal(hunt.book({ title: 'Acme', starts: '2026-03-06T11:30', minutes: 30, who: 'agent' }).state, 'booked')
+})
+test('a day with shorter hours keeps its afternoon, and the other days keep theirs', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ hours: { wed: { from: '10:00', until: '12:30' } } })
+  const last = (day: string) => localTime(new Date(hunt.freeTimes({ minutes: 30, from: day, to: day }).at(-1)!.starts), ZONE)
+  assert.deepEqual([last('2026-03-10'), last('2026-03-11')], ['16:30', '12:00'])
+  assert.throws(() => hunt.book({ title: 'Acme', starts: '2026-03-11T13:30', minutes: 60, who: 'agent' }), /done on a Wednesday/)
+  assert.throws(() => hunt.holdTimes({ person: 'Ana', slots: [{ starts: '2026-03-11T13:30', minutes: 30 }] }), /done on a Wednesday/)
+})
+test('hours saved before each day had its own carry over', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'jh-')), 'hunt.db'), old = openDb(path), { hours: _, ...rules } = new Hunt(old).setRules({ name: 'Sam', days_off: ['2026-12-25'] })
+  old.prepare('update settings set value = ? where key = ?').run(JSON.stringify({ ...rules, meet_from: '11:00', meet_until: '15:00', meet_days: [2, 6] }), 'rules')
+  old.exec('pragma user_version = 2'); old.close()
+  const db = openDb(path), now = new Hunt(db).rules()
+  assert.deepEqual(now.hours, { sun: null, mon: null, tue: { from: '11:00', until: '15:00' }, wed: null, thu: null, fri: null, sat: { from: '11:00', until: '15:00' } })
+  assert.deepEqual([now.name, now.days_off], ['Sam', ['2026-12-25']])
+  db.close()
+})
+test('the made-up hunt opens on any day of the year, with nothing on an afternoon she keeps free', () => {
+  for (let i = 0; i < 366; i += 3) {
+    const { hunt } = aHunt(new Date(Date.UTC(2026, 10, 20 + i, 18)).toISOString())
+    fillDemo(hunt)
+    const rows = [...hunt.meetings('2026-01-01T00:00:00.000Z', '2029-01-01T00:00:00.000Z').filter(m => m.state === 'booked'), ...hunt.holds()]
+    assert.equal(rows.length, 4)
+    for (const x of rows) assert.deepEqual(hunt.outsideHours(x.starts, x.ends), [])
+  }
 })

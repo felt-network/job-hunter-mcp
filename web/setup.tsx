@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
+import type { DayKey } from '../src/time.ts'
 import { act, count, type Rules, type Setup as SetupData, since, type State, useAct, useData } from './lib.ts'
 import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } from './ui.tsx'
 
@@ -73,14 +74,27 @@ function CalendarPart({ s, now }: { s: SetupData, now: string }) {
   )
 }
 
-const DAYS: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']]
+const DAYS: [DayKey, string][] = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']]
+function WeekHours({ r }: { r: Rules }) {
+  const [week, setWeek] = useState(() => DAYS.map(([k, name]) => ({ k, name, on: r.hours[k] !== null, ...(r.hours[k] ?? { from: '10:00', until: '17:00' }) })))
+  const put = (k: DayKey, x: Partial<typeof week[number]>) => setWeek(week.map(d => (d.k === k ? { ...d, ...x } : d)))
+  const on = week.filter(d => d.on), lead = on[0], uneven = on.some(d => d.from !== lead!.from || d.until !== lead!.until)
+  return (
+    <div class="week-hours">
+      <ul>{week.map(d => (
+        <li><label class="daybox"><input type="checkbox" name={`${d.k}_on`} checked={d.on} onChange={e => put(d.k, { on: e.currentTarget.checked })} /><span>{d.name}</span></label>
+          {d.on ? <span class="from-to"><input type="time" name={`${d.k}_from`} aria-label={`${d.name}, not before`} value={d.from} onInput={e => put(d.k, { from: e.currentTarget.value })} required /><span>to</span><input type="time" name={`${d.k}_until`} aria-label={`${d.name}, over by`} value={d.until} onInput={e => put(d.k, { until: e.currentTarget.value })} required /></span> : <span class="mute">No interviews</span>}</li>))}</ul>
+      {uneven && lead && <button type="button" class="link" onClick={() => setWeek(week.map(d => (d.on ? { ...d, from: lead.from, until: lead.until } : d)))}>Make them all the same as {lead.name}</button>}
+    </div>
+  )
+}
 const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean)
 function RulesPart({ r }: { r: Rules }) {
   const { run, busy, problem } = useAct(), [done, setDone] = useState(false)
   const save = (e: Event) => {
-    const f = new FormData(e.currentTarget as HTMLFormElement), d = formData(e)
+    const d = formData(e)
     void run('rules', {
-      name: d.name, time_zone: d.time_zone, meet_from: d.meet_from, meet_until: d.meet_until, meet_days: f.getAll('meet_days').map(Number), days_off: lines(d.days_off!), start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes), alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number),
+      name: d.name, time_zone: d.time_zone, hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])), days_off: lines(d.days_off!), start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes), alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number),
       pay_floor: d.pay_floor ? Number(d.pay_floor.replace(/[^\d]/g, '')) : null, per_company: Number(d.per_company), company_days: Number(d.company_days), titles: lines(d.titles!), skip_words: lines(d.skip_words!), places: lines(d.places!), remote: d.remote, never: lines(d.never!), notes: lines(d.notes!),
       agent_applies: d.agent_applies, agent_replies: d.agent_replies, agent_books: d.agent_books,
     }).then((x) => { if (x) { setDone(true); setTimeout(() => setDone(false), 2500) } })
@@ -94,10 +108,10 @@ function RulesPart({ r }: { r: Rules }) {
           <div class="pair"><Area label="Where you can work" name="places" defaultValue={r.places.join('\n')} rows={3} hint="As postings write it: United States, Chicago. Empty means anywhere" /><Area label="Never apply to" name="never" defaultValue={r.never.join('\n')} rows={3} hint="Company names, one on each line" /></div>
           <div class="pair"><Pick label="Remote" name="remote" value={r.remote} options={[['any', 'Doesn\'t matter'], ['prefer', 'Remote first'], ['only', 'Remote only']]} /><Field label="Lowest yearly pay" name="pay_floor" inputMode="numeric" defaultValue={r.pay_floor === null ? '' : String(r.pay_floor)} hint="Empty means no floor" /></div>
           <div class="pair"><Field label="Most applications to one company" name="per_company" type="number" min={1} max={50} defaultValue={String(r.per_company)} /><Field label="Within this many days" name="company_days" type="number" min={1} max={3650} defaultValue={String(r.company_days)} /></div></fieldset>
-        <fieldset><legend>When you can talk</legend><div class="days" role="group" aria-label="Days">{DAYS.map(([n, d]) => <label class="chip"><input type="checkbox" name="meet_days" value={n} defaultChecked={r.meet_days.includes(n)} /><span>{d}</span></label>)}</div>
+        <fieldset><legend>When you can talk</legend><WeekHours r={r} />
           <Area label="Days off" name="days_off" defaultValue={r.days_off.join('\n')} rows={2} hint="Dates like 2026-12-25, one on each line. You can also press Day off on the calendar" />
-          <div class="pair three"><Field label="Not before" name="meet_from" type="time" defaultValue={r.meet_from} required /><Field label="Over by" name="meet_until" type="time" defaultValue={r.meet_until} required /><Pick label="Start on" name="start_on" value={String(r.start_on)} options={[['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]} /></div>
-          <div class="pair three"><Field label="Minutes free around each" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /><Field label="Pop-ups, minutes before" name="alerts" defaultValue={r.alerts.join(', ')} /><Field label="Time zone" name="time_zone" defaultValue={r.time_zone} required /></div></fieldset>
+          <div class="pair"><Pick label="Start on" name="start_on" value={String(r.start_on)} options={[['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]} /><Field label="Minutes free around each" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /></div>
+          <div class="pair"><Field label="Pop-ups, minutes before" name="alerts" defaultValue={r.alerts.join(', ')} /><Field label="Time zone" name="time_zone" defaultValue={r.time_zone} required /></div></fieldset>
         <fieldset><legend>Anything else</legend><Field label="Your first name" name="name" defaultValue={r.name} /><Area label="Things your agent should remember" name="notes" defaultValue={r.notes.join('\n')} rows={4} hint="One on each line" /></fieldset>
         <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save your rules</button>{done && <span role="status">Saved</span>}</div>
       </form></section>
