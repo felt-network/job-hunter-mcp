@@ -88,6 +88,7 @@ Which jobs get a person to write back, whether the noes come after the first tal
 Agents forget, repeat themselves and sound sure. These checks are the program's own, so your agent can't talk its way past them:
 
 - **The same job twice, or one more than your limit for a company:** it answers "stop".
+- **A job that won't sponsor a visa, if you need one:** it's left out before you see it. The ones that say they do come first, and where the posting doesn't say, it tells you to ask.
 - **A meeting outside your hours or on top of something else:** it isn't booked unless you've said yes. A time you've offered one person is held until they pick.
 - **An application with no sign it arrived:** it's marked as doubtful, for you to look at.
 - **A pay answer that gives away the least you'd take:** it isn't saved.

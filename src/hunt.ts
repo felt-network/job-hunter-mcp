@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
+import { sponsors } from './sponsor.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
 import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn, goThere } from './text.ts'
@@ -446,6 +447,10 @@ export class Hunt {
     const pay = n.pay_max ?? same?.pay_max ?? undefined, per = n.pay_per ?? same?.pay_per ?? 'year'
     const home = this.homeState(), closed = home && same?.description ? shutsOut(same.description, home) : null
     if (closed) worse('ask', `They don't seem to hire where the person lives, ${home}: "${closed.slice(0, 300)}"`)
+    const visa = rules.needs_sponsor && same?.description ? sponsors(same.description, rules.needs_sponsor) : null
+    if (visa?.says === 'no') worse('stop', `They won't sponsor a visa, and the person needs one: "${visa.line.slice(0, 300)}"`)
+    else if (visa) reasons.push(`On sponsoring a visa they say: "${visa.line.slice(0, 300)}"`)
+    else if (rules.needs_sponsor) reasons.push('The posting doesn\'t say whether they sponsor visas. Say it on the form where it asks, and have the person ask in the first message, before any interview.')
     const low = this.underFloor(pay, per)
     if (low) worse('ask', low)
     if (rules.agent_applies === 'never') worse('ask', 'The person sends applications themselves, so don\'t fill in or send this form. Save the job with fit and fit_why, and put what the form asks, answered, in hand_over: they copy it from their dashboard, with the link, and press Submit.')

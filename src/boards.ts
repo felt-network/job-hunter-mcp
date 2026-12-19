@@ -3,6 +3,7 @@ import { basicAnswer, boxFor } from './basics.ts'
 import { type Everyone, type Ask, asks, searchWorkable } from './workable.ts'
 import { closeness } from './closest.ts'
 import { notOnResume } from './named.ts'
+import { sponsors } from './sponsor.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
@@ -224,6 +225,7 @@ function lookedFor(get: Fetch, list: Ask[], days: number, further: boolean, stop
 }
 export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { asked: number, jobs: number, days: number, trouble: string | null } | null }
 const FEW = 5
+export const NO_VISA = 'won\'t sponsor a visa'
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
   if (l.posted) hunt.db.prepare('update jobs set posted = ? where posting_key = ? and posted is not ?').run(l.posted, l.key, l.posted)
@@ -258,7 +260,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
-  const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
+  const visa = hunt.rules().needs_sponsor, willing = (l: Listing): boolean => visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'yes'
+  const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; const refused = !no && visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'no'; if (refused) out.left_out[NO_VISA] = (out.left_out[NO_VISA] ?? 0) + 1; return no || refused }
   const take = (l: Listing, rank: number, wider: boolean) => {
     const shut = hunt.shut(l.company, l.role, l.text)
     if (q.since && l.posted && l.posted < q.since) out.left_out['older'] = (out.left_out['older'] ?? 0) + 1
@@ -346,12 +349,12 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
     const lacks = new Map([...ranked.map(r => r.l), ...out.still].map(l => [l.key, l.text ? notOnResume(resume.text, l.text) : []]))
     for (const l of [...ranked.map(r => r.l), ...out.still]) l.lacks = lacks.get(l.key)!
-    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l) * fade(l)
+    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l) * fade(l) * (willing(l) ? 1.6 : 1)
     out.by_resume = true
     ranked.sort((a, b) => stale(a.l) - stale(b.l) || Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
     out.still.sort((a, b) => stale(a) - stale(b) || of(b) - of(a))
   }
-  else ranked.sort((a, b) => stale(a.l) - stale(b.l) || a.rank - b.rank || tried(a.l) - tried(b.l) || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
+  else ranked.sort((a, b) => stale(a.l) - stale(b.l) || a.rank - b.rank || Number(willing(b.l)) - Number(willing(a.l)) || tried(a.l) - tried(b.l) || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
   if (!q.again) {
     const most = hunt.rules().per_company, at = new Map<string, number>(), held = new Map<string, number>()
     const room = (l: Listing): boolean => { const k = companyKey(l.company), n = (at.get(k) ?? 0) + 1; at.set(k, n); if (n > most) held.set(l.company, (held.get(l.company) ?? 0) + 1); return n <= most }

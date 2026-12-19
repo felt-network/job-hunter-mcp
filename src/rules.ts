@@ -26,6 +26,7 @@ export const rulesShape = {
   skip_words: z.array(z.string()).describe('A posting whose title has one of these is left out'),
   places: z.array(z.string()).describe('Where they can work, as words found in a posting\'s location: "United States", "Utah". A country beside a state or city means remote in the country, in person only in the state or city'),
   remote: z.enum(['only', 'prefer', 'any']).describe('only: remote postings only. prefer: remote first. any: no preference'),
+  needs_sponsor: z.enum(['transfer', 'new']).nullable().describe('Only when they need an employer to sponsor their work visa. transfer: they hold one now, like an H-1B, and a new employer has to take it over. new: it would be their first. null when they don\'t need one. Jobs whose posting refuses are then left out'),
   never: z.array(z.string()).describe('Companies never to apply to'),
   agent_applies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each application after their yes. itself: you send them without asking. never: the person sends them all, and you find, check and prepare. Use never if you have no browser to fill in forms with'),
   agent_replies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each reply after they approve the words. itself: you answer people without asking. never: you write, the person sends. Use never if you can\'t send email or texts as them'),
@@ -44,6 +45,6 @@ export const sameHours = (days: number[], from: string, until: string): Rules['h
 
 export const firstRules = (timeZone: string): Rules => ({
   name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '09:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
-  pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', never: [],
+  pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', needs_sponsor: null, never: [],
   agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', notes: [],
 })

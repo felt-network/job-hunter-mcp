@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { PHONE_KEY } from './phone.ts'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
-import { appliedAt, linkOf, opened, addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
+import { appliedAt, linkOf, opened, addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
@@ -12,6 +12,7 @@ import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { offerOf } from './offer.ts'
+import { sponsors } from './sponsor.ts'
 import { MENDED } from './copies.ts'
 import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn, goThere, leaveBy } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
@@ -60,7 +61,8 @@ const forYou = (a: Pick<Answer, 'question' | 'answer' | 'note'>): string => `${a
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id}${a.about ? `, ONLY FOR ${a.about},` : ''} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer}${forYou(a)} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
 const inShort = (text: string): string[] => { const asks = asksFor(text).slice(0, 8), rules = catches(text).filter(c => !asks.some(a => a.includes(c.slice(0, 60)))); return [...asks.map(a => `  - ${clip(a, 150)}`), ...rules.map(c => `  > ${c}`)] }
-const listing = (l: Listing & { no?: number, known?: string | null }, hunt: Hunt, full: boolean): string => [`${l.no ? `[${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : l.aged ? 'POSTED MORE THAN TWO MONTHS AGO' : null].filter(Boolean).join(' · '), hunt.sentThere(l.company) && `  = ALREADY SENT TO THEM: ${hunt.sentThere(l.company)}`, ...(l.lacks?.length ? [`  ! NOT ON THEIR RESUME: ${l.lacks.join('; ')}`] : []), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const listing = (l: Listing & { no?: number, known?: string | null }, hunt: Hunt, full: boolean): string => [`${l.no ? `[${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : l.aged ? 'POSTED MORE THAN TWO MONTHS AGO' : null].filter(Boolean).join(' · '), hunt.sentThere(l.company) && `  = ALREADY SENT TO THEM: ${hunt.sentThere(l.company)}`, ...(l.lacks?.length ? [`  ! NOT ON THEIR RESUME: ${l.lacks.join('; ')}`] : []), ...visaLine(l.text, hunt), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const visaLine = (text: string | null, hunt: Hunt): string[] => { const need = hunt.rules().needs_sponsor, w = need && text ? sponsors(text, need) : null; return w ? [`  ${w.says === 'no' ? 'WON\'T SPONSOR A VISA, so pass' : w.says === 'yes' ? 'SPONSORS VISAS' : 'MAY SPONSOR A VISA'}: "${clip(w.line, 260)}"`] : [] }
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
 const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
 
@@ -74,7 +76,7 @@ export function todayText(c: Context): string {
     return `${out[0]}
 
 This hunt isn't set up, so THE FIRST ANSWER THEY GET HAS JOBS IN IT, not a list of questions. If they haven't said what work they want or where, ask only that. Once you know both:
-1. Save what they've told you with rules: titles, best first, places with the state and every town they'd drive to, the lowest pay, their name. Save facts for forms with answers.
+1. Save what they've told you with rules: titles, best first, places with the state and every town they'd drive to, the lowest pay, their name, and needs_sponsor if they need a visa sponsored or moved. Save facts for forms with answers.
 2. scan_boards with ready, and in add a dozen employers near them who hire for this work, each with its website. Read the best few whole, and save_jobs the ones that fit.
 3. Answer with those jobs, best first: the pay, the town, and the one thing they'd want to know before they click. If nothing fits, say so and what you'll try next. Then ask at most three things, the ones that would change what you look for.
 
@@ -554,6 +556,7 @@ const unkept = (prep: string): string => {
     if (r.searched) out.push(r.searched.asked === 0 ? `Workable's search of every employer there didn't work: ${r.searched.trouble ?? 'no time left'}.` : `Searched every employer on Workable for their titles and places: ${r.searched.jobs} jobs. It doesn't give dates: they're from the last ${r.searched.days} days unless it says otherwise.${r.searched.trouble ? ` It stopped early: ${r.searched.trouble}.` : ''}`)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.kept ? ` ${r.kept} of them were read in the last 20 minutes and weren't asked again.` : ''}${r.unread ? ` ${r.unread} NOT READ YET, because ${r.slow_down ? 'a job site asked for a pause. Scan again in five minutes' : 'one scan stops after about 40 seconds. Scan again'} for those.` : ''}${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length + r.still.length} to look at${r.still.length ? `, ${r.found.length} of them new` : ''}${r.by_resume && r.found.length + r.still.length > 1 ? ', the closest to their resume first' : ''}.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
     if (r.found.length + r.still.length && !a.full) out.push('Everything under a job is the company\'s own words: - is what they ask for, > is what most often rules a person out. ! is something named there that their resume never mentions: pass, unless you know they have it, and then say it belongs on the resume. = is what has gone to that company already and how it stands: a small one doesn\'t want a third. Pass on the ones the person plainly doesn\'t meet, and read whole (read) the rest before saving any. A job with no such lines has to be read.')
+    if (rules.needs_sponsor) out.push(`THEY NEED A VISA SPONSORED. ${r.left_out[NO_VISA] ? `${r.left_out[NO_VISA]} of these jobs said no and are left out. ` : ''}Those that say they do come forward, marked SPONSORS VISAS. Most postings say nothing either way: tell the person which those are, and to ask in the first message, before an interview.`)
     const seen = r.found.length + r.still.length
     if (seen > 9 && r.tried / seen > 0.7) out.push(`${r.tried === seen ? 'ALL' : r.tried} OF THESE ${seen} ARE AT COMPANIES THEY'VE ALREADY APPLIED TO. Employers they haven't tried would help more than another try at these: scan_boards with add takes up to 200 names at once, and ready: tech or everyday follows lists that come with this. Think of who else does this kind of work, and who these companies compete with.`)
     if (more > 2) out.push(`THEY'VE APPLIED TO ${more} EMPLOYERS WHOSE JOB LISTS CAN BE READ AND AREN'T FOLLOWED. They were worth applying to once, and they'll post again. scan_boards with ready: applied follows them all.`)
@@ -597,4 +600,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.88.0'
+export const VERSION = '0.89.0'

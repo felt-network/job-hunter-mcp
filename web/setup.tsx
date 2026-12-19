@@ -140,6 +140,7 @@ function Rule({ label, now, solo, save, children }: { label: string, now: string
 }
 
 const MAY: [string, string][] = [['asks', 'Ask me each time'], ['itself', 'Go ahead on its own']]
+const VISA: [string, string][] = [['', 'Not needed'], ['transfer', 'I have a visa, and a new employer has to take it over'], ['new', 'It would be my first one']]
 const REMOTE: [string, string][] = [['any', 'Doesn\'t matter'], ['prefer', 'Remote first'], ['only', 'Remote only']]
 const START: [string, string][] = [['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]
 const named = (of: [string, string][], v: string) => of.find(x => x[0] === v)![1]
@@ -151,6 +152,7 @@ function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
     <section id="rules"><h2>Your rules</h2><p>This program checks them every time. They don't depend on your agent remembering.</p>
       <h3>What you want</h3>
       {many('titles', 'Titles', 'Not said yet', 'Best first, one on each line')}
+      <Rule label="Visa sponsorship" now={named(VISA, r.needs_sponsor ?? '')} save={d => ({ needs_sponsor: (d.needs_sponsor || null) as Rules['needs_sponsor'] })}><Pick label="Do you need an employer to sponsor your work visa?" name="needs_sponsor" value={r.needs_sponsor ?? ''} options={VISA} /><p class="fine">If you do, jobs whose posting says no are left out, and those that say yes come first.</p></Rule>
       <Rule label="Where you can work" now={`${said(r.places, 'Anywhere')}. ${r.remote === 'any' ? 'Remote or not' : named(REMOTE, r.remote)}`} save={d => ({ places: lines(d.places!), remote: d.remote })}><Area label="Places" name="places" defaultValue={r.places.join('\n')} rows={r.places.length + 2} hint="One on each line: United States, Chicago. Both together mean remote anywhere in the country, and in person only in Chicago. Empty means anywhere" /><Pick label="Remote" name="remote" value={r.remote} options={REMOTE} /></Rule>
       <Rule label="Lowest pay" now={floor || 'Any'} save={d => ({ pay_floor: money(d.pay_floor), hourly_floor: money(d.hourly_floor) })}><div class="pair"><Field label="By the year" name="pay_floor" inputMode="numeric" defaultValue={r.pay_floor === null ? '' : String(r.pay_floor)} hint="Empty means any" /><Field label="By the hour" name="hourly_floor" inputMode="decimal" defaultValue={r.hourly_floor === null ? '' : String(r.hourly_floor)} hint="For jobs paid by the hour" /></div></Rule>
       {many('skip_words', 'Skip titles with', 'Nothing skipped', 'One word or phrase on each line')}

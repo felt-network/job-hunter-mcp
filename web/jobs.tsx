@@ -4,6 +4,7 @@ import { ageOf } from '../src/text.ts'
 import { atTime, byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
 import { Hand, YourFile, Match, needsOf, Told } from './match.tsx'
 import { offerOf } from '../src/offer.ts'
+import { sponsors } from '../src/sponsor.ts'
 import { OfferCard } from './offer.tsx'
 import { NewMeeting, Notes } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
@@ -105,6 +106,13 @@ function Verdict({ j, brief }: { j: Job, brief?: boolean }) {
   if (changed(j)) return <><p><b>{FIT_NAME[j.fit!]}, before your change.</b> {j.fit_why}</p>{!brief && <p class="fine">Your agent judges it again next time it runs.</p>}</>
   return <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>
 }
+function Visa({ j, s, brief }: { j: Job, s: State, brief?: boolean }) {
+  const need = s.rules.needs_sponsor
+  if (!need || !j.description || j.applied_at) return null
+  const w = sponsors(j.description, need)
+  if (!w) return <p class="fine">It doesn't say whether they sponsor visas. Ask in your first message.</p>
+  return <p class="visa"><b>{w.says === 'yes' ? 'They sponsor visas.' : w.says === 'no' ? 'They won\'t sponsor a visa.' : 'They may sponsor a visa.'}</b>{!brief && <> "{w.line}"</>}</p>
+}
 function Gaps({ s }: { s: State }) {
   const { run, busy, problem } = useAct(), [open, setOpen] = useState<string | null>(null), shown = s.gaps.filter(g => g.jobs.length > 1).slice(0, 4)
   const say = (g: Gap, have: string | null) => { void run('have_it', { job_id: g.jobs[0]!.id, ask: g.ask, have }).then((r) => { if (r) setOpen(null) }) }
@@ -130,7 +138,7 @@ export function ToDecide({ s }: { s: State }) {
       {s.rules.agent_applies === 'never' && s.has_resume && s.hand.length === 0 && <YourFile />}
       {rows.some(changed) && <p class="fine">You've said something new about yourself, so your agent judges these again next time it runs.</p>}
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Visa j={j} s={s} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
       {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
   </>)
 }
@@ -176,6 +184,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       {j.stage === 'offer' && <ul class="waiting"><OfferCard j={j} s={s} here /></ul>}
       {talks && j.stage !== 'offer' && j.stage !== 'accepted' && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} /></section>}
       <Verdict j={j} />
+      <Visa j={j} s={s} />
       <Match j={j} />
       <Told j={j} open />
       {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
