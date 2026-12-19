@@ -103,22 +103,20 @@ function Together({ list, kind, gone }: { list: State['recent'], kind: string, g
   return each.length === 0 ? null : <li class={`k-${kind}`}><span class="verb">{VERB[kind]}</span><span>{shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a>{twice.has(e.company) && e.role && <span class="mute"> ({e.role.length > 44 ? `${e.role.slice(0, 43).trimEnd()}…` : e.role})</span>}</>)}{each.length > shown.length && <> <button class="link" onClick={() => setAll(true)}>and {each.length - shown.length} more</button></>}</span></li>
 }
 function Feed({ s }: { s: State }) {
-  const [days4, setDays4] = useState(false)
   const days = new Map<string, State['recent']>(), gone = new Set(s.recent.filter(e => e.kind === 'applied' || e.kind === 'skipped').map(e => e.job_id))
   for (const e of s.recent) { const d = dayWord(e.at, s.now); const l = days.get(d); if (l) l.push(e); else days.set(d, [e]) }
   if (days.size === 0) return null
   return (
-    <section aria-labelledby="feed">
-      <h2 id="feed">What's been happening</h2>
-      {[...days].slice(0, days4 ? 4 : 2).map(([d, list]) => (
+    <details class="happened">
+      <summary>What's been happening</summary>
+      {[...days].slice(0, 4).map(([d, list]) => (
         <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.filter(e => !isQuiet(e)).slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}{['applied', 'saved', 'rejected', 'closed', 'skipped'].map(k => <Together key={k} list={list} kind={k} gone={gone} />)}</ul></div>
       ))}
-      {!days4 && days.size > 2 && <p class="earlier"><button class="link" onClick={() => setDays4(true)}>The days before</button></p>}
-    </section>
+    </details>
   )
 }
 
-const AWAY = 20 * 60_000, OLD_NEWS = 3 * 86_400_000, SEEN = 'job-hunter-seen'
+const AWAY = 20 * 60_000, OLD_NEWS = 86_400_000, SEEN = 'job-hunter-seen'
 type Seen = { at: number, from: number }
 function useLastLook(): number | null {
   const [from, setFrom] = useState<number | null>(null)
@@ -140,8 +138,8 @@ function useLastLook(): number | null {
   return from
 }
 const NEWS: [string[], (who: ComponentChildren) => ComponentChildren][] = [
-  [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} got back to you.</>], [['booked', 'moved'], who => <>On your calendar: {who}.</>], [['cancelled'], who => <>Called off: {who}.</>],
-  [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Applied to {who}.</>], [['answered', 'follow_up'], who => <>Wrote to {who}.</>],
+  [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} got back to you.</>], [['cancelled'], who => <>Called off: {who}.</>],
+  [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Applied to {who}.</>],
 ]
 function News({ s }: { s: State }) {
   const from = useLastLook()
@@ -149,6 +147,7 @@ function News({ s }: { s: State }) {
   const start = from || Date.parse(s.now) - 86_400_000, fresh = s.recent.filter(e => e.who !== 'you' && !(e.kind === 'applied' && s.rules.agent_applies === 'never') && e.company && Date.parse(e.logged_at) > start && Date.parse(e.at) > start - OLD_NEWS), at = new Date(start).toISOString()
   const lines = NEWS.map(([kinds, say]) => {
     const each = [...new Map(fresh.filter(e => kinds.includes(e.kind)).map(e => [e.company, e])).values()], shown = each.slice(0, each.length > 4 ? 3 : 4), more = each.length - shown.length
+    if (each.length > 3 && (kinds[0] === 'rejected' || kinds[0] === 'applied')) return <span>{kinds[0] === 'applied' ? `Applied to ${each.length} companies.` : `${each.length} said no.`} </span>
     return each.length === 0 ? null : <span>{say(<>{shown.map((e, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{more > 0 && ` and ${more} more`}</>)} </span>
   }).filter(Boolean)
   return lines.length === 0 ? null : <p class="news"><span class="mute">{from ? `Since you were here ${lower(dayWord(at, s.now))} at ${clock(at)}:` : 'In the last day:'}</span> {lines}</p>
@@ -161,8 +160,8 @@ function InPlay({ s }: { s: State }) {
   const owed = new Map(s.owed.map(o => [o.job.id, o])), asked = new Set(s.unsettled.map(e => e.job.id)), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m])), task = new Map([...s.tasks].reverse().map(t => [t.job.id, t]))
   const turn = (j: Job) => (owed.has(j.id) || task.has(j.id) ? 0 : next.has(j.id) ? 1 : 2), soonest = (j: Job) => owed.get(j.id)?.at ?? task.get(j.id)?.due ?? next.get(j.id)?.starts ?? ''
   const all = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => turn(a) - turn(b) || soonest(a).localeCompare(soonest(b)) || b.last_at.localeCompare(a.last_at))
-  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && !asked.has(j.id) && (j.hear_by ? j.hear_by < dateKey(s.now) : daysSince(j.last_at, s.now) >= SILENT)), rows = all.filter(j => !silent.includes(j))
-  if (all.length === 0) return null
+  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && !asked.has(j.id) && (j.hear_by ? j.hear_by < dateKey(s.now) : daysSince(j.last_at, s.now) >= SILENT)), above = new Set([...s.tasks.map(t => t.job.id), ...s.meetings.slice(0, 7).map(m => m.job_id)]), rows = all.filter(j => !silent.includes(j) && !(above.has(j.id) && !owed.has(j.id)))
+  if (rows.length + silent.length === 0) return null
   const where = (j: Job) => {
     const o = owed.get(j.id), m = next.get(j.id), t = task.get(j.id)
     if (going.has(j.id)) return <span class="mute">Approved, not sent yet</span>
@@ -175,7 +174,7 @@ function InPlay({ s }: { s: State }) {
   }
   return (
     <section class="play" aria-labelledby="play">
-      <h2 id="play">In play</h2>
+      <h2 id="play">{rows.length + silent.length < all.length ? 'Others you\'re talking to' : 'Who you\'re talking to'}</h2>
       {rows.length > 0 && <table class="board"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Where it is</th></tr></thead><tbody>
         {rows.slice(0, 12).map(j => <tr key={j.id}><th scope="row"><a href={`#/jobs/${j.id}`}>{j.company}</a></th><td>{j.role}</td><td>{where(j)}</td></tr>)}
       </tbody></table>}
@@ -199,7 +198,7 @@ function Held({ s }: { s: State }) {
   const who = new Map<string, State['holds']>()
   for (const h of s.holds) { const k = [h.person, h.company && h.person.includes(h.company) ? null : h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
   if (who.size === 0) return null
-  return <section aria-labelledby="held"><h2 id="held">Offered, not booked yet</h2><p class="fine">They haven't picked yet. Press the one they choose.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}{times.some(h => h.notes) && <><br /><a href={`#/jobs/${times[0]!.job_id}`}>Your notes</a></>}</span><span>{times.map(h => <button class="link" key={h.id} onClick={() => setOpen(h)}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span></li>)}</ul>{open && <KeptFree h={open} onClose={() => setOpen(null)} />}</section>
+  return <section aria-labelledby="held"><h2 id="held">Offered, not booked yet</h2><p class="fine">They're choosing. When they tell you which, press it.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}{times.some(h => h.notes) && <><br /><a href={`#/jobs/${times[0]!.job_id}`}>Your notes</a></>}</span><span>{times.map(h => <button class="link" key={h.id} onClick={() => setOpen(h)}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span></li>)}</ul>{open && <KeptFree h={open} onClose={() => setOpen(null)} />}</section>
 }
 
 function Waiting({ s }: { s: State }) {
@@ -208,8 +207,7 @@ function Waiting({ s }: { s: State }) {
   const week = i.weeks.at(-1)!
   return (
     <section class="numbers" aria-label="The hunt in numbers">
-      <p><b>{week.sent}</b> sent this week</p><p><b>{s.counts.waiting.toLocaleString()}</b> waiting to hear</p>{s.counts.quiet > 0 && <p><b>{s.counts.quiet.toLocaleString()}</b> gone quiet</p>}<p><b>{i.forward}</b> got a person to write back</p><p><b>{i.interviews}</b> reached an interview</p>
-      <a href="#/working">What's working</a>
+      <p>{list([`${week.sent.toLocaleString()} sent this week`, `${s.counts.waiting.toLocaleString()} waiting to hear`, ...(i.interviews > 0 ? [`${i.interviews.toLocaleString()} reached an interview`] : [])])}. <a href="#/working">See what's working</a></p>
       {!s.demo && <p class="read">{s.mail_read === null ? 'Your agent hasn\'t read your email yet, so replies and rejections may be missing. Ask it to, in your chat.' : daysSince(s.mail_read, s.now) >= 3 ? `Your mailbox was last read ${since(s.mail_read, s.now)} ago, so something may be missing. Ask your agent to read it.` : `Counted from your mailbox, read ${since(s.mail_read, s.now) === 'just now' ? 'just now' : `${since(s.mail_read, s.now)} ago`}.`}</p>}
     </section>
   )
@@ -266,7 +264,27 @@ const foldedOnes = (s: State, quick: State['asks']): State['asks'] => {
 const writing = (a: State['asks'][number]): boolean => a.kind === 'question' && a.choices === null && atLength(a.question)
 const jobsAsking = (s: State, quick = quickOnes(s)): (number | string)[] => [...new Set([...s.tasks.map(t => t.job.id), ...(quick.length ? ['quick'] : []), ...s.asks.filter(a => a.kind !== 'apply' && !quick.includes(a)).map(a => single(a)?.id ?? `a${a.id}`), ...overdue(s).map(o => o.job.id), ...s.unfinished.map(m => m.job_id ?? `m${m.id}`)])]
 const cards = (s: State): number => jobsAsking(s).length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
-export const yoursNow = (s: State): number => cards(s) + Number(s.to_decide.total > 0)
+const things = (s: State): number => s.tasks.length + s.asks.filter(a => a.kind !== 'apply').length + overdue(s).length + s.unfinished.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
+export const yoursNow = (s: State): number => things(s) + Number(s.to_decide.total > 0)
+
+const list = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+const small = (t: string): string => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t)
+const taskFor = (t: State['tasks'][number]): string => `${small(t.what)}${t.what.includes(t.job.company) ? '' : `, for ${t.job.company}`}`
+function dueToday(s: State): string[] {
+  const today = dateKey(s.now), late = overdue(s), draft = s.asks.filter(a => a.kind === 'reply'), who = [...new Set([...draft.map(a => a.jobs[0]?.company ?? a.to_whom ?? 'Someone'), ...late.map(o => o.job.company)])]
+  return [
+    ...s.meetings.filter(m => dateKey(m.starts) === today).map(m => `${m.title} at ${clock(m.starts)}`),
+    ...s.tasks.filter(t => t.due && dateKey(t.due) <= today).map(t => `${taskFor(t)} (${t.due! < s.now ? 'was due' : 'due'} ${dateKey(t.due!) === today ? 'at' : lower(dayWord(t.due!, s.now))}${dateKey(t.due!) === today ? ` ${clock(t.due!)}` : ''})`),
+    ...who.map(w => `an answer to ${w}`),
+  ]
+}
+function Plan({ s, today }: { s: State, today: string[] }) {
+  if (today.length > 0) return <p class="plan">{list([...today.slice(0, 4), ...(today.length > 4 ? [`${today.length - 4} more`] : [])]).replace(/^./, c => c.toUpperCase())}.{things(s) > today.length && ' The rest can wait.'}</p>
+  const task = s.tasks.filter(t => t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0], meet = s.meetings[0], soon = task && (!meet || task.due! < meet.starts) ? `${taskFor(task).replace(`, for ${task.job.company}`, ` for ${task.job.company}`)}, due ${lower(dayWord(task.due!, s.now))} at ${clock(task.due!)}` : meet ? `${meet.title}, ${lower(dayWord(meet.starts, s.now))} at ${clock(meet.starts)}` : null
+  const others = things(s) - Number(!!task && !!soon?.startsWith(small(task.what)))
+  if (!soon && others === 0) return null
+  return <p class="plan">{soon && <>Next: <b>{soon}</b>. </>}{others > 0 && `${count(others, soon ? 'other thing' : 'thing')} below, for when you have a few minutes.`}</p>
+}
 
 const AT_ONCE = 4
 function GotRight({ s }: { s: State }) {
@@ -283,7 +301,8 @@ export function Today({ s }: { s: State }) {
   const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
   const main = yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
   const empty = !talked(s) && Object.values(s.counts).every(n => n === 0)
-  const say = empty ? 'Let\'s get your hunt going.' : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
+  const today = dueToday(s)
+  const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}nothing is due today.` : `${hi}nothing needs you right now.`
   const quick = quickOnes(s), folded = foldedOnes(s, quick), answered = (d: Done) => setDone([...done.filter(x => x.id !== d.id), d])
   const about: About[] = [
     ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
@@ -302,6 +321,7 @@ export function Today({ s }: { s: State }) {
   return (
     <main class="today" onClick={peek}>
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
+      {!empty && <Plan s={s} today={today} />}
       <News s={s} />
       {empty ? <FirstRun s={s} /> : (
         <>

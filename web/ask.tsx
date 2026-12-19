@@ -12,18 +12,18 @@ export function AskCard({ a, now, here, quick, fold, onDone }: { a: State['asks'
   const at = [...new Set(a.jobs.map(j => j.company))], only = a.kind === 'question' && at.length === 1 && aboutThem(a.question, at[0]!) ? at[0]! : null
   const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
   const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
-  const names = a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>), drop = <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button>
+  const names = a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a>{at.length < a.jobs.length && a.jobs.some(x => x.id !== j.id && x.company === j.company) && ` (${j.role})`}</>), drop = <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Skip this question</button>
   const line = <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class={quick ? '' : 'ink'} disabled={busy}>{quick ? 'Save' : 'Answer'}</button></form>
   if (quick) return (
     <li class="quick"><h3 id={`ask${a.id}`}>{a.question}</h3>
       {choices && !own ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}</div> : line}
-      <p class="fine">{a.jobs.length > 0 && <>{names}. </>}{a.why} {choices && !own && <><button class="link" onClick={() => setOwn(true)}>Say it my way</button> </>}{drop}</p><Problem>{problem}</Problem></li>
+      <p class="fine">{a.jobs.length > 0 && <>{names}. </>}{a.why}</p><p class="fine ways">{choices && !own && <button class="link" onClick={() => setOwn(true)}>Answer in my words</button>}{drop}</p><Problem>{problem}</Problem></li>
   )
   const body = (
     <>
       {a.said.length > 0 ? <><p>You've said since:</p><ul class="said">{a.said.map(x => <li>{x.question}: <b>{x.answer}</b></li>)}</ul><p><button disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>That covers it</button></p></> : <p>{a.why}</p>}
       {choices && !own
-        ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}</div>
+        ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Answer in my words</button>}</div>
         : atLength(a.question) ? <form class="long" onSubmit={(e) => { e.preventDefault(); answer(text) }}><textarea aria-labelledby={`ask${a.id}`} rows={2} value={text} onInput={e => setText(e.currentTarget.value)} required /><div class="row"><button class="ink" disabled={busy}>Save it</button></div></form>
         : line}
       <Problem>{problem}</Problem>
