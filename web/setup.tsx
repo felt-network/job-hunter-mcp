@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { DayKey } from '../src/time.ts'
 import { act, count, type Rules, type Setup as SetupData, since, type State, useAct, useData } from './lib.ts'
 import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } from './ui.tsx'
@@ -89,32 +90,60 @@ function WeekHours({ r }: { r: Rules }) {
   )
 }
 const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean)
-function RulesPart({ r }: { r: Rules }) {
-  const { run, busy, problem } = useAct(), [done, setDone] = useState(false)
-  const save = (e: Event) => {
-    const d = formData(e)
-    void run('rules', {
-      name: d.name, time_zone: d.time_zone, hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])), days_off: lines(d.days_off!), start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes), alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number),
-      pay_floor: d.pay_floor ? Number(d.pay_floor.replace(/[^\d]/g, '')) : null, hourly_floor: d.hourly_floor ? Number(d.hourly_floor.replace(/[^\d.]/g, '')) : null, per_company: Number(d.per_company), company_days: Number(d.company_days), titles: lines(d.titles!), skip_words: lines(d.skip_words!), places: lines(d.places!), remote: d.remote, never: lines(d.never!), notes: lines(d.notes!),
-      agent_applies: d.agent_applies, agent_replies: d.agent_replies, agent_books: d.agent_books,
-    }).then((x) => { if (x) { setDone(true); setTimeout(() => setDone(false), 2500) } })
+const said = (xs: string[], none: string) => (xs.length ? xs.join(', ') : none)
+const atClock = (t: string) => new Date(`2000-01-01T${t}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+const dayName = (d: string) => new Date(`${d}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '')
+const money = (s: string | undefined) => (s ? Number(s.replace(/[^\d.]/g, '')) : null)
+function sayHours(r: Rules): string {
+  const runs: { days: string[], at: string }[] = []
+  for (const [k, name] of DAYS) {
+    const h = r.hours[k], at = h ? `${atClock(h.from)} to ${atClock(h.until)}` : '', last = runs.at(-1)
+    if (last && last.at === at) last.days.push(name); else runs.push({ days: [name], at })
   }
-  const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string) => <Pick label={label} name={name} value={r[name]} options={[['asks', 'Ask me each time'], ['itself', 'Go ahead on its own'], ...(name === 'agent_applies' ? [['never', 'I send them myself']] as [string, string][] : [])]} />
+  return runs.filter(x => x.at).map(x => `${x.days.length > 2 ? `${x.days[0]} to ${x.days.at(-1)}` : x.days.join(' and ')}, ${x.at}`).join('. ') || 'No days chosen'
+}
+
+function DaysOff({ days }: { days: string[] }) {
+  const [list, setList] = useState(days), [next, setNext] = useState('')
+  const add = () => { if (next) { setList([...new Set([...list, next])].sort()); setNext('') } }
+  return <>{list.length > 0 && <ul class="then">{list.map(d => <li key={d}><span>{dayName(d)}</span><button type="button" class="link" onClick={() => setList(list.filter(x => x !== d))}>Remove</button></li>)}</ul>}<input type="hidden" name="days_off" value={[...list, ...(next && !list.includes(next) ? [next] : [])].join('\n')} /><Field label="Add a day" type="date" value={next} onInput={e => setNext(e.currentTarget.value)} /><button type="button" onClick={add} disabled={!next}>Add another</button></>
+}
+
+function Rule({ label, now, save, children }: { label: string, now: string, save: (d: Record<string, string>) => Partial<Record<keyof Rules, unknown>>, children: ComponentChildren }) {
+  const { run, busy, problem } = useAct(), [done, setDone] = useState(false), box = useRef<HTMLDetailsElement>(null)
+  const send = (e: Event) => { void run('rules', save(formData(e))).then((x) => { if (x) { box.current!.open = false; box.current!.querySelector('summary')!.focus(); setDone(true); setTimeout(() => setDone(false), 2500) } }) }
+  return <details class="rule" ref={box}><summary><b>{label}</b><span class="now">{now}</span><span class="change" role={done ? 'status' : undefined}>{done ? 'Saved' : 'Change'}</span></summary><form key={now} onSubmit={send}>{children}<Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form></details>
+}
+
+const MAY: [string, string][] = [['asks', 'Ask me each time'], ['itself', 'Go ahead on its own']]
+const REMOTE: [string, string][] = [['any', 'Doesn\'t matter'], ['prefer', 'Remote first'], ['only', 'Remote only']]
+const START: [string, string][] = [['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]
+const named = (of: [string, string][], v: string) => of.find(x => x[0] === v)![1]
+function RulesPart({ r }: { r: Rules }) {
+  const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string, also: [string, string][] = []) => <Rule label={label} now={named([...MAY, ...also], r[name])} save={d => ({ [name]: d[name] })}><Pick label={label} name={name} value={r[name]} options={[...MAY, ...also]} /></Rule>
+  const many = (name: 'titles' | 'skip_words' | 'never' | 'notes', label: string, none: string, hint: string) => <Rule label={label} now={name === 'notes' && r.notes.length ? r.notes.join('\n') : said(r[name], none)} save={d => ({ [name]: lines(d[name]!) })}><Area label={label} name={name} defaultValue={r[name].join('\n')} rows={Math.min(12, r[name].length + 3)} hint={hint} /></Rule>
+  const floor = [r.pay_floor !== null && `${r.pay_floor.toLocaleString('en-US')} a year`, r.hourly_floor !== null && `${r.hourly_floor.toLocaleString('en-US', Number.isInteger(r.hourly_floor) ? {} : { minimumFractionDigits: 2 })} an hour`].filter(Boolean).join(', or ')
   return (
-    <section id="rules"><h2>Your rules</h2><p>Duplicates, the limit per company, the never list, interview hours and double bookings are checked by this program, not left to your agent's memory.</p>
-      <form onSubmit={save} key={JSON.stringify(r)}>
-        <fieldset><legend>What your agent may do</legend><div class="pair three">{may('agent_applies', 'Send applications')}{may('agent_replies', 'Answer people')}{may('agent_books', 'Book interviews')}</div></fieldset>
-        <fieldset><legend>What you want</legend><div class="pair"><Area label="Titles, best first" name="titles" defaultValue={r.titles.join('\n')} rows={5} hint="One on each line" /><Area label="Skip titles with these words" name="skip_words" defaultValue={r.skip_words.join('\n')} rows={5} hint="One on each line" /></div>
-          <div class="pair"><Area label="Where you can work" name="places" defaultValue={r.places.join('\n')} rows={3} hint="As postings write it: United States, Chicago. Empty means anywhere" /><Area label="Never apply to" name="never" defaultValue={r.never.join('\n')} rows={3} hint="Company names, one on each line" /></div>
-          <div class="pair three"><Pick label="Remote" name="remote" value={r.remote} options={[['any', 'Doesn\'t matter'], ['prefer', 'Remote first'], ['only', 'Remote only']]} /><Field label="Lowest yearly pay" name="pay_floor" inputMode="numeric" defaultValue={r.pay_floor === null ? '' : String(r.pay_floor)} hint="Empty means no floor" /><Field label="Lowest hourly pay" name="hourly_floor" inputMode="decimal" defaultValue={r.hourly_floor === null ? '' : String(r.hourly_floor)} hint="For jobs paid by the hour" /></div>
-          <div class="pair"><Field label="Most applications to one company" name="per_company" type="number" min={1} max={50} defaultValue={String(r.per_company)} /><Field label="Within this many days" name="company_days" type="number" min={1} max={3650} defaultValue={String(r.company_days)} /></div></fieldset>
-        <fieldset><legend>When you can talk</legend><WeekHours r={r} />
-          <Area label="Days off" name="days_off" defaultValue={r.days_off.join('\n')} rows={2} hint="Dates like 2026-12-25, one on each line. You can also press Day off on the calendar" />
-          <div class="pair"><Pick label="Start on" name="start_on" value={String(r.start_on)} options={[['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]} /><Field label="Minutes free around each" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /></div>
-          <div class="pair"><Field label="Pop-ups, minutes before" name="alerts" defaultValue={r.alerts.join(', ')} /><Field label="Time zone" name="time_zone" defaultValue={r.time_zone} required /></div></fieldset>
-        <fieldset><legend>Anything else</legend><Field label="Your first name" name="name" defaultValue={r.name} /><Area label="Things your agent should remember" name="notes" defaultValue={r.notes.join('\n')} rows={4} hint="One on each line" /></fieldset>
-        <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save your rules</button>{done && <span role="status">Saved</span>}</div>
-      </form></section>
+    <section id="rules"><h2>Your rules</h2><p>This program checks them every time. They don't depend on your agent remembering.</p>
+      <h3>What you want</h3>
+      {many('titles', 'Titles', 'Not said yet', 'Best first, one on each line')}
+      <Rule label="Where you can work" now={`${said(r.places, 'Anywhere')}. ${r.remote === 'any' ? 'Remote or not' : named(REMOTE, r.remote)}`} save={d => ({ places: lines(d.places!), remote: d.remote })}><Area label="Places" name="places" defaultValue={r.places.join('\n')} rows={r.places.length + 2} hint="As postings write it, one on each line: United States, Chicago. Empty means anywhere" /><Pick label="Remote" name="remote" value={r.remote} options={REMOTE} /></Rule>
+      <Rule label="Lowest pay" now={floor || 'Any'} save={d => ({ pay_floor: money(d.pay_floor), hourly_floor: money(d.hourly_floor) })}><div class="pair"><Field label="By the year" name="pay_floor" inputMode="numeric" defaultValue={r.pay_floor === null ? '' : String(r.pay_floor)} hint="Empty means any" /><Field label="By the hour" name="hourly_floor" inputMode="decimal" defaultValue={r.hourly_floor === null ? '' : String(r.hourly_floor)} hint="For jobs paid by the hour" /></div></Rule>
+      {many('skip_words', 'Skip titles with', 'Nothing skipped', 'One word or phrase on each line')}
+      {many('never', 'Never apply to', 'Nobody', 'Company names, one on each line')}
+      <Rule label="Same company" now={`At most ${count(r.per_company, 'application')} in ${count(r.company_days, 'day')}`} save={d => ({ per_company: Number(d.per_company), company_days: Number(d.company_days) })}><div class="pair"><Field label="Most applications to one company" name="per_company" type="number" min={1} max={50} defaultValue={String(r.per_company)} /><Field label="Within this many days" name="company_days" type="number" min={1} max={3650} defaultValue={String(r.company_days)} /></div></Rule>
+      <h3>What your agent may do</h3>
+      {may('agent_applies', 'Send applications', [['never', 'I send them myself']])}{may('agent_replies', 'Answer people')}{may('agent_books', 'Book interviews')}
+      <h3>When you can talk</h3>
+      <Rule label="Hours" now={sayHours(r)} save={d => ({ hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])) })}><WeekHours r={r} /></Rule>
+      <Rule label="Days off" now={said(r.days_off.map(dayName), 'None')} save={d => ({ days_off: lines(d.days_off!) })}><DaysOff days={r.days_off} /></Rule>
+      <Rule label="Around each one" now={`Start on ${named(START, String(r.start_on)).toLowerCase()}, ${count(r.gap_minutes, 'minute')} free before and after`} save={d => ({ start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes) })}><div class="pair"><Pick label="Start on" name="start_on" value={String(r.start_on)} options={START} /><Field label="Minutes free before and after" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /></div></Rule>
+      <Rule label="Pop-ups" now={r.alerts.length ? `${r.alerts.join(' and ')} minutes before` : 'None'} save={d => ({ alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number) })}><Field label="Minutes before" name="alerts" defaultValue={r.alerts.join(', ')} hint="More than one is fine: 30, 10" /></Rule>
+      <Rule label="Time zone" now={r.time_zone.replace(/_/g, ' ')} save={d => ({ time_zone: d.time_zone })}><Field label="Time zone" name="time_zone" defaultValue={r.time_zone} required list="zones" /><datalist id="zones">{Intl.supportedValuesOf('timeZone').map(z => <option value={z} />)}</datalist></Rule>
+      <h3>About you</h3>
+      <Rule label="First name" now={r.name || 'Not said yet'} save={d => ({ name: d.name })}><Field label="First name" name="name" defaultValue={r.name} /></Rule>
+      {many('notes', 'Things to remember', 'Nothing yet', 'Anything your agent should keep in mind, one on each line')}
+    </section>
   )
 }
 
@@ -152,6 +181,6 @@ function DataPart({ s }: { s: SetupData }) {
 export function Setup({ s, part }: { s: State, part: string | null }) {
   const { data, error } = useData<SetupData>('/api/setup'), ready = data !== null
   useEffect(() => { if (part && ready) document.getElementById(part)?.scrollIntoView() }, [part, ready])
-  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <><Connect s={data} /><CalendarPart s={data} now={s.now} /><RulesPart r={s.rules} /><BoardsPart s={data} /><DataPart s={data} /></>}</main>
+  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{!s.set_up && <Connect s={data} />}<RulesPart r={s.rules} /><CalendarPart s={data} now={s.now} /><BoardsPart s={data} />{s.set_up && <Connect s={data} />}<DataPart s={data} /></>}</main>
 }
 export { Copy }
