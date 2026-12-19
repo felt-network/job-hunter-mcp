@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Stage } from '../src/hunt.ts'
 import { sayRead } from '../src/text.ts'
 import { type DayKey, type Stretch, stretches } from '../src/time.ts'
-import { act, count, type Rules, type Setup as SetupData, since, STAGE_NAME, type State, useAct, useData } from './lib.ts'
+import { act, clock, count, monthDay, type Rules, send, type Setup as SetupData, since, STAGE_NAME, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } from './ui.tsx'
 
 export const PACKAGE = 'https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz'
@@ -195,24 +195,34 @@ function DataPart({ s }: { s: SetupData }) {
       if (look) { setFound({ name, text, r }); setSaid(null) } else { setFound(null); setSaid(`${count(r.made, 'job')} brought in.`) }
     } catch (e) { setSaid(null); setFound(null); setProblem((e as Error).message) }
   }
+  const [old, setOld] = useState<{ file: File, jobs: number, meetings: number, taken: string | null, here: number } | null>(null)
+  const putBack = async (file: File, look: boolean) => {
+    setProblem(null)
+    try {
+      const r = await send<{ jobs: number, meetings: number, taken: string | null, here: number, was: string | null }>(`/api/restore${look ? '?look' : ''}`, file)
+      if (look) { setOld({ file, ...r }); setSaid(null) } else { setOld(null); setSaid(`Done. ${count(r.jobs, 'job')} and everything with them are back.${r.was ? ` What was here before is kept in ${r.was}` : ''}`) }
+    } catch (e) { setSaid(null); setOld(null); setProblem((e as Error).message) }
+  }
   const bring = async (f: File | undefined) => {
     if (!f) return
-    setFound(null); setSaid('Reading it…')
+    setFound(null); setOld(null); setSaid('Reading it…')
+    if (/\.db$/i.test(f.name)) { await putBack(f, true); return }
     if (/\.(xlsx?|numbers|ods|pdf)$/i.test(f.name)) { setSaid(null); setProblem(`I can't read ${f.name} as it is. Open it and save a copy as CSV, then bring that in.`); return }
     await ask(f.name, await f.text(), true)
   }
   const r = found?.r, turn = r?.dates
   return (
     <section id="data"><h2>Your data</h2><p>It's all on this computer{s.home && <>, in <code>{s.home}</code></>}. There's no account, and nothing is sent to us.</p>
-      <label class="file"><span class="button">Bring in a file</span><input type="file" accept=".csv,.tsv,.md,.json,.txt" onChange={(e) => { void bring(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label>
-      <p class="fine">A spreadsheet saved as CSV, an export from another tracker, or applications.md from career-ops. It needs a column for the company and one for the role.</p>
+      <label class="file"><span class="button">Bring in a file</span><input type="file" accept=".csv,.tsv,.md,.json,.txt,.db" onChange={(e) => { void bring(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label>
+      <p class="fine">A spreadsheet saved as CSV, an export from another tracker, or applications.md from career-ops. It needs a column for the company and one for the role. A backup goes here too.</p>
       {said && <p role="status">{said}</p>}<Problem>{problem}</Problem>
+      {old && <div class="inset found" role="status"><h3>A backup{old.taken && ` from ${weekdayName(old.taken)}, ${monthDay(old.taken)} at ${clock(old.taken)}`}</h3><p>{count(old.jobs, 'job')} and {count(old.meetings, 'interview')}, with your answers, notes and settings.</p>{old.here > 0 && <p><b>It takes the place of everything here now, {count(old.here, 'job')}.</b> A copy of that is kept first.</p>}<div class="row"><button class="ink" onClick={() => { void putBack(old.file, false) }}>{old.here > 0 ? 'Replace what\'s here' : 'Put it back'}</button><button onClick={() => setOld(null)}>Don't</button></div></div>}
       {found && r && <div class="inset found" role="status"><h3>{r.made ? `${count(r.made, 'job')} in ${found.name}` : `Nothing new in ${found.name}`}</h3>
         {r.already > 0 && <p>{r.already.toLocaleString()} more {r.already === 1 ? 'is' : 'are'} already here, or in the file twice.</p>}
         {r.made > 0 && <ul class="then">{(Object.keys(STAGE_NAME) as Stage[]).filter(k => r.stages[k]).map(k => <li><span>{STAGE_NAME[k]}</span><b>{r.stages[k]!.toLocaleString()}</b></li>)}</ul>}
         {sayRead(r).map(l => <p>{l}{turn && l.startsWith('I read ') && <> <button class="link" onClick={() => { void ask(found.name, found.text, true, !turn.day_first) }}>{turn.day_first ? 'No, the month comes first' : 'No, the day comes first'}</button></>}</p>)}
         <div class="row">{(r.made > 0 || r.answers > 0) && <button class="ink" onClick={() => { void ask(found.name, found.text, false, turn?.day_first) }}>{r.made ? `Bring in ${r.made === 1 ? 'it' : `all ${r.made.toLocaleString()}`}` : 'Bring in the answers'}</button>}<button onClick={() => setFound(null)}>{r.made ? 'Don\'t bring it in' : 'Close'}</button></div></div>}
-      <p>Take it with you: <a href="/api/export.csv">as a spreadsheet</a> or <a href="/api/export.json">all of it, as JSON</a>.</p>
+      <p><a class="button" href="/api/backup" download>Save a backup</a></p><p class="fine">One file with everything in it, for a new computer or in case this one breaks. Your calendar password isn't in it, but your resume and phone number are, so keep it somewhere private. You can also have <a href="/api/export.csv">your jobs as a spreadsheet</a>.</p>
     </section>
   )
 }

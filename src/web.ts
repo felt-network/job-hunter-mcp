@@ -6,6 +6,7 @@ import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
+import { backup, keepCopy, lookInside, restore } from './backup.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
 import { calendarFile } from './calendar/ics.ts'
@@ -16,6 +17,7 @@ import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
 import { missingBasics } from './basics.ts'
 import { boardOf, catches, readPay } from './text.ts'
+import { localDate } from './time.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
 export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, port: number, host: string, token: string | null, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
@@ -23,7 +25,7 @@ export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets:
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 export const isLoopback = (h: string): boolean => LOOPBACK.has(h)
-const MOST_BODY = 12_000_000
+const MOST_BODY = 12_000_000, MOST_BACKUP = 500_000_000, BACKUP = 'application/x-job-hunt-backup'
 const RECENT = 300
 
 class Http extends Error {
@@ -155,12 +157,15 @@ export function webServer(o: WebOptions): Server {
     throw new Http(401, 'Open the link with the token in it that job-hunter-mcp printed when it started.')
   }
 
-  const body = async (req: IncomingMessage): Promise<unknown> => {
-    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Http(415, 'Send JSON.')
+  const bytes = async (req: IncomingMessage, type: string, most: number): Promise<Buffer> => {
+    if ((req.headers['content-type'] ?? '').split(';')[0]!.trim() !== type) throw new Http(415, `Send ${type}.`)
     const parts: Buffer[] = []
     let size = 0
-    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > MOST_BODY) throw new Http(413, 'That is too big.'); parts.push(c) }
-    const t = Buffer.concat(parts).toString('utf8')
+    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > most) throw new Http(413, 'That is too big.'); parts.push(c) }
+    return Buffer.concat(parts)
+  }
+  const body = async (req: IncomingMessage): Promise<unknown> => {
+    const t = (await bytes(req, 'application/json', MOST_BODY)).toString('utf8')
     return t === '' ? {} : JSON.parse(t)
   }
 
@@ -217,6 +222,15 @@ export function webServer(o: WebOptions): Server {
       send({ ok: true })
       return
     }
+    if (path === '/api/restore') {
+      if (req.method !== 'POST') throw new Http(405, 'Use POST.')
+      const file = await bytes(req, BACKUP, MOST_BACKUP)
+      if (q.has('look')) { send({ ...lookInside(file), here: hunt.allJobs().length }); return }
+      lookInside(file)
+      const was = o.home ? keepCopy(hunt, o.home) : null
+      send({ ...restore(hunt, file), was })
+      return
+    }
     if (path.startsWith('/api/do/')) {
       if (req.method !== 'POST') throw new Http(405, 'Use POST.')
       const run = Object.hasOwn(actions, path.slice(8)) ? actions[path.slice(8)] : undefined
@@ -240,6 +254,7 @@ export function webServer(o: WebOptions): Server {
         send({ meetings, holds: held(), busy: hunt.busy(from.toISOString(), to.toISOString()).filter(b => !ours.has(b.uid)) })
         return
       }
+      if (path === '/api/backup') { res.writeHead(200, { 'content-type': BACKUP, 'content-disposition': `attachment; filename="job-hunt-${localDate(hunt.now(), hunt.rules().time_zone)}.db"` }).end(backup(hunt)); return }
       if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }
       if (path === '/api/export.json') { res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="job-hunt.json"' }).end(JSON.stringify(exportJson(hunt), null, 2)); return }
       throw new Http(404, 'No such page.')

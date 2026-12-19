@@ -1,9 +1,10 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { backup, keepCopy, restore } from './backup.ts'
 import { CalendarSync, Vault } from './calendar/sync.ts'
 import { homeDir, openDb } from './db.ts'
 import { fillDemo } from './demo.ts'
@@ -19,7 +20,9 @@ const HELP = `job-hunter-mcp ${VERSION}
   job-hunter-mcp serve      keeps the dashboard running on its own, with MCP at /mcp
   job-hunter-mcp demo       a made-up hunt to look around in. Nothing you do there is kept
   job-hunter-mcp import F   bring in a spreadsheet (CSV), a career-ops applications.md, or an export
-  job-hunter-mcp export     everything, as JSON. Add --csv for a spreadsheet
+  job-hunter-mcp export     your jobs, answers and resume, as JSON. Add --csv for a spreadsheet
+  job-hunter-mcp backup F   everything, in one file. Calendar passwords aren't in it
+  job-hunter-mcp restore F  puts a backup back, in place of what is here
   job-hunter-mcp today      what the agent would read right now
 
   --port N     the dashboard's port, 4747 if left out
@@ -50,6 +53,19 @@ export async function main(argv: string[]): Promise<void> {
     return
   }
   if (command === 'export') { process.stdout.write(v.csv ? exportCsv(hunt) : `${JSON.stringify(exportJson(hunt), null, 2)}\n`); return }
+  if (command === 'backup' || command === 'restore') {
+    const file = positionals[1]
+    if (!file) throw new Error(`Which file? job-hunter-mcp ${command} job-hunt.db`)
+    if (command === 'backup') {
+      if (existsSync(file)) throw new Error(`${file} is already there. Pick another name.`)
+      writeFileSync(file, backup(hunt), { mode: 0o600 }); console.log(`Everything is in ${file}. Calendar passwords aren't, so on a new computer you connect your calendar again.`)
+    }
+    else {
+      const bytes = readFileSync(file), was = keepCopy(hunt, home), r = restore(hunt, bytes)
+      console.log(`${r.jobs.toLocaleString()} ${r.jobs === 1 ? 'job' : 'jobs'} put back.${was ? ` What was here is in ${was}.` : ''}`)
+    }
+    return
+  }
   if (command === 'today') { console.log(todayText({ hunt, sync, who: 'agent', dashboard: () => null })); return }
   if (!['mcp', 'serve', 'demo'].includes(command)) throw new Error(`There is no "${command}" command.\n\n${HELP}`)
 

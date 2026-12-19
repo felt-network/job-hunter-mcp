@@ -20,6 +20,8 @@ async function read<T>(res: Response): Promise<T> {
 export const load = async <T>(path: string): Promise<T> => read<T>(await fetch(path))
 export const act = async <T = unknown>(name: string, body: unknown = {}): Promise<T> => read<T>(await fetch(`/api/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
 
+export const send = async <T>(path: string, file: File): Promise<T> => read<T>(await fetch(path, { method: 'POST', headers: { 'content-type': 'application/x-job-hunt-backup' }, body: file }))
+
 const listeners = new Set<() => void>()
 let link: 'on' | 'off' = 'on', slip: number | undefined
 const tell = (): void => { for (const l of listeners) l() }
