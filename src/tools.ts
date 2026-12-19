@@ -69,7 +69,21 @@ export function todayText(c: Context): string {
   const at = c.dashboard()
   if (at) out[0] += ` Dashboard: ${at}${hunt.setting(PHONE_KEY) ? ', and on their phone' : ''}`
   if (!hunt.isSetUp()) {
-    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- for their resume. Save the whole text, word for word, with answers, op resume, so no later session has to ask, and don't ask what it already answers\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether they already keep a list of where they've applied, like a spreadsheet. If so, save_jobs, sheet, brings in all of it with its dates and answers, so nothing is sent twice\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare. If you can't send email or texts as them, the same goes for agent_replies\nSave it with rules. Then answers with op list names what every form asks and isn't saved yet: ask for those in one go, or point the person to Answers on the dashboard. Mark the private ones private, start scan_boards with ready and then companies they name, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
+    return `${out[0]}
+
+This hunt isn't set up, so THE FIRST ANSWER THEY GET HAS JOBS IN IT, not a list of questions. If they haven't said what work they want or where, ask only that. Once you know both:
+1. Save what they've told you with rules: titles, best first, places with the state and every town they'd drive to, the lowest pay, their name. Save facts for forms with answers.
+2. scan_boards with ready, and in add a dozen employers near them who hire for this work, each with its website. Read the best few whole, and save_jobs the ones that fit.
+3. Answer with those jobs, best first: the pay, the town, and the one thing they'd want to know before they click. If nothing fits, say so and what you'll try next. Then ask at most three things, the ones that would change what you look for.
+
+Ask for the rest as it comes up, a few at a time, and never again once it's saved:
+- their resume, before the first application. Save the whole text, word for word, with answers, op resume, and don't ask what it already answers
+- whether they already keep a list of where they've applied, like a spreadsheet. If so, save_jobs, sheet, brings in all of it with its dates and answers, so nothing is sent twice
+- companies never to apply to
+- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare. If you can't send email or texts as them, the same goes for agent_replies
+- what forms ask. answers with op list names what isn't saved yet: ask for it in one go, or point them to Answers on the dashboard. Mark the private ones private
+- when they can do interviews, in their time zone (this computer says ${zone}), before anyone is offered a time. Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included
+- whether they'd like it on their calendar: they connect one on the dashboard's Setup page, or you keep it in step with your own calendar tool`
   }
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
@@ -554,7 +568,7 @@ const unkept = (prep: string): string => {
   })
 
   const prompt = (name: string, title: string, description: string, words: string) => server.registerPrompt(name, { title, description }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: words } }] }))
-  prompt('set_up', 'Set up my job hunt', 'A short talk about what you want and what your agent may do', 'Set up my job hunt. Start with the today tool, then ask me what it says to ask, a few questions at a time. If you can see my resume, read it first and don\'t ask me what it already answers.')
+  prompt('set_up', 'Set up my job hunt', 'A short talk about what you want and what your agent may do', 'Set up my job hunt. Start with the today tool and do what it says. If you can see my resume, read it first and don\'t ask me what it already answers.')
   prompt('practice', 'Practice an interview', 'Your agent asks what they\'re likely to ask, one question at a time', 'Practice my next interview with me. Start with the today tool, then call book with that interview\'s id to see what they\'re likely to ask. Play the interviewer: one question at a time, the hard ones too, and wait for my answer. After each one, tell me honestly what worked and what to cut, and never put in anything I haven\'t told you. When I stop, put what we worked out in my notes for it, and save my stories with answers.')
   prompt('daily', 'Run today\'s job hunt', 'The daily routine, from people waiting to new postings', 'Run my job hunt for today. Start with the today tool and do what it lists, people first. If you can read my email, log every new reply, rejection and receipt against its job. Then scan for new postings, read the good ones whole, and save the ones that fit. Check each one before applying, and follow the rules on what you may do without asking me. Finish with three or four lines: what went out, who wrote, what is booked, and what you need from me.')
 
@@ -568,4 +582,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.85.0'
+export const VERSION = '0.86.0'

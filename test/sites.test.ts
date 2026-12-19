@@ -101,6 +101,10 @@ test('one posting on an employer\'s own site can be read by its link', async () 
   assert.equal(await readPosting(site({ [job]: 500 }).get, job, NOW), null)
 })
 
+test('a hybrid job on Workable is not called remote, though its markup says so', () => {
+  const at = (kind: string) => fromPage(markup('Electrician', 'Tampa', { jobLocationType: 'TELECOMMUTE' }), `https://jobs.workable.com/view/Ab1/${kind}-electrician-in-tampa`, new Date('2026-03-04'))!.remote
+  assert.deepEqual([at('remote'), at('hybrid')], [true, null])
+})
 test('the older markup, inside the page itself, is read too', () => {
   const l = fromPage(`<div itemscope itemtype="http://schema.org/JobPosting"><span itemprop="jobLocation" itemscope itemtype="http://schema.org/Place"><meta itemprop="addressLocality" content="Tampa"><meta itemprop="addressRegion" content="FL"></span><meta itemprop="datePosted" content="Fri Feb 20 08:00:00 UTC 2026"><meta itemprop="hiringOrganization" content="Big Diner"><span itemprop="title">Cook &amp; Baker</span><span itemprop="description"><span>Bake</span> bread.<p>Pays $18 to $22 an hour</p></span><span>Not this</span></div>`, `${AT}/job/1`, NOW)!
   assert.deepEqual([l.company, l.role, l.place, l.posted, l.pay?.max, /bread/.test(l.text!), /Not this/.test(l.text!)], ['Big Diner', 'Cook & Baker', 'Tampa, FL', '2026-02-20T08:00:00.000Z', 22, true, false])

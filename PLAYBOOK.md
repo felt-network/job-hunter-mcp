@@ -4,8 +4,8 @@ This is the routine job-hunter-mcp was built around. Your agent gets the short v
 
 ## The first hour
 
-1. Connect your agent, then say "set up my job hunt".
-2. Give it your resume, which it saves so every later chat has it, and the link to your portfolio or LinkedIn.
+1. Connect your agent, then say "set up my job hunt", what work you do, where you live and the least you'd take. It should come back with jobs, not a list of questions.
+2. Before the first application, give it your resume, which it saves so every later chat has it, and the link to your portfolio or LinkedIn.
 3. Answer what every form asks once: phone, city, work authorization, notice period, pay. It saves your words and uses them from then on.
 4. Name the titles you want, best first, and the companies you'd never work for.
 5. Decide what it may do without asking. Start with "ask me each time" for everything, and loosen it when you trust it.

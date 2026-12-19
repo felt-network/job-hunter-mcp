@@ -49,7 +49,7 @@ These need [Node](https://nodejs.org) 22.13 or newer, or a recent [Bun](https://
 
 </details>
 
-Then say **"set up my job hunt"** and give it your resume. Your agent asks what you want, when you can talk, and what it may do without asking. Your page is at `http://127.0.0.1:4747`, on that computer, while your agent is running.
+Then say **"set up my job hunt"**, with what work you do, where you live and the least you'd take. Your agent comes back with jobs, and asks for the rest as it comes up: your resume before the first application, when you can talk before anyone is offered a time, and what it may do without asking. Your page is at `http://127.0.0.1:4747`, on that computer, while your agent is running.
 
 Already keeping a spreadsheet? Paste it into the chat, or drop it on the Setup page. It shows you what it read before it saves anything.
 

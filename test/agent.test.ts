@@ -155,7 +155,7 @@ test('a saved answer has to say where it came from', async () => {
 test('a first run is told to set up before anything else', async () => {
   const { hunt, say } = await anAgent()
   hunt.set('rules', null)
-  assert.match((await say('today')).text, /isn't set up/)
+  const told = (await say('today')).text; assert.match(told, /isn't set up[^\n]*JOBS IN IT/); assert.ok(told.indexOf('scan_boards') < told.indexOf('their resume'), 'look first, ask after')
 })
 test('a job the person adds is put in front of the agent until it has said how well it fits', async () => {
   const { hunt, say } = await anAgent()

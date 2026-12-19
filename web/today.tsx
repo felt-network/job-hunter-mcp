@@ -251,7 +251,7 @@ function FirstRun({ s }: { s: State }) {
     <section class="first">
       <ol>
         <li {...step(s.agent_seen)}><h2>Connect your agent</h2><p>Claude, Cursor, Codex, or any other that speaks MCP. <a href="#/setup">Setup has the steps for each</a>.</p></li>
-        <li {...step(talked(s))}><h2>Say "set up my job hunt"</h2><p>Give it your resume. It asks what you want, when you can talk, and what it may do without asking you. {s.rules.time_zone !== '' && `For now it guesses your time is ${s.rules.time_zone.replace(/_/g, ' ')}. Tell it if that's wrong.`}</p></li>
+        <li {...step(talked(s))}><h2>Say "set up my job hunt"</h2><p>Say what work you do, where you live and the least you'd take. It comes back with jobs, and asks for your resume and the rest as it needs them. {s.rules.time_zone !== '' && `For now it guesses your time is ${s.rules.time_zone.replace(/_/g, ' ')}. Tell it if that's wrong.`}</p></li>
         <li {...step(linked)}><h2>Connect your calendar</h2><p>Interviews land on it with the link and your notes, and nobody gets offered a time you don't have. <a href="#/setup/calendar">Google, Apple or any other</a>.</p></li>
       </ol>
       <p>Already tracking your hunt somewhere? <a href="#/setup/data">Bring in a spreadsheet</a>.</p>

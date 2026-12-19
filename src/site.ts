@@ -6,6 +6,7 @@ import { type Ats, boardOf, fold, type Pay, plain, postingKey, readPay } from '.
 export const NAME = 'job-hunter-mcp', AGENT = `${NAME} (+https://github.com/felt-network/job-hunter-mcp)`
 const MOST = { maps: 40, pages: 20, bytes: 30_000_000 }, GAP = 400, PATIENCE = 25_000
 const NEVER = /(^|\.)(myworkdayjobs|workday|smartrecruiters|linkedin|indeed|glassdoor|ziprecruiter|monster|careerbuilder|snagajob|simplyhired|talent|jooble|google)\.com$/i
+const WORKABLE_HYBRID = /^https:\/\/jobs\.workable\.com\/view\/[^/]+\/hybrid-/i
 const PRIVATE = /^(localhost|[\d.]+|\[.*\])$|\.(local|internal|localhost|lan|home)$/i
 
 export function siteHost(link: string): string | null {
@@ -135,7 +136,7 @@ export function fromPage(html: string, url: string, now: Date): Listing | null {
     if (!role || !text || ends < now.getTime()) continue
     const at = [j.jobLocation].flat().map((l: any) => l?.address).map((a: any) => typeof a === 'string' ? a : [some(a?.addressLocality), some(a?.addressRegion?.name ?? a?.addressRegion)].filter(Boolean).join(', ') || some(a?.addressCountry?.name ?? a?.addressCountry) || '').filter(Boolean)
     const pay = payOf(j.baseSalary), said = readPay(text)
-    return { key: postingKey(url), company: some(j.hiringOrganization?.name ?? j.hiringOrganization) ?? family(new URL(url).hostname), role, url, place: [...new Set(at)].join(' / '), remote: /telecommute/i.test(String(j.jobLocationType ?? '')) ? true : null, posted: day(j.datePosted), pay: pay && said && pay.min === pay.max && said.per === pay.per && said.min === pay.min ? said : pay ?? said, text }
+    return { key: postingKey(url), company: some(j.hiringOrganization?.name ?? j.hiringOrganization) ?? family(new URL(url).hostname), role, url, place: [...new Set(at)].join(' / '), remote: !WORKABLE_HYBRID.test(url) && /telecommute/i.test(String(j.jobLocationType ?? '')) ? true : null, posted: day(j.datePosted), pay: pay && said && pay.min === pay.max && said.per === pay.per && said.min === pay.min ? said : pay ?? said, text }
   }
   return null
 }
