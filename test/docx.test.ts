@@ -80,3 +80,11 @@ test('the file is a whole zip with the words in it, safe from markup', () => {
   assert.match(files['word/document.xml']!, /Ann Đặng[^]*Nights &amp; &lt;weekends&gt;/); assert.match(files['word/document.xml']!, /w:w="12240"/); assert.ok(files['[Content_Types].xml'] && files['word/styles.xml'] && files['_rels/.rels'])
   assert.deepEqual([resumeName(TYPED), resumeName("ann o'neil-đặng\n"), resumeName('')], ['Sam Rivera Resume.docx', "ann o'neil-đặng Resume.docx", 'My Resume.docx'])
 })
+
+test('a CV pasted as one paragraph still gives the person\'s name, not the whole first line', () => {
+  const text = 'Sophie Hartley, Manchester M21, 07700 900142, sophie@example.com. Marketing Executive at Bramley Outdoor since 2022, running the weekly email and the social channels.'
+  assert.equal(resumeName(text, 'CV'), 'Sophie Hartley CV.docx')
+  const [name, rest] = blocksOf(text)
+  assert.deepEqual([name, rest?.is], [{ is: 'name', text: 'Sophie Hartley' }, 'words'])
+  assert.match(rest!.text, /^Manchester M21, .*channels\.$/)
+})

@@ -17,7 +17,8 @@ writeFileSync('desktop/manifest.json', JSON.stringify({
   author: { name: 'Felt', url: 'https://github.com/felt-network' },
   repository: { type: 'git', url: 'https://github.com/felt-network/job-hunter-mcp' },
   homepage: p.homepage, support: p.bugs, license: p.license, icon: 'icon.png', keywords: ['jobs', 'job search', 'calendar'],
-  server: { type: 'node', entry_point: 'dist/cli.js', mcp_config: { command: 'node', args: ['${__dirname}/dist/cli.js'], env: {} } },
+  server: { type: 'node', entry_point: 'dist/cli.js', mcp_config: { command: 'node', args: ['${__dirname}/dist/cli.js'], env: { JOB_HUNTER_HOME: '${user_config.data_folder}' } } },
+  user_config: { data_folder: { type: 'directory', title: 'Where your hunt is kept', description: 'The folder for everything it saves. Leave it alone unless you already have one.', required: false, default: '${HOME}/.job-hunter' } },
   tools_generated: true, prompts_generated: true,
-  compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: p.engines.node } },
+  compatibility: { platforms: ['darwin', 'win32', 'linux'], runtimes: { node: p.engines.node } },
 }, null, 2))

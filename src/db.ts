@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { sameHours } from './rules.ts'
 
-export const homeDir = (): string => process.env.JOB_HUNTER_HOME ?? join(homedir(), '.job-hunter')
+export const homeDir = (): string => { const at = process.env.JOB_HUNTER_HOME?.trim(); return !at || at.startsWith('${') ? join(homedir(), '.job-hunter') : at }
 
 export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [`
 create table jobs (

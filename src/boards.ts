@@ -4,6 +4,7 @@ import { type Everyone, type Ask, asks, searchWorkable } from './workable.ts'
 import { closeness } from './closest.ts'
 import { notOnResume } from './named.ts'
 import { sponsors } from './sponsor.ts'
+import { landOf, US } from './land.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
@@ -73,12 +74,12 @@ export type Search = { title: string, place: string | null, links: { site: strin
 const PLENTY = 20, FINDING = 5, LATELY = 14
 const foundLately = (hunt: Hunt): number => (hunt.db.prepare('select count(*) n from jobs where added_at > ?').get(new Date(hunt.now().getTime() - LATELY * 86_400_000).toISOString()) as { n: number }).n
 export function searches(hunt: Hunt): Search[] {
-  const { titles, places, remote } = hunt.rules(), far = remote === 'only', near = places.find(p => !NOT_ENGLISH_REMOTE.test(p)) ?? null, place = far ? 'remote' : near
+  const land = landOf(hunt.rules()), there = land === US ? '' : `, ${land.name}`, { titles, places, remote } = hunt.rules(), far = remote === 'only', near = (p => (p && !land.home.test(fold(p)) && !p.includes(land.name) ? `${p}${there}` : p))(places.find(p => !NOT_ENGLISH_REMOTE.test(p)) ?? null), place = far ? 'remote' : near
   if (boards(hunt).length >= PLENTY && pages(hunt).length === 0 && foundLately(hunt) >= FINDING) return []
   return titles.slice(0, 3).map(title => ({ title, place, links: [
     { site: 'Companies', url: `https://duckduckgo.com/?${new URLSearchParams({ q: `${title}${place ? ` ${place}` : ''} site:job-boards.greenhouse.io` })}` },
     { site: 'LinkedIn', url: `https://www.linkedin.com/jobs/search/?${new URLSearchParams({ keywords: title, ...(near ? { location: near } : {}), ...(far ? { f_WT: '2' } : {}), f_TPR: 'r604800' })}` },
-    { site: 'Indeed', url: `https://www.indeed.com/jobs?${new URLSearchParams({ q: title, ...(place ? { l: place } : {}), fromage: '7' })}` },
+    { site: 'Indeed', url: `${land.indeed}?${new URLSearchParams({ q: title, ...(place ? { l: place } : {}), fromage: '7' })}` },
   ] }))
 }
 
@@ -198,7 +199,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   const near = l.near === true || theirPlace(rules.places, l.place, remote)
   const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global|work (at|from) home)$/i.test(l.place.trim())
   if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
-  if (l.pay && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
+  if (l.pay && l.pay.currency === landOf(rules).currency && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
   return { ok: true, rank: Math.max(rank, 0) + (rules.remote === 'prefer' && !remote ? 100 : 0) }
 }
 
@@ -436,7 +437,7 @@ export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string
   const ours = (q: FormQuestion, about: string | null) => about !== null || !aboutThem(q.question, company)
   const match = (q: FormQuestion): Match => {
     if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
-    const basic = basicAnswer(q.question, saved)
+    const basic = basicAnswer(q.question, saved, landOf(hunt.rules()))
     if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: (basic?.sure ?? false) && ours(q, basic?.from.about ?? null) }
     const best = hunt.findAnswers(q.question, 0.5, 1, saved.filter(a => ours(q, a.about) && !otherQuestion(q.question, a.question, q.choices.length > 0)))[0]
     return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }

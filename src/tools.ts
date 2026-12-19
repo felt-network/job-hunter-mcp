@@ -12,6 +12,7 @@ import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { offerOf } from './offer.ts'
+import { landOf } from './land.ts'
 import { sponsors } from './sponsor.ts'
 import { MENDED } from './copies.ts'
 import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn, goThere, leaveBy } from './text.ts'
@@ -129,7 +130,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   part('THE PERSON CHANGED WHAT THEY HAVE, so the fit may be wrong now. Judge it again with everything in the list, then save_jobs with the id, fit and fit_why, even if it stays the same:', hunt.toRethink().slice(0, 8).map(j => `#${j.id} ${j.company}, ${j.role}, called ${j.fit}: ${needsOf(j).filter(n => n.fresh).map(n => `"${n.ask}" → ${n.have ?? 'THEY DON\'T HAVE THIS. Never claim it'}`).join('; ')}. Still missing: ${needsOf(j).filter(n => !n.have).map(n => `"${n.ask}"`).join(', ') || 'nothing'}`))
   if (!hunt.resume()) part('THEIR RESUME ISN\'T SAVED HERE, so every new session judges jobs without it:', ['Ask for it, or use the one you can already see, and save the whole text word for word with answers, op resume', 'If they don\'t have one, ask where they have worked, when, and what they did, and save that in their words'])
   const theirsToRead = hunt.addedByPerson()
-  part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per))}`))
+  part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per, j.pay_currency))}`))
   const lost = hunt.unconfirmed()
   part('THESE MAY NOT HAVE ARRIVED. What the page showed doesn\'t say it got them, and no email has come. Look in the mailbox once more, spam too, then open the posting and see whether the site knows them. If there is no trace, tell the person, and don\'t send it again without asking:', [...lost.slice(0, 5).map(j => `${jobLine(j, zone)} · the page showed: "${clip(j.proof ?? 'nothing', 90)}"`), ...(lost.length > 5 ? [`and ${lost.length - 5} more like these`] : [])])
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}${(said => (said.length ? `. SINCE THEN THEY HAVE SAID ${said.map(x => `"${x.question}": ${x.private ? 'saved, private' : x.answer}`).join('; ')}. If that settles it, take the question back with ask_person, drop ${a.id}. If part is still open, drop it and ask only that part` : ''))(hunt.saidSince(a))}`))
@@ -235,7 +236,7 @@ export function hunterServer(c: Context): McpServer {
     if (a.sheet !== undefined) held = a.sheet
     if (a.sheet !== undefined || a.bring_in) return fromSheet(a.sheet === undefined, a.day_first)
     if (!a.jobs) throw new Refusal('There is nothing here to save.', 'Give jobs, or the person\'s own list in sheet.')
-    const low = (j: Job) => { const why = hunt.underFloor(j.pay_max, j.pay_per); const age = j.posted ? ageOf(j.posted, hunt.now()) : null; return `${why ? `\n  UNDER THE FLOOR. ${why}` : ''}${age?.old ? `\n  FIRST POSTED ${age.words.toUpperCase()} AGO. Tell the person: it may not be a real opening any more.` : ''}` }
+    const low = (j: Job) => { const why = hunt.underFloor(j.pay_max, j.pay_per, j.pay_currency); const age = j.posted ? ageOf(j.posted, hunt.now()) : null; return `${why ? `\n  UNDER THE FLOOR. ${why}` : ''}${age?.old ? `\n  FIRST POSTED ${age.words.toUpperCase()} AGO. Tell the person: it may not be a real opening any more.` : ''}` }
     const lines = a.jobs.map(({ id, told, hand_over, ...j }) => {
       if (hand_over && id === undefined) throw new Refusal('Save the job first, then hand it over with its id.')
       if (told && id === undefined) throw new Refusal('told is for an application that has gone out.', 'Save the job, then log_event applied with told.')
@@ -369,7 +370,7 @@ export function hunterServer(c: Context): McpServer {
       if (cv && cv.text !== a.answer.trim() && a.from !== 'person') throw new Refusal(`A resume is already saved, from ${sayDay(cv.at, zone())}.`, 'Replace it only with a newer one the person gave you, and pass from person.')
       return `Saved, ${hunt.saveResume(a.answer, who).text.split(/\s+/).length} words. Every later session can read it with answers, op resume. ${file}`
     }
-    if (a.op === 'list') { const left = missingBasics(hunt.answers()); return `${list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')}${left.length ? `\n\nNEARLY EVERY FORM ASKS THESE, AND THEY AREN'T SAVED: ${left.map(b => b.question).join(' · ')}. Look in the resume first, then ask the person for the rest in one go. They can also fill them in on the dashboard, under Answers.` : ''}` }
+    if (a.op === 'list') { const left = missingBasics(hunt.answers(), landOf(hunt.rules())); return `${list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')}${left.length ? `\n\nNEARLY EVERY FORM ASKS THESE, AND THEY AREN'T SAVED: ${left.map(b => b.question).join(' · ')}. Look in the resume first, then ask the person for the rest in one go. They can also fill them in on the dashboard, under Answers.` : ''}` }
     if (a.op === 'find') { need(a.question, 'question'); return list(hunt.findAnswers(a.question!).map(x => answerLine(x, zone(), false)), 'Nothing saved is close to that.') }
     if (a.op === 'get') { need(a.id, 'id'); const x = hunt.answers().find(y => y.id === a.id); if (!x) throw new Refusal(`There is no answer #${a.id}.`); return answerLine(x, zone(), true) }
     if (a.op === 'forget') { need(a.id, 'id'); hunt.forgetAnswer(a.id!); return 'Forgotten.' }
@@ -600,4 +601,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.89.0'
+export const VERSION = '0.90.0'

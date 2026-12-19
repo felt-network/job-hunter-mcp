@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
+import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without, cv } from './lib.ts'
 import { atLength, isRecorded } from '../src/text.ts'
 import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where, Trip } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
@@ -223,9 +223,9 @@ function Waiting({ s }: { s: State }) {
   )
 }
 
-const NEXT_RESUME = 'Write my resume with me'
+const nextResume = (): string => `Write my ${cv()} with me`
 function NoResume() {
-  return <li class="ask"><h3>You have no resume saved</h3><p>Nearly every form wants one. Tell your agent <b>{NEXT_RESUME}</b>, and it asks about your work and writes the first one. If you have one already, paste it into the chat.</p><div class="row"><Copy text={NEXT_RESUME} label="Copy those words" /></div></li>
+  return <li class="ask"><h3>You have no {cv()} saved</h3><p>Nearly every form wants one. Tell your agent <b>{nextResume()}</b>, and it asks about your work and writes the first one. If you have one already, paste it into the chat.</p><div class="row"><Copy text={nextResume()} label="Copy those words" /></div></li>
 }
 function FindSome({ s }: { s: State }) {
   return <li class="ask"><h3>{s.boards > 0 ? 'Nothing that fits yet' : 'Find the first ones'}</h3><p>{s.boards > 0 ? `The ${count(s.boards, 'employer')} your agent reads ${s.boards === 1 ? 'has' : 'have'} nothing for you right now. It keeps looking. ` : ''}Plenty of employers only post on these sites, and they only open for people. When you see a job you'd take, add it here, and your agent tells you how well it fits.</p><Sites s={s} /><div class="row"><a class="button ink" href="#/jobs?add">Add a job you found</a></div></li>
@@ -318,7 +318,7 @@ const Row = ({ title, note, children }: { title: string, note?: string, children
 function GotRight({ s, row }: { s: State, row?: boolean }) {
   const { run, busy, problem } = useAct(), shown = s.unsure.slice(0, AT_ONCE), one = shown.length === 1, left = s.unsure.length - shown.length
   const body = (
-    <><p>{shown.every(a => a.from === 'your resume') ? `It took ${one ? 'this' : 'these'} from your resume` : `You didn't say ${one ? 'this' : 'these'} yourself`}, and employers will see {one ? 'it' : 'them'} on forms.</p>
+    <><p>{shown.every(a => a.from === 'your resume') ? `It took ${one ? 'this' : 'these'} from your ${cv()}` : `You didn't say ${one ? 'this' : 'these'} yourself`}, and employers will see {one ? 'it' : 'them'} on forms.</p>
       <dl class="right">{shown.map(a => <div key={a.id}><dt>{a.question}</dt><dd>{a.answer ?? <a href="#/answers">Private. Look at it in Answers</a>}{a.note && <p class="fine">Only your agent sees: {a.note}</p>}</dd></div>)}</dl>
       <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('confirm_answers', { ids: shown.map(a => a.id) }) }}>{one ? 'That\'s right' : shown.length === 2 ? 'Both are right' : `All ${shown.length} are right`}</button><a class="button" href="#/answers">Change {one ? 'it' : 'one'}</a></div>{left > 0 && <p class="fine">Then {left} more.</p>}<Problem>{problem}</Problem></>
   ), ask = one ? 'Did your agent get this right?' : 'Did your agent get these right?'

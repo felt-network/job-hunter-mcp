@@ -1,6 +1,6 @@
 {
   "name": "job-hunter-mcp",
-  "version": "0.89.0",
+  "version": "0.90.0",
   "description": "Let your own AI agent run your job hunt, and watch it work. An MCP server with a dashboard, calendar sync and rules the agent can't skip.",
   "type": "module",
   "license": "Parity-7.0.0",
@@ -36,12 +36,13 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "bun scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
-    "check": "npm run typecheck && npm run build && npm test",
-    "desktop": "npm run build && node scripts/desktop.mjs && npx -y @anthropic-ai/mcpb@2.1.2 pack desktop job-hunter.mcpb",
-    "prepack": "npm run build"
+    "test": "bun test --timeout 60000",
+    "test:node": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
+    "check": "bun run typecheck && bun run build && bun run test",
+    "desktop": "bun run build && bun scripts/desktop.mjs && bunx @anthropic-ai/mcpb@2.1.2 pack desktop job-hunter.mcpb",
+    "prepack": "bun run build"
   },
   "devDependencies": {
     "@fontsource-variable/overpass": "^5.2.0",

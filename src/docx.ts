@@ -5,6 +5,8 @@ const DATED = new RegExp(`^(.*?)\\s*(?:\\||\\t|\\s{2,}|,|\\(|\\s[-–—]\\s|\\s
 const SECTION = /^(summary|profile|objective|about( me)?|experience|(work|professional|relevant|employment) (experience|history)|employment|education|skills|(technical |key |core )?skills|licen[cs]es?( (and|&) (training|certifications?))?|certifications?|training|projects|publications|awards|volunteer(ing)?( (work|experience))?|languages|interests|references)$/i
 const BULLET = /^\s*(?:[-•*▪◦●‣]|–)\s+/
 
+const ONE_PARAGRAPH = /^((?:[\p{L}'’.-]+\s+){1,4}[\p{L}'’.-]+)\s*(?:[,|·•]|\s[-–—]\s)\s*(.+)$/u
+
 export type Block = { is: 'name' | 'title' | 'contact' | 'section' | 'role' | 'bullet' | 'words', text: string } | { is: 'job', text: string, when: string }
 const isSection = (l: string): boolean => { const t = l.replace(/^#+\s*/, '').replace(/:$/, '').trim(); return !BULLET.test(l) && (/^#{1,3}\s/.test(l) || SECTION.test(t) || (t.length <= 45 && /\p{Lu}{5}/u.test(t) && t === t.toUpperCase() && !/[\d@,]/.test(t))) }
 const ONLY_DATES = new RegExp(`^\\(?(${WHEN}(?:\\s*(?:[-–—]|to)\\s*(?:${WHEN}|present|now|current|today))?)\\)?$`, 'i'), CONTACT = /@|\(?\d{3}\)?[ .-]\d{3}|https?:|linkedin|\||·|•|\b[\w-]+\.(com|net|org|io|dev|me|co)\b|,\s*[A-Z]{2}\b/i, LABEL = /^[A-Z][^.:!?]{1,32}:\s+\S/
@@ -15,7 +17,9 @@ export function blocksOf(text: string): Block[] {
     const line = raw.trim(), last = out.at(-1), dates = ONLY_DATES.exec(line)
     if (line === '') { gap = out.length > 0; continue }
     const open = /[\p{L}\d]-$/u.test(before) || before.length >= 60 && !/[.:!?]$/.test(before), runs = last && (last.is === 'bullet' || last.is === 'words') && !BULLET.test(raw) && !isSection(raw) && !LABEL.test(line) && !dates
-    if (!last) out.push({ is: 'name', text: line.replace(/^#+\s*/, '') })
+    const pasted = !last && line.length > 70 ? ONE_PARAGRAPH.exec(line) : null
+    if (pasted) { out.push({ is: 'name', text: pasted[1]! }, { is: 'words', text: pasted[2]! }); top = false }
+    else if (!last) out.push({ is: 'name', text: line.replace(/^#+\s*/, '') })
     else if (isSection(raw) && !(top && out.length === 1 && !gap && !SECTION.test(line.replace(/:$/, '')))) { out.push({ is: 'section', text: line.replace(/^#+\s*/, '').replace(/:$/, '') }); top = false }
     else if (top && line.length <= 160 && CONTACT.test(line) && !BULLET.test(raw) && !/[.!?]$/.test(line) && !(line.length > 90 && !/[|·•]/.test(line))) { if (last.is === 'contact') last.text += ` | ${line}`; else out.push({ is: 'contact', text: line }) }
     else if (top && out.length <= 2 && line.length <= 70 && !BULLET.test(raw) && !dates) out.push({ is: 'title', text: line })
@@ -65,7 +69,7 @@ export function resumeFile(text: string, letter: boolean): Buffer {
     'word/styles.xml': styles(right), 'word/numbering.xml': NUMBERING,
   })
 }
-export const resumeName = (text: string): string => { const n = (blocksOf(text)[0]?.text ?? '').replace(/[^\p{L}\p{M}' .-]/gu, '').trim().slice(0, 60); return `${n && n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase()) : n || 'My'} Resume.docx` }
+export const resumeName = (text: string, word = 'Resume'): string => { const n = (blocksOf(text)[0]?.text ?? '').replace(/[^\p{L}\p{M}' .-]/gu, '').trim().slice(0, 60); return `${n && n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase()) : n || 'My'} ${word}.docx` }
 
 function zip(files: Record<string, string>): Buffer {
   const parts: Buffer[] = [], index: Buffer[] = []

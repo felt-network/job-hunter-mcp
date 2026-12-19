@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Stage } from '../src/hunt.ts'
 import { sayRead } from '../src/text.ts'
 import { type DayKey, type Stretch, stretches } from '../src/time.ts'
-import { act, clock, count, monthDay, type Rules, send, type Setup as SetupData, since, STAGE_NAME, type State, useAct, useData, weekdayName } from './lib.ts'
+import { act, clock, count, monthDay, type Rules, send, type Setup as SetupData, since, STAGE_NAME, type State, useAct, useData, weekdayName, sign } from './lib.ts'
 import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } from './ui.tsx'
 
 export const PACKAGE = 'https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz'
@@ -147,7 +147,7 @@ const named = (of: [string, string][], v: string) => of.find(x => x[0] === v)![1
 function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
   const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string, also: [string, string][] = []) => <Rule solo label={label} now={named([...MAY, ...also], r[name])} save={d => ({ [name]: d[name] })}><Pick label={label} name={name} value={r[name]} options={[...MAY, ...also]} /></Rule>
   const many = (name: 'titles' | 'skip_words' | 'never' | 'notes', label: string, none: string, hint: string) => <Rule solo label={label} now={name === 'notes' && r.notes.length ? r.notes.join('\n') : said(r[name], none)} save={d => ({ [name]: lines(d[name]!) })}><Area label={label} name={name} defaultValue={r[name].join('\n')} rows={Math.min(12, r[name].length + 3)} hint={hint} /></Rule>
-  const floor = [r.pay_floor !== null && `${r.pay_floor.toLocaleString('en-US')} a year`, r.hourly_floor !== null && `${r.hourly_floor.toLocaleString('en-US', Number.isInteger(r.hourly_floor) ? {} : { minimumFractionDigits: 2 })} an hour`].filter(Boolean).join(', or ')
+  const floor = [r.pay_floor !== null && `${sign()}${r.pay_floor.toLocaleString('en-US')} a year`, r.hourly_floor !== null && `${sign()}${r.hourly_floor.toLocaleString('en-US', Number.isInteger(r.hourly_floor) ? {} : { minimumFractionDigits: 2 })} an hour`].filter(Boolean).join(', or ')
   return (
     <section id="rules"><h2>Your rules</h2><p>This program checks them every time. They don't depend on your agent remembering.</p>
       <h3>What you want</h3>

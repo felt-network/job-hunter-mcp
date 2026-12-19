@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Answers } from './answers.tsx'
 import { Calendar } from './calendar.tsx'
 import { Jobs } from './jobs.tsx'
-import { listen, type State, useData, useZone } from './lib.ts'
+import { listen, type State, useData, useLand, useZone } from './lib.ts'
 import { Setup } from './setup.tsx'
 import { Today, yoursNow } from './today.tsx'
 import { Working } from './working.tsx'
@@ -22,7 +22,7 @@ function App() {
     if (first.current === null) first.current = s.version
     else if (s.version !== first.current && !document.activeElement?.matches('input, textarea, select')) location.reload()
   }, [s])
-  if (s) useZone(s.rules.time_zone)
+  if (s) { useZone(s.rules.time_zone); useLand(s.rules) }
   const needs = s ? yoursNow(s) : 0
   return (
     <>

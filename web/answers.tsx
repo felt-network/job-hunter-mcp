@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks'
 import { basicRank, STORY, tellsFloor } from '../src/basics.ts'
-import { type Answer, monthDay, type Resume, useAct, useData } from './lib.ts'
+import { type Answer, monthDay, type Resume, useAct, useData, cv } from './lib.ts'
 import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 
-const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : a.said_by === 'your agent\'s call' ? 'Your agent decided this, not you' : `From ${a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
+const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : a.said_by === 'your agent\'s call' ? 'Your agent decided this, not you' : `From ${a.said_by === 'your resume' ? `your ${cv()}` : a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
 function Row({ a, unsure }: { a: Answer, unsure?: boolean }) {
   const [changing, setChanging] = useState(false), [shown, setShown] = useState(false), { run, busy, problem } = useAct()
   const save = (answer: string, hide: boolean, note?: string) => { void run('save_answer', { question: a.question, answer, private: hide, about: a.about, ...(note === undefined ? {} : { note }) }).then((r) => { if (r) setChanging(false) }) }
@@ -23,9 +23,9 @@ function Group({ name, rows, unsure }: { name: string, rows: Answer[], unsure?: 
 
 function YourResume({ resume }: { resume: Resume | null }) {
   const [mode, setMode] = useState<'shut' | 'read' | 'replace'>('shut'), { run, busy, problem } = useAct()
-  const form = <form onSubmit={(e) => { void run('save_resume', { text: formData(e).text }).then((r) => { if (r) setMode('shut') }) }}><Area label="The text of it" name="text" required rows={10} hint="Is it a PDF or a Word file? Give the file to your agent instead and say: save my resume." /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button>{resume && <button type="button" class="plain" onClick={() => setMode('shut')}>Back</button>}</div></form>
+  const form = <form onSubmit={(e) => { void run('save_resume', { text: formData(e).text }).then((r) => { if (r) setMode('shut') }) }}><Area label="The text of it" name="text" required rows={10} hint={`Is it a PDF or a Word file? Give the file to your agent instead and say: save my ${cv()}.`} /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button>{resume && <button type="button" class="plain" onClick={() => setMode('shut')}>Back</button>}</div></form>
   return (
-    <section class="resume"><h2>Your resume</h2>
+    <section class="resume"><h2>Your {cv()}</h2>
       <p>{resume ? `Your agent judges jobs and fills in forms from this. Saved ${monthDay(resume.at)}${resume.by === 'you' ? '' : ' by your agent'}, ${resume.text.split(/\s+/).length.toLocaleString()} words.` : 'There\'s none here yet, so your agent judges jobs without it. Save it once and it has it in every chat.'}</p>
       {!resume || mode === 'replace' ? form : <div class="row"><button onClick={() => setMode(mode === 'read' ? 'shut' : 'read')}>{mode === 'read' ? 'Close it' : 'Read it'}</button><a class="button" href="/api/resume.docx" download>Download it</a><button onClick={() => setMode('replace')}>Replace it</button></div>}
       {resume && mode !== 'replace' && <p class="fine">It downloads as a Word file made from this text, for forms that want one. If you have a file of your own that you like better, send that.</p>}

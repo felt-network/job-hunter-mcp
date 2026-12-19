@@ -1,3 +1,4 @@
+import { type Land, US as USA } from './land.ts'
 import { fold } from './text.ts'
 import { localDate, localTime } from './time.ts'
 
@@ -8,42 +9,51 @@ const BASICS: Basic[] = [
   { key: 'phone', ask: 'Phone', private: true, is: /^(your )?(mobile |cell |primary )?(phone|mobile|cell)( number)?$/ },
   { key: 'linkedin', ask: 'LinkedIn profile', hint: 'The whole link, if you have one', is: /^(your )?linked ?in( profile)?( url| link)?( page)?$/, like: /\blinked ?in\b/ },
   { key: 'sponsor', ask: 'Will you now or in the future require visa sponsorship?', hint: 'Yes or no', is: /^((if hired .{0,30})?(will|do|would) you (now|require|need).{0,70}\bsponsor\w*( .{0,80})?)$/, like: /\bsponsor/ },
-  { key: 'work', ask: 'Are you legally authorized to work in the United States?', hint: 'Or the country you\'re applying in', is: /^are you (currently |legally )*(authorized|eligible|able|permitted|entitled) (currently |legally )*to work (lawfully )?(in|within) .{0,90}$/, like: /\b(authorized|eligible|permitted|right|legally able) to (legally )?work\b|\bwork (authorization|permit|eligibility)\b/ },
-  { key: 'place', ask: 'City and state', hint: 'Written like Columbus, OH', is: /^(current |your )?(location|city (and )?state( of residence)?|city state (province|zip|country).*)( of residence)?$|^(where|what city( and state)?) (are|do) you (currently )?(live|located|based|reside)( in)?$/, like: /\b(where|which|what)\b.{0,50}\b(do|are|will) you\b.{0,30}\b(live|located|based|reside|residing|work|working)\b/ },
+  { key: 'work', ask: 'Are you legally authorized to work in the United States?', hint: 'Or the country you\'re applying in', is: /^are you (currently |legally )*(authori[sz]ed|allowed|eligible|able|permitted|entitled) (currently |legally )*to work (lawfully )?(in|within) .{0,90}$|^(do|can) you (currently |already )?(have|hold) (the |a )?(legal |full |permanent |existing )*(right|permission|authori[sz]ation) to (live and )?work( (in|within) .{0,90})?$/, like: /\b(authori[sz]ed|eligible|permitted|right|legally able) to (legally )?work\b|\bwork (authorization|permit|eligibility)\b/ },
+  { key: 'place', ask: 'City and state', hint: 'Written like Columbus, OH', is: /^(current |your )?(location|town or city|city (and )?state( or province)?( of residence)?|city state (province|zip|country).*)( of residence)?$|^(where|what city( and state)?) (are|do) you (currently )?(live|located|based|reside)( in)?$/, like: /\b(where|which|what)\b.{0,50}\b(do|are|will) you\b.{0,30}\b(live|located|based|reside|residing|work|working)\b/ },
   { key: 'street', ask: 'Street address', private: true, is: /^(current |home |mailing |street |residential )*address( line 1)?$|^what is your (current |home |mailing |street )*address$/, like: /\b(home|mailing|street|residen\w+|current) (street )?address\b/ },
-  { key: 'zip', ask: 'Zip code', is: /^(zip|postal)( postal| zip)?( code)?$/ },
+  { key: 'zip', ask: 'Zip code', is: /^(zip|postal)( postal| zip)?( code)?$|^(post ?|eir|pin ?)code$/ },
   { key: 'country', ask: 'Country', is: /^(current )?country( of residence| region)?$/, like: /\b(what|which) country\b|\bcountry (of residence|do you)\b/ },
   { key: 'pay', ask: 'Desired pay', hint: 'What you\'d like, such as $24 an hour. Not the least you\'d take', is: /^what (salary|pay|compensation) (are you looking for|do you (want|expect))$|^(what (is|are) (your )?)?(your )?(desired|expected|target|minimum)( annual| base)* (salary|compensation|pay|wage|rate)( .{0,30})?$|^(what (is|are) )?(your )?(annual |base )?(salary|compensation|pay) (expectation|requirement|range|target)s?( .{0,40})?$/, like: /\b(salary|compensation|pay)\b.{0,30}\b(expect\w*|desire\w*|require\w*|target|range|looking)|\b(expect\w*|desire\w*|target)\b.{0,20}\b(salary|compensation|pay)\b/ },
   { key: 'start', ask: 'When can you start?', hint: 'For example, two weeks after an offer', is: /^(when|how soon) (can|could|would|are) you (be )?(able to |available to )?(start|begin)( .{0,30})?$|^(earliest |available |desired |preferred |possible |your )*(start date|date available)( .{0,20})?$|^what is your (earliest |available |desired |preferred |possible )*start date$/, like: /\b(start date|available to start|able to start|notice period|earliest)\b/ },
   { key: 'adult', quiet: true, ask: 'Are you at least 18 years old?', is: /^are you (at least |over )?18( years)?( of age| old)?( or (older|over))?$/ },
   { key: 'kin', quiet: true, ask: 'Do any of your relatives work here?', is: /^do any of your relatives work here$/, like: /\b(relatives?|family members?|first degree)\b.{0,80}\b(work|employed|employee)/ },
 ]
-const HOME = /^((the )?(u ?s( ?a)?|unite[ds] states)\b|(the|this|your|that|any) (country|location|state|role|position|job))/
-const abroad = (q: string): boolean => [...q.matchAll(/\b(?:in|within|for) (?=((?:the |this |your )?\w+(?: \w+)?))/g)].some(m => /\b(work|sponsorship|status|authorization|employment)( \w+)? $/.test(q.slice(0, m.index)) && /^(in|within)/.test(m[0]) && !HOME.test(m[1]!))
+const HERE = /^(the|this|your|that|any) (country|location|state|role|position|job)/
+const abroad = (q: string, land: Land): boolean => [...q.matchAll(/\b(?:in|within|for) (?=((?:the |this |your )?\w+(?: \w+)?))/g)].some(m => /\b(work|sponsorship|status|authorization|employment)( \w+)? $/.test(q.slice(0, m.index)) && /^(in|within)/.test(m[0]) && !HERE.test(m[1]!) && !land.home.test(m[1]!))
 const FIRST = /^(your )?(legal |preferred )?(first|given)( or preferred| preferred)? name$/, LAST = /^(your )?(legal |preferred )?(last|family)( legal)? name$|^surname$/
 const CITY = /^(current |home )?city( of residence| town)?$/, STATE = /^(current |home )?(state|state province|province state|province|state region|state of residence|current state of residence)$/
 
 type Saved = { question: string, answer: string }
-export const basicOf = (question: string): { key: string, sure: boolean } | null => {
+export const basicOf = (question: string, land: Land = USA): { key: string, sure: boolean } | null => {
   const q = fold(question), b = BASICS.find(x => x.is.test(q)) ?? (q.length < 240 ? BASICS.find(x => x.like?.test(q)) : undefined)
-  return b ? { key: b.key, sure: b.is.test(q) && !((b.key === 'work' || b.key === 'sponsor') && abroad(q)) && !/\bwithout\b|\bunable\b|\bwhat type\b|\bstatus\b.{0,12}$/.test(q) } : null
+  return b ? { key: b.key, sure: b.is.test(q) && !((b.key === 'work' || b.key === 'sponsor') && abroad(q, land)) && !/\bwithout\b|\bunable\b|\bwhat type\b|\bstatus\b.{0,12}$/.test(q) } : null
 }
 export const tellsFloor = (question: string, answer: string): boolean => /\b(pay|salary|rate|wage|compensation)\b/i.test(question) && /\d/.test(answer) && /\b(floor|lowest|minimum|bottom line|at (the )?(very )?least|no less than|(not|won'?t|wouldn'?t|never) (go |take |accept )?(below|under|less))\b/i.test(answer)
 export const basicRank = (question: string): number => { const b = basicOf(question); return b?.sure ? BASICS.findIndex(x => x.key === b.key) : Infinity }
-export const missingBasics = (saved: Saved[]): { question: string, hint: string | null, private: boolean }[] => {
+const inLand = (b: Basic, land: Land): Basic => {
+  if (land === USA) return b
+  if (b.key === 'work') return { ...b, ask: `Are you legally allowed to work in ${/^(United|Nether)/.test(land.name) ? 'the ' : ''}${land.name}?`, hint: 'Yes or no' }
+  if (b.key === 'place') return { ...b, ask: land.states ? 'City and state or province' : 'Town or city', hint: `Written like ${land.town}` }
+  if (b.key === 'zip') return { ...b, ask: land.post }
+  if (b.key === 'pay') return { ...b, hint: `What you'd like, such as ${land.pay}. Not the least you'd take` }
+  return b.key === 'start' ? { ...b, hint: 'Your notice period, if you have one: a month, say' } : b
+}
+export const missingBasics = (saved: Saved[], land: Land = USA): { question: string, hint: string | null, private: boolean }[] => {
   const have = new Set(saved.map(a => basicOf(a.question)).map(b => b?.key))
-  return BASICS.filter(b => !b.quiet && !have.has(b.key)).sort((a, b) => Number(a.ask.length > 25) - Number(b.ask.length > 25)).map(b => ({ question: b.ask, hint: b.hint ?? null, private: b.private ?? false }))
+  return BASICS.filter(b => !b.quiet && !have.has(b.key)).map(b => inLand(b, land)).sort((a, b) => Number(a.ask.length > 25) - Number(b.ask.length > 25)).map(b => ({ question: b.ask, hint: b.hint ?? null, private: b.private ?? false }))
 }
 
-export function basicAnswer<A extends Saved>(question: string, saved: A[]): { answer: string, from: A, sure: boolean } | null | undefined {
+export function basicAnswer<A extends Saved>(question: string, saved: A[], land: Land = USA): { answer: string, from: A, sure: boolean } | null | undefined {
   const q = fold(question), of = (key: string) => saved.find(a => { const b = basicOf(a.question); return b?.key === key && b.sure }) ?? saved.find(a => basicOf(a.question)?.key === key), own = saved.find(a => fold(a.question) === q)
   if (own) return { answer: own.answer, from: own, sure: true }
   const name = FIRST.test(q) || LAST.test(q) ? of('name') : undefined
   if (name) { const w = name.answer.trim().split(/\s+/); return w.length < 2 ? null : { answer: FIRST.test(q) ? w[0]! : w.slice(1).join(' '), from: name, sure: w.length === 2 } }
   const place = CITY.test(q) || STATE.test(q) ? of('place') : undefined
+  if (place && STATE.test(q) && !land.states) return null
   if (place) { const w = place.answer.split(',').map(x => x.trim()); return w.length < 2 ? { answer: place.answer, from: place, sure: false } : { answer: w[CITY.test(q) ? 0 : 1]!, from: place, sure: true } }
   if (FIRST.test(q) || LAST.test(q) || CITY.test(q) || STATE.test(q)) return null
-  const b = basicOf(question)
+  const b = basicOf(question, land)
   if (!b) return undefined
   const a = of(b.key)
   return a ? { answer: a.answer, from: a, sure: b.sure } : null

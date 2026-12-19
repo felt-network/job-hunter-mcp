@@ -3,6 +3,7 @@ import type { Ask, Answer, GotTo, No, Resume, Busy, Fit, Hold, HuntEvent, Job, M
 import type { Page, Search } from '../src/boards.ts'
 import type { Insights } from '../src/insights.ts'
 import type { Rules } from '../src/rules.ts'
+import { landOf, US } from '../src/land.ts'
 import type { Copy } from '../src/copies.ts'
 
 export type { Gap, GotTo, No, Resume, Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
@@ -61,6 +62,10 @@ export function useAct(): { busy: boolean, problem: string | null, run: (name: s
 
 let zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 export const useZone = (z: string): void => { zone = z }
+let land = US
+export const useLand = (r: Rules): void => { land = landOf(r) }
+export const cv = (): string => land.cv
+export const sign = (): string => land.sign
 const fmt = (o: Intl.DateTimeFormatOptions) => (at: string | Date) => new Intl.DateTimeFormat(undefined, { timeZone: zone, ...o }).format(new Date(at))
 export const clock = (at: string | Date): string => fmt({ hour: 'numeric', minute: '2-digit' })(at)
 export const timeKnown = (at: string | Date): string => { const t = clock(at); return t === '12:00 AM' ? '' : t }
@@ -99,7 +104,7 @@ export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'p
 }
 export const underFloor = (j: Pick<Job, 'pay_max' | 'pay_per' | 'pay_currency'>, r: Rules): string | null => {
   const floor = j.pay_per === 'hour' ? r.hourly_floor : r.pay_floor
-  if (floor === null || j.pay_max === null || j.pay_max >= floor) return null
+  if (floor === null || j.pay_max === null || j.pay_max >= floor || (j.pay_currency && j.pay_currency !== land.currency)) return null
   return `It pays at most ${payText({ pay_min: null, pay_max: j.pay_max, pay_currency: j.pay_currency, pay_per: j.pay_per })}. Your lowest is ${payText({ pay_min: null, pay_max: floor, pay_currency: j.pay_currency, pay_per: j.pay_per })}.`
 }
 export const FIT_NAME: Record<Fit, string> = { strong: 'Strong fit', good: 'Good fit', stretch: 'A stretch' }

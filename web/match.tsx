@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { toldOf } from '../src/basics.ts'
 import type { Need } from '../src/hunt.ts'
-import { type Job, useAct } from './lib.ts'
+import { type Job, useAct, cv } from './lib.ts'
 import { Copy, formData, Problem } from './ui.tsx'
 
 export const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
@@ -26,7 +26,7 @@ export function Match({ j }: { j: Job }) {
   )
 }
 
-export const YourFile = () => <p class="fine">If a form wants a resume: <a href="/api/resume.docx" download>download yours</a>, a Word file.</p>
+export const YourFile = () => <p class="fine">If a form wants a {cv()}: <a href="/api/resume.docx" download>download yours</a>, a Word file.</p>
 export function Hand({ j, name, wait, file }: { j: Job, name?: boolean, wait?: boolean, file?: boolean }) {
   const { run, busy, problem } = useAct(), form = toldOf(j)
   return (

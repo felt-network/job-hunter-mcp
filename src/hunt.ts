@@ -3,6 +3,7 @@ import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { sponsors } from './sponsor.ts'
+import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
 import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn, goThere } from './text.ts'
@@ -341,16 +342,18 @@ export class Hunt {
       .filter(j => !ours.has(j.id)).map(job => ({ job, person: this.jobEvents(job.id).findLast(e => e.person)?.person ?? null }))
   }
 
-  underFloor(pay: number | null | undefined, per: string | null | undefined): string | null {
+  underFloor(pay: number | null | undefined, per: string | null | undefined, currency?: string | null): string | null {
+    const land = landOf(this.rules())
+    if (currency && currency !== land.currency) return null
     const floor = floorFor(this.rules(), per)
     const say = (x: number) => x.toLocaleString('en-US', Number.isInteger(x) ? {} : { minimumFractionDigits: 2 })
-    return floor !== null && pay !== null && pay !== undefined && pay < floor ? `It pays at most ${say(pay)} ${per === 'hour' ? 'an hour' : 'a year'} and the floor is ${say(floor)}.` : null
+    return floor !== null && pay !== null && pay !== undefined && pay < floor ? `It pays at most ${say(pay)} ${per === 'hour' ? 'an hour' : 'a year'}${land === US ? '' : ` ${land.currency}`} and the floor is ${say(floor)}.` : null
   }
   private sentTo(company: string): Job[] {
     const rules = this.rules(), since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     return this.all<Job>('select * from jobs where company_key = ? and (applied_at >= ? or (applied_at is null and stage = \'applied\')) order by applied_at desc', companyKey(company), since)
   }
-  homeState(): string | null { const place = basicAnswer('City and state', this.answers())?.answer; return place ? stateOf(place) : null }
+  homeState(): string | null { if (landOf(this.rules()) !== US) return null; const place = basicAnswer('City and state', this.answers())?.answer; return place ? stateOf(place) : null }
   room(company: string, limit: Limit | null = null, at = this.clock()): Room | null {
     const key = companyKey(company), sent = this.all<{ applied_at: string }>('select applied_at from jobs where company_key = ? and applied_at <= ? order by applied_at desc', key, at.toISOString()).map(j => j.applied_at)
     if (sent.length === 0) return null
@@ -451,7 +454,7 @@ export class Hunt {
     if (visa?.says === 'no') worse('stop', `They won't sponsor a visa, and the person needs one: "${visa.line.slice(0, 300)}"`)
     else if (visa) reasons.push(`On sponsoring a visa they say: "${visa.line.slice(0, 300)}"`)
     else if (rules.needs_sponsor) reasons.push('The posting doesn\'t say whether they sponsor visas. Say it on the form where it asks, and have the person ask in the first message, before any interview.')
-    const low = this.underFloor(pay, per)
+    const low = this.underFloor(pay, per, n.pay_max === undefined ? same?.pay_currency : null)
     if (low) worse('ask', low)
     if (rules.agent_applies === 'never') worse('ask', 'The person sends applications themselves, so don\'t fill in or send this form. Save the job with fit and fit_why, and put what the form asks, answered, in hand_over: they copy it from their dashboard, with the link, and press Submit.')
     if (rules.agent_applies === 'asks' && verdict === 'go') {

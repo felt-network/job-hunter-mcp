@@ -18,6 +18,7 @@ import { exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
 import { missingBasics } from './basics.ts'
+import { landOf } from './land.ts'
 import { boardOf, catches, readPay } from './text.ts'
 import { localDate } from './time.ts'
 import type { Phone } from './phone.ts'
@@ -256,7 +257,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/state') { send(state()); return }
       if (path === '/api/insights') { send(numbers()); return }
       if (path === '/api/setup') { send(setup()); return }
-      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers), resume: hunt.resume() }); return }
+      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers, landOf(hunt.rules())), resume: hunt.resume() }); return }
       if (path === '/api/jobs') { const tab = q.get('tab'); if (tab === 'rejected' && !q.get('text')) { send(hunt.nos(cutoff(), 60, Number(q.get('offset') ?? 0))); return } send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
       const one = /^\/api\/jobs\/(\d+)$/.exec(path)
       if (one) { const n = Number(one[1]), job = hunt.job(n); send({ job, catches: catches(job.description ?? ''), events: hunt.jobEvents(n), meetings: hunt.jobMeetings(n), others: hunt.check({ company: job.company }).at_company.filter(j => j.id !== n) }); return }
@@ -271,7 +272,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/resume.docx') {
         const cv = hunt.resume()
         if (!cv) throw new Http(404, 'No resume is saved.')
-        const name = resumeName(cv.text)
+        const name = resumeName(cv.text, landOf(hunt.rules()).cv === 'CV' ? 'CV' : 'Resume')
         res.writeHead(200, { 'content-type': DOCX, 'content-disposition': `attachment; filename="${name.normalize('NFD').replace(/[^\x20-\x7e]/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}` }).end(resumeFile(cv.text, /^America\//.test(hunt.rules().time_zone))); return
       }
       if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }
