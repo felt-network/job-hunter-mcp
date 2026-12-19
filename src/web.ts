@@ -48,7 +48,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
@@ -88,7 +88,7 @@ export function webServer(o: WebOptions): Server {
     book: async (b) => { const m = hunt.book({ ...z.object({ title: z.string(), starts: z.string(), minutes: z.number().int().min(5).max(600), job_id: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b), who: 'you' }); await push(); return hunt.meeting(m.id) },
     change_meeting: async (b) => { const { id: n, ...c } = id.extend({ title: z.string().optional(), starts: z.string().optional(), minutes: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b); hunt.changeMeeting(n, { ...c, who: 'you' }); await push(); return hunt.meeting(n) },
     cancel_meeting: async (b) => { const c = id.extend({ why: z.string() }).parse(b); hunt.cancelMeeting(c.id, c.why, 'you'); await push() },
-    finish_meeting: (b) => { const c = id.extend({ how: z.enum(['done', 'missed']), text: z.string() }).parse(b); return hunt.finishMeeting(c.id, c.how, c.text.trim() || (c.how === 'done' ? 'It took place' : 'It didn\'t happen'), 'you') },
+    finish_meeting: (b) => { const c = id.extend({ how: z.enum(['done', 'missed']), text: z.string(), asked: z.string().optional() }).parse(b); return hunt.finishMeeting(c.id, c.how, c.text.trim() || (c.how === 'done' ? 'It took place' : 'It didn\'t happen'), 'you', c.asked) },
     release_hold: b => hunt.releaseHolds({ ids: [id.parse(b).id] }),
     sync: () => sync.sync(),
     caldav_list: async (b) => {

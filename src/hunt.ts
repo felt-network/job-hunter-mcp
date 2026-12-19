@@ -30,7 +30,7 @@ export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
-  id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null,
+  id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, asked: string | null,
   alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null,
 }
 export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released' }
@@ -567,12 +567,22 @@ export class Hunt {
       return this.meeting(id)
     })
   }
-  finishMeeting(id: number, how: 'done' | 'missed', text: string, who: string): Meeting {
+  asked(): { company: string, title: string, at: string, asked: string, job_id: number | null }[] {
+    return this.all(`select coalesce(j.company, m.title) company, m.title, m.ends at, m.asked, m.job_id from meetings m left join jobs j on j.id = m.job_id where m.asked is not null order by m.ends desc limit 12`)
+  }
+  finishMeeting(id: number, how: 'done' | 'missed', text: string, who: string, asked = ''): Meeting {
     const m = this.meeting(id)
     if (new Date(m.starts) > this.clock()) throw new Refusal(`${m.title} hasn't started yet.`)
+    if (m.state === 'done' && how === 'done' && asked.trim()) {
+      return inTx(this.db, () => {
+        this.run('update meetings set asked = ? where id = ?', asked.trim(), id)
+        if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'note', text: `They asked: ${asked.trim()}`, who })
+        return this.meeting(id)
+      })
+    }
     return inTx(this.db, () => {
-      this.run('update meetings set state = ?, outcome = ? where id = ?', how, text, id)
-      if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: how === 'done' ? m.ends < this.stamp() ? m.ends : this.stamp() : this.stamp(), kind: how === 'done' ? 'interviewed' : 'missed', text, who })
+      this.run('update meetings set state = ?, outcome = ?, asked = ? where id = ?', how, text, asked.trim() || null, id)
+      if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: how === 'done' ? m.ends < this.stamp() ? m.ends : this.stamp() : this.stamp(), kind: how === 'done' ? 'interviewed' : 'missed', text: asked.trim() ? `${text}\nThey asked: ${asked.trim()}` : text, who })
       return this.meeting(id)
     })
   }

@@ -164,3 +164,22 @@ test('an agent is told to read the mailbox until it has, and again the next day'
   clock.now = new Date(new Date(clock.now).getTime() + 86_400_000).toISOString()
   assert.match((await say('today')).text, /READ THEIR MAILBOX/)
 })
+test('what one interviewer asked is there when the notes for the next are written', async () => {
+  const { hunt, clock, say } = await anAgent(), jobs = ['Acme', 'Bolt'].map(company => hunt.saveJob({ company, role: 'Welder', description: 'TIG welding, night shift.' }, 'agent').job.id) as [number, number]
+  const meet = (job_id: number, title: string, starts: string) => hunt.book({ title, starts, minutes: 30, who: 'agent', job_id })
+  const first = meet(jobs[0], 'Acme, first call', '2026-03-04T11:00')
+  clock.now = '2026-03-05T18:00:00.000Z'
+  assert.match((await say('today')).text, /HOW DID THESE GO\? Ask them, and ask what questions came up/)
+  assert.match((await say('book', { id: first.id, went: 'Fine' })).text, /What did they ask\?/)
+  await say('book', { id: first.id, went: 'Fine', asked: 'Why did you leave?' })
+  assert.deepEqual(hunt.jobEvents(jobs[0]).map(e => [e.kind, e.text]).slice(-2), [['interviewed', 'Fine'], ['note', 'They asked: Why did you leave?']])
+  const again = meet(jobs[0], 'Acme, shop visit', '2026-03-09T11:00'), other = meet(jobs[1], 'Bolt, first call', '2026-03-10T11:00')
+  assert.match((await say('today')).text, /NO NOTES YET: call book with this id alone/)
+  assert.match((await say('book', { id: again.id })).text, /EARLIER ROUNDS HERE[\s\S]*Fine[\s\S]*They asked: Why did you leave\?[\s\S]*TIG welding/)
+  const { text } = await say('book', { id: other.id })
+  assert.match(text, /WHAT OTHERS HAVE ASKED THEM[\s\S]*Acme: Why did you leave\?/)
+  assert.doesNotMatch(text, /EARLIER ROUNDS/)
+  assert.equal(hunt.meeting(other.id).state, 'booked')
+  const booked = await say('book', { title: 'Bolt, second call', starts: '2026-03-11T11:00', job_id: jobs[1], prep: 'Ask them:\nWhich shift?', said: 'Yes' })
+  assert.match(booked.text, /WRITTEN WITHOUT THIS[\s\S]*Acme: Why did you leave\?/)
+})

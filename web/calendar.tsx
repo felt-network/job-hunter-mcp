@@ -55,7 +55,7 @@ export function Calendar({ s }: { s: State }) {
         </div>
         {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">This only shows what's booked here. <a href="#/setup/calendar">Connect your calendar</a> to see the rest of your week and keep both in step.</p>}
       </>}
-      {open !== null && data && <MeetingSheet id={open} meetings={data.meetings} now={s.now} zone={zone} onClose={() => setOpen(null)} />}
+      {open !== null && data && <MeetingSheet id={open} meetings={data.meetings} asked={s.asked} now={s.now} zone={zone} onClose={() => setOpen(null)} />}
       {held && <Sheet title={`Kept free for ${held.person}`} sub={`${NAMES[weekday(dateKey(held.starts))]}, ${monthDay(held.starts)} at ${clock(held.starts)}`} onClose={() => setHeld(null)}><p>Nothing else can be booked here until they pick a time or you let it go.</p><div class="row"><button class="ink" disabled={busy} onClick={() => { void run('release_hold', { id: held.id }).then((x) => { if (x) setHeld(null) }) }}>Let it go</button></div><p class="fine">Letting it go doesn't tell them. If they've been offered it, someone should.</p></Sheet>}
       {adding && <NewMeeting onClose={() => setAdding(false)} />}
     </main>

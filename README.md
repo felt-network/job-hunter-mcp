@@ -55,6 +55,7 @@ Plenty of tools help you write an application. The hard part of a hunt is everyt
 |---|---|
 | It applies to the same job twice, through two different links | Every posting has one identity. The second try is stopped, and so is going over your limit per company |
 | It says "sent", and the form never went | An application only counts with the words the page showed. If no receipt is logged after a day, it's flagged |
+| You're asked the same hard question twice | After each interview it asks what they asked you. The notes for your next one open with those, beside your own stories, and leave a gap where it has none |
 | A recruiter's email sits for three days | People waiting for an answer come first, every session. The reply is drafted on your dashboard: change it if you like, and press Send |
 | Two people are offered the same Tuesday at 2 | Offered times are held until someone picks. Nothing else can land on them |
 | You're booked at 8 AM, on top of the dentist, or during the school run | Each day has its own interview hours. They're checked on every booking, and so is your calendar |

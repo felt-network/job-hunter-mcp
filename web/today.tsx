@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock, count, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
-import { Problem } from './ui.tsx'
+import { Area, Field, formData, Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
@@ -67,14 +67,14 @@ function Settled({ t, onUndo }: { t: State['tasks'][number], onUndo: () => void 
 }
 
 function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
-  const { run, busy, problem } = useAct(), [text, setText] = useState('')
+  const { run, busy, problem } = useAct()
   return (
     <li class="ask">
-      <h3 id={`went${m.id}`}>How did {m.title} go?</h3>
-      <p>{shortDay(m.starts)} at {clock(m.starts)}. A line or two is enough. It goes into the history and helps with the thank-you note.</p>
-      <form class="row" onSubmit={(e) => { e.preventDefault(); void run('finish_meeting', { id: m.id, how: 'done', text }) }}>
-        <input aria-labelledby={`went${m.id}`} value={text} onInput={e => setText(e.currentTarget.value)} autocomplete="off" /><button class="ink" disabled={busy}>Save</button>
-        <button type="button" disabled={busy} onClick={() => { void run('finish_meeting', { id: m.id, how: 'missed', text }) }}>It didn't happen</button>
+      <h3>How did {m.title} go?</h3>
+      <p>{shortDay(m.starts)} at {clock(m.starts)}. Write down what they asked while you remember it. Your notes for the next interview are made from it.</p>
+      <form class="went" onSubmit={(e) => { const d = formData(e); void run('finish_meeting', { id: m.id, how: 'done', text: d.text, asked: d.asked }) }}>
+        <Area label="What did they ask?" name="asked" rows={4} hint="One on each line. Say if one was hard." /><Field label="How did it go?" name="text" autocomplete="off" />
+        <div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('finish_meeting', { id: m.id, how: 'missed', text: '' }) }}>It didn't happen</button></div>
       </form>
       <Problem>{problem}</Problem>
     </li>
@@ -268,7 +268,7 @@ export function Today({ s }: { s: State }) {
         </>
       )}
       {job !== null && <JobSheet id={job} s={s} onClose={() => setJob(null)} onOther={setJob} />}
-      {open !== null && <MeetingSheet id={open} meetings={s.meetings} now={s.now} onClose={() => setOpen(null)} />}
+      {open !== null && <MeetingSheet id={open} meetings={s.meetings} asked={s.asked} now={s.now} onClose={() => setOpen(null)} />}
     </main>
   )
 }

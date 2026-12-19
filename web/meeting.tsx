@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks'
-import { clock, type Meeting, shortDay, useAct, weekdayName } from './lib.ts'
+import { clock, type Meeting, shortDay, type State, useAct, weekdayName } from './lib.ts'
 import { Area, Field, filled, formData, Problem, Sheet } from './ui.tsx'
 
-export const Prep = ({ text }: { text: string }) => <div class="prep">{text.split('\n').filter(l => l.trim()).map(l => <p>{l}</p>)}</div>
+export const Prep = ({ text }: { text: string }) => <div class="prep">{text.split('\n').filter(l => l.trim()).map(l => (/^[^.?!]{2,80}:$/.test(l.trim()) ? <h4>{l.trim().slice(0, -1)}</h4> : <p>{l}</p>))}</div>
 
 const localInput = (iso: string, zone?: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` }
 
-export function MeetingSheet({ id, meetings, now, onClose, zone }: { id: number, meetings: Meeting[], now: string, onClose: () => void, zone?: string }) {
+export function MeetingSheet({ id, meetings, asked, now, onClose, zone }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void, zone?: string }) {
   const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read')
   if (!m) return null
   const minutes = Math.round((Date.parse(m.ends) - Date.parse(m.starts)) / 60_000), ahead = Date.parse(m.starts) > Date.parse(now)
@@ -16,6 +16,7 @@ export function MeetingSheet({ id, meetings, now, onClose, zone }: { id: number,
         {m.with_whom && <p>With {m.with_whom}</p>}
         {m.link && (/^https?:\/\//.test(m.link) ? <p><a class="button" href={m.link} target="_blank" rel="noreferrer">Join</a></p> : <p>{m.link}</p>)}
         {m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
+        {ahead && asked.length > 0 && <details><summary>What you've been asked before</summary><ul class="asked">{asked.map(a => <li><b>{a.company}</b>{a.asked.split('\n').filter(l => l.trim()).map(l => <p>{l}</p>)}</li>)}</ul></details>}
         {m.cal_error && <Problem>It isn't on your calendar yet. {m.cal_error}</Problem>}
         <div class="row">{m.job_id && <a class="button quiet" href={`#/jobs/${m.job_id}`}>About the job</a>}{ahead && <><button onClick={() => setMode('change')}>Change it</button><button class="plain" onClick={() => setMode('cancel')}>Cancel it</button></>}</div>
       </>}
