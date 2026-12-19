@@ -193,19 +193,27 @@ export function hunterServer(c: Context): McpServer {
     return [verdict === 'go' ? 'GO.' : verdict === 'ask' ? 'ASK. The person decides this one.' : 'STOP. Don\'t apply.', list(r.reasons, ''), ...extra].filter(Boolean).join('\n\n')
   })
 
-  tool('log_event', 'Log what happened', 'Write down something that happened to a job, the moment it happens. kind decides where the job moves:\napplied: it was sent. text must be the proof, the words the page showed after Submit\nreceipt: an automatic "we got it" email\nreply: a person wrote about it. Always say needs_reply, true or false\nanswered: you or the person wrote back\nfollow_up: you nudged them\ninterviewed: an interview took place (for a booked one, use book with went)\noffer, accepted, rejected\nwithdrawn: the person pulled out. closed: the posting is gone. skipped: decided against applying\nnote: anything else worth keeping', {
-    job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string().describe('What happened, in their words where you can quote them'), at: z.string().optional().describe('When it happened, if not now: 2026-03-04T15:00 in the person\'s time zone'), person: z.string().optional().describe('Who wrote or spoke, with their email if you have it'),
-    needs_reply: z.boolean().optional().describe('reply: always say. true if they are waiting for an answer, false if it needs none. note: settles the last message from them that today asks about'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
-    to_do: z.object({ what: z.string().describe('In a few words: Record the video interview'), due: z.string().optional().describe('2026-03-04T17:00 in the person\'s time zone, or just the day'), minutes: z.number().int().optional().describe('How long it takes, if they said'), link: z.string().url().optional() }).optional().describe('When they want something only the person can do: a recorded interview, a test, a take-home, references. It goes on their dashboard with the deadline. Writing back does not settle it'), to_do_done: z.number().int().optional().describe('The task number, once the person has done it'),
-  }, {}, ({ to_do, to_do_done, ...a }) => {
-    if (a.kind === 'reply' && a.needs_reply === undefined && !to_do) throw new Refusal('Are they waiting for an answer? Log it again with needs_reply true, or false if it needs none.', 'If it asks anything, offers times or invites them to something, it is true.')
-    if (a.kind === 'note' && a.needs_reply !== undefined) { const last = hunt.unsettled().find(e => e.job_id === a.job_id); if (last) hunt.settleReply(last.id, a.needs_reply ? 'waiting' : 'nothing', who) }
-    const unasked = a.kind === 'applied' && hunt.rules().agent_applies === 'asks' && hunt.approval(a.job_id) !== 'Apply'
-    const unread = a.kind === 'answered' && hunt.rules().agent_replies === 'asks' && !hunt.repliesToSend().some(r => r.job.id === a.job_id), r = hunt.log({ ...a, who })
-    if (unasked) hunt.sentUnasked(a.job_id)
-    const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : null
-    if (to_do_done !== undefined) hunt.settleTask(to_do_done, 'done', who)
-    return `Logged. ${jobLine(r.job, zone())}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
+  tool('log_event', 'Log what happened', 'Write down what happened to a job, the moment it happens, one entry for each thing. After reading a mailbox, send everything you found in one call. An email already logged is left alone, so give source_ref. kind decides where the job moves:\napplied: it was sent. text must be the proof, the words the page showed after Submit\nreceipt: an automatic "we got it" email\nreply: a person wrote about it. Always say needs_reply, true or false\nanswered: you or the person wrote back\nfollow_up: you nudged them\ninterviewed: an interview took place (for a booked one, use book with went)\noffer, accepted, rejected\nwithdrawn: the person pulled out. closed: the posting is gone. skipped: decided against applying\nnote: anything else worth keeping', {
+    events: z.array(z.object({
+      job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string().describe('What happened, in their words where you can quote them'), at: z.string().optional().describe('When it happened, if not now: 2026-03-04T15:00 in the person\'s time zone'), person: z.string().optional().describe('Who wrote or spoke, with their email if you have it'),
+      needs_reply: z.boolean().optional().describe('reply: always say. true if they are waiting for an answer, false if it needs none. note: settles the last message from them that today asks about'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
+      to_do: z.object({ what: z.string().describe('In a few words: Record the video interview'), due: z.string().optional().describe('2026-03-04T17:00 in the person\'s time zone, or just the day'), minutes: z.number().int().optional().describe('How long it takes, if they said'), link: z.string().url().optional() }).optional().describe('When they want something only the person can do: a recorded interview, a test, a take-home, references. It goes on their dashboard with the deadline. Writing back does not settle it'), to_do_done: z.number().int().optional().describe('The task number, once the person has done it'),
+    })).min(1).max(100),
+  }, {}, ({ events }) => {
+    const one = ({ to_do, to_do_done, ...a }: typeof events[number]): string => {
+      if (a.source_ref && hunt.jobEvents(a.job_id).some(e => e.source_ref === a.source_ref && e.kind === a.kind)) return `Already logged. ${jobLine(hunt.job(a.job_id), zone())}`
+      if (a.kind === 'reply' && a.needs_reply === undefined && !to_do) throw new Refusal('Are they waiting for an answer? Log it again with needs_reply true, or false if it needs none.', 'If it asks anything, offers times or invites them to something, it is true.')
+      if (a.kind === 'note' && a.needs_reply !== undefined) { const last = hunt.unsettled().find(e => e.job_id === a.job_id); if (last) hunt.settleReply(last.id, a.needs_reply ? 'waiting' : 'nothing', who) }
+      const unasked = a.kind === 'applied' && hunt.rules().agent_applies === 'asks' && hunt.approval(a.job_id) !== 'Apply'
+      const unread = a.kind === 'answered' && hunt.rules().agent_replies === 'asks' && !hunt.repliesToSend().some(r => r.job.id === a.job_id), r = hunt.log({ ...a, who })
+      if (unasked) hunt.sentUnasked(a.job_id)
+      const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : null
+      if (to_do_done !== undefined) hunt.settleTask(to_do_done, 'done', who)
+      return `Logged. ${jobLine(r.job, zone())}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
+    }
+    const out = events.map((e) => { try { return { ok: true, line: one(e) } } catch (x) { if (x instanceof Refusal) return { ok: false, line: `NOT LOGGED, job #${e.job_id}, ${e.kind}: ${[x.message, x.next].filter(Boolean).join(' ')}` }; throw x } })
+    if (!out.some(o => o.ok)) throw new Refusal(out.map(o => o.line.replace(/^NOT LOGGED, /, '')).join('\n'))
+    return out.map(o => o.line).join('\n')
   })
 
   tool('take_back', 'Take back an entry', 'Remove something log_event wrote that was wrong: the wrong job, the wrong kind, or a thing that never happened. The job goes back to where it would have been, and a note says what was removed. find_jobs with a job id shows the number of every entry.', {
@@ -361,4 +369,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.13.0'
+export const VERSION = '0.14.0'
