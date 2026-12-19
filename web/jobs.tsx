@@ -73,7 +73,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
       {folds && rows.some(still) && <p class="elsewhere"><a href="#/jobs?tab=waiting">{s.counts.waiting.toLocaleString()} more are sent and waiting to hear</a></p>}
       {data && rows.length < data.total && !(folds && rows.some(still)) && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
       {open !== null && <JobSheet id={open} s={s} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
-      {adding && <AddJob onClose={() => { setAdding(false); if (query.has('add')) go('/jobs') }} />}
+      {adding && <AddJob s={s} onClose={() => { setAdding(false); if (query.has('add')) go('/jobs') }} />}
     </main>
   )
 }
@@ -157,11 +157,11 @@ export function ToDecide({ s }: { s: State }) {
 }
 
 type Read = { read: boolean, company?: string, role?: string, place?: string, description?: string, url?: string }
-function AddJob({ onClose }: { onClose: () => void }) {
+function AddJob({ s, onClose }: { s: State, onClose: () => void }) {
   const { run, busy, problem } = useAct(), look = useAct(), [got, setGot] = useState<Read | null>(null), [tried, setTried] = useState('')
   const read = (url: string) => { const u = url.trim(); if (!/^https?:\/\/\S+$/.test(u) || u === tried) return; setTried(u); void look.run('read_link', { url: u }).then((r) => { if (r) setGot(r as Read) }) }
   const v = got?.read ? got : null
-  return <Sheet title="Add a job" sub="Your agent reads it when you next talk to it, and says how well it fits." onClose={onClose}><form key={v ? 'read' : 'blank'} onSubmit={(e) => { void run('add_job', filled(formData(e))).then((r) => { if (r) { onClose(); go(`/jobs/${(r as { job: Job }).job.id}`) } }) }}>
+  return <Sheet title="Add a job" sub={s.listening ? 'Your agent reads it as soon as you add it, and says how well it fits.' : 'Your agent reads it when you next talk to it, and says how well it fits.'} onClose={onClose}><form key={v ? 'read' : 'blank'} onSubmit={(e) => { void run('add_job', filled(formData(e))).then((r) => { if (r) { onClose(); go(`/jobs/${(r as { job: Job }).job.id}`) } }) }}>
     <Field label="Link to it" name="url" type="url" defaultValue={v?.url ?? tried} onPaste={(e) => { const t = e.clipboardData?.getData('text') ?? ''; setTimeout(() => read(t), 0) }} onBlur={e => read(e.currentTarget.value)} hint={look.busy ? 'Reading it…' : v ? 'Read from the company\'s own job board. Check it over.' : got ? 'This one can\'t be read from here. Fill in the rest yourself.' : 'For a Greenhouse, Lever, Ashby or Workable posting, the rest fills itself in.'} /><Problem>{look.problem}</Problem>
     <Field label="Company" name="company" required defaultValue={v?.company} /><Field label="Role" name="role" required defaultValue={v?.role} /><Area label="The posting" name="description" rows={8} defaultValue={v?.description} hint="Copy all of it and paste it here. The pay is picked out for you" /><div class="pair"><Field label="Where the job is" name="place" defaultValue={v?.place} /><Field label="Where you found it" name="source" /></div><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Add it</button></div></form></Sheet>
 }
@@ -197,6 +197,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       {j.stage === 'offer' && <ul class="waiting"><OfferCard j={j} s={s} here /></ul>}
       {talks && j.stage !== 'offer' && j.stage !== 'accepted' && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} /></section>}
       <Verdict j={j} />
+      {j.stage === 'saved' && j.fit === null && events.some(e => e.kind === 'saved' && e.who === 'you') && <p class="fine" role="status">{s.listening ? 'Your agent has this one to read. How well it fits shows here once it has.' : 'Your agent reads this one when you next talk to it, and says how well it fits.'}</p>}
       <Visa j={j} s={s} />
       <Match j={j} />
       <Told j={j} open />

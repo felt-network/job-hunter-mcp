@@ -92,6 +92,13 @@ test('adding a job by its link follows everything that employer posts', async ()
   assert.equal(await add('Elsewhere', 'https://elsewhere.example/jobs/9'), 200)
   assert.equal(boards(hunt).length, 1)
 })
+test('a place that already says remote is not told so twice', async () => {
+  const job = (id: string, location: string) => ({ id, title: 'Nurse', location, isRemote: true, jobUrl: `https://jobs.ashbyhq.com/acme/${id}`, descriptionPlain: 'Care.' })
+  const a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222'
+  const { ask } = await door(null, answerWith({ 'job-board/acme': { jobs: [job(a, 'Remote'), job(b, 'Ohio')] } }))
+  const place = async (id: string) => (JSON.parse((await ask('/api/do/read_link', { method: 'POST', headers: json, body: JSON.stringify({ url: `https://jobs.ashbyhq.com/acme/${id}` }) })).body) as { place: string }).place
+  assert.deepEqual([await place(a), await place(b)], ['Remote', 'Ohio, remote'])
+})
 test('a dashboard steps aside for a newer copy of the same hunt, and for nothing else', async () => {
   const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
   let left = 0

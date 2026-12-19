@@ -108,7 +108,7 @@ export function webServer(o: WebOptions): Server {
       const l = await readPosting(get, url)
       if (!l) return { read: false }
       rememberPosted(hunt, l)
-      return { read: true, company: l.company, role: l.role, place: [l.place, l.remote ? 'remote' : null].filter(Boolean).join(', '), description: l.text ?? '', url: l.url }
+      return { read: true, company: l.company, role: l.role, place: [l.place, l.remote && !/\bremote\b/i.test(l.place) ? 'remote' : null].filter(Boolean).join(', '), description: l.text ?? '', url: l.url }
     },
     add_job: async (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); const made = hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you'); if (j.url && boardOf(j.url)) await addBoards(hunt, [j.url], get); return made },
     settle_reply: (b) => { const r = z.object({ id: z.number().int(), how: z.enum(['answered', 'waiting', 'nothing']) }).parse(b); hunt.settleReply(r.id, r.how, 'you') },
