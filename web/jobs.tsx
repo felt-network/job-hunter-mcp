@@ -92,7 +92,7 @@ function Decide({ j, s, onSkip, onApply, sheet }: { j: Job, s: State, onSkip?: (
   const low = underFloor(j, s.rules), full = s.full.find(f => f.job_id === j.id)
   if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
   if (full) return <><p class="low"><b>You can apply here from {byDay(dateKey(full.opens), s.now)}.</b> {j.company} takes {count(full.most, 'application')} from one person in {full.days} days, and you've used {full.most === 1 ? 'it' : full.most === 2 ? 'both' : `all ${full.most}`}.</p><div class="row decide"><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
-  if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">{s.listening ? 'You said apply. Your agent is on it, and this changes once the employer\'s page says it went in.' : 'You approved this one. Your agent applies the next time it runs.'} <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
+  if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">{s.listening ? 'You said apply. Your agent is on it, and this changes once the employer\'s page says it went in.' : 'You approved this one. Your agent applies the next time it runs.'}{!s.started.includes(j.id) && <> <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></>}</p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
   if (j.hand_over) return sheet ? null : <div class="row decide"><a class="button ink" href={`#/jobs/${j.id}`}>Send it</a><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div>
   const first = openAsks(s, j.id)
   if (first.length > 0 && !sheet) return <><p class="first-ask"><b>{first.length === 1 ? 'One answer first:' : `${first.length} answers first:`}</b> {first[0]!.question}</p><div class="row decide"><a class="button ink" href={`#/jobs/${j.id}`}>Answer {first.length === 1 ? 'it' : 'them'}</a><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
@@ -136,7 +136,7 @@ function Said({ j, s, onUndo }: { j: Job, s: State, onUndo: () => void }) {
   useEffect(() => { if (back && !going) onUndo() }, [back, going])
   return (
     <><p class="decide" role="status">{went ? <><b>Applied, {clock(went.at)}.</b> Their page said: "{went.text}"</> : !going && seen.current && !back ? <><b>This one has changed.</b> <a href={`#/jobs/${j.id}`}>See what happened</a></> : s.listening ? <><b>Applying.</b> This changes to Applied once their page says it went in.</> : <><b>Approved.</b> Your agent applies the next time it runs.</>}
-      {going && !back && <> <button class="link" disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: null }).then((r) => { if (r) setBack(true) }) }}>Undo</button></>}</p><Problem>{problem}</Problem></>
+      {going && !back && !s.started.includes(j.id) && <> <button class="link" disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: null }).then((r) => { if (r) setBack(true) }) }}>Undo</button></>}</p><Problem>{problem}</Problem></>
   )
 }
 

@@ -44,10 +44,10 @@ export function Gone({ d, s, onUndo, quiet }: { d: Done, s: State, onUndo: () =>
   return <li ref={card} class={slow && s.listening ? 'ask' : 'ask gone'} role="status"><h3>{went ? `Sent to ${to}, ${clock(went.at)}` : !s.listening ? `Your reply to ${to} hasn't gone yet` : slow ? `Your reply to ${to} ${left.unsure ? 'may not have gone' : 'still hasn\'t gone'}` : checking ? `Checking whether your reply to ${to} went` : `Sending your reply to ${to}`}</h3>
     {!went && <p>{!s.listening ? 'You approved it. It goes the next time your agent runs. If it hasn\'t gone in a day, it comes back here.' : slow ? `Your agent was told, and hasn't said that it went. ${left.unsure ? 'Look in your sent mail. If it isn\'t there, send it yourself.' : 'You can send it yourself.'}` : checking ? 'Your agent picked it up and never said it went. It looks in your sent mail before it does anything else, so it doesn\'t go twice.' : 'It goes in a few seconds. This changes to Sent once it has.'}</p>}
     <details class="notes"><summary>{went ? 'What you sent' : 'What it says'}</summary><blockquote>{d.answer}</blockquote></details>
-    {left && <div class="row">
+    {left && (slow || left.unsure || !left.has_it) && <div class="row">
       {slow && <Copy text={d.answer} label="Copy it" kind="ink" />}
       {(left.unsure || slow) && <button disabled={busy} onClick={() => { void run('log', { job_id: d.reply!.job.id, kind: 'answered', text: `This went: ${d.answer}` }) }}>It's been sent</button>}
-      {!left.unsure && <button class={slow ? 'plain' : ''} disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button>}
+      {!left.has_it && <button class={slow ? 'plain' : ''} disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>{left.unsure ? 'Don\'t send it' : 'Undo'}</button>}
     </div>}<Problem>{problem}</Problem></li>
 }
 export function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {

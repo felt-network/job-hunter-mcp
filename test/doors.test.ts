@@ -109,3 +109,29 @@ test('coming back from Google too late lands on Setup with the reason, not on a 
   const r = await (await door(null)).ask('/oauth/google?state=gone&code=x')
   assert.equal(r.status, 303); assert.match(decodeURIComponent(String(r.headers.location)), /^\/#\/setup\?problem=That sign-in with Google ran out\. Press Google again\.$/)
 })
+
+test('once the agent has read an approved reply it can\'t be taken back, and if it never goes it can', async () => {
+  const { hunt, ask } = await door(null), now = hunt.now(), act = (what: string, o: object) => ask(`/api/do/${what}`, { method: 'POST', headers: json, body: JSON.stringify(o) })
+  let late = 0
+  Object.assign(hunt, { now: () => new Date(now.getTime() + late) })
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
+  hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
+  hunt.log({ job_id: job.id, kind: 'reply', text: 'Are you free Friday?', person: 'Ann Lee', needs_reply: true, who: 'agent' })
+  const { id } = hunt.askReply({ job_id: job.id, draft: 'Yes.' }), sending = async () => (JSON.parse((await ask('/api/state')).body) as { to_send: { has_it: boolean, unsure: boolean }[] }).to_send.map(r => [r.has_it, r.unsure])
+  await act('answer_ask', { id, answer: 'Yes.' }); assert.deepEqual(await sending(), [[false, false]])
+  assert.equal((await act('reopen_ask', { id })).status, 200); await act('answer_ask', { id, answer: 'Yes.' })
+  hunt.ear.wasRead(); assert.deepEqual(await sending(), [[true, false]])
+  const refused = await act('reopen_ask', { id })
+  assert.equal(refused.status, 400); assert.match(refused.body, /may be on its way/); assert.equal(hunt.repliesToSend().length, 1)
+  late = 20 * 60_000; assert.deepEqual(await sending(), [[true, true]]); assert.equal((await act('reopen_ask', { id })).status, 400)
+  late = 46 * 60_000; assert.deepEqual(await sending(), [[false, true]]); assert.equal((await act('reopen_ask', { id })).status, 200); assert.equal(hunt.repliesToSend().length, 0)
+})
+test('an application the agent has started on can\'t be called off as if it hadn\'t', async () => {
+  const { hunt, ask } = await door(null), act = (say: string | null, job_id: number) => ask('/api/do/decide', { method: 'POST', headers: json, body: JSON.stringify({ job_id, say }) })
+  hunt.setRules({ agent_applies: 'asks' })
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: 'https://jobs.ashbyhq.com/acme/11111111-1111-4111-8111-111111111111' }, 'agent')
+  assert.equal((await act('Apply', job.id)).status, 200); assert.equal((await act(null, job.id)).status, 200); await act('Apply', job.id)
+  hunt.ear.wasRead()
+  for (const say of [null, 'Skip']) { const r = await act(say, job.id); assert.equal(r.status, 400); assert.match(r.body, /already started/) }
+  assert.deepEqual((JSON.parse((await ask('/api/state')).body) as { started: number[] }).started, [job.id])
+})

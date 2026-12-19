@@ -2,7 +2,7 @@ import type { Hunt } from './hunt.ts'
 
 type Seen = { first: string, at: string, n: number }
 const READ = 'agent_read_at', DAY = 86_400_000, MOST_MS = 30 * 60_000, TRIES = 3
-export const UNDO_MS = 6000, AGAIN_MS = 60_000, LATE_MS = 15 * 60_000
+export const UNDO_MS = 6000, AGAIN_MS = 60_000, LATE_MS = 15 * 60_000, GIVEN_UP_MS = 45 * 60_000
 const goesOut = (what: string): boolean => what.startsWith('reply ') || what.startsWith('apply ')
 
 export class Ear {
@@ -53,5 +53,7 @@ export class Ear {
     this.keep(Object.fromEntries(this.waiting().map((w) => { const s = seen[w], late = s && this.lateIn(w, s); return [w, !s ? { first: at, at, n: 1 } : typeof late === 'number' && late <= 0 ? { ...s, at, n: s.n + 1 } : s] })))
     this.tell()
   }
-  mayHaveGone(kind: 'reply' | 'apply', id: number): boolean { return Object.entries(this.seen()).some(([w, s]) => w.split(' ')[0] === kind && w.split(' ')[1] === String(id) && this.since(s.first) >= LATE_MS) }
+  private heldFor(kind: 'reply' | 'apply', id: number): number | null { const s = Object.entries(this.seen()).find(([w]) => w.split(' ')[0] === kind && w.split(' ')[1] === String(id)); return s ? this.since(s[1].first) : null }
+  mayHaveGone(kind: 'reply' | 'apply', id: number): boolean { const ms = this.heldFor(kind, id); return ms !== null && ms >= LATE_MS }
+  hasIt(kind: 'reply' | 'apply', id: number): boolean { const ms = this.heldFor(kind, id); return ms !== null && ms < GIVEN_UP_MS }
 }
