@@ -228,7 +228,7 @@ function NoResume() {
   return <li class="ask"><h3>You have no {cv()} saved</h3><p>Nearly every form wants one. Tell your agent <b>{nextResume()}</b>, and it asks about your work and writes the first one. If you have one already, paste it into the chat.</p><div class="row"><Copy text={nextResume()} label="Copy those words" /></div></li>
 }
 function FindSome({ s }: { s: State }) {
-  return <li class="ask"><h3>{s.boards > 0 ? 'Nothing that fits yet' : 'Find the first ones'}</h3><p>{s.boards > 0 ? `The ${count(s.boards, 'employer')} your agent reads ${s.boards === 1 ? 'has' : 'have'} nothing for you right now. It keeps looking. ` : ''}Plenty of employers only post on these sites, and they only open for people. When you see a job you'd take, add it here, and your agent tells you how well it fits.</p><Sites s={s} /><div class="row"><a class="button ink" href="#/jobs?add">Add a job you found</a></div></li>
+  return <li class="ask"><h3>{s.boards > 0 ? 'Nothing that fits yet' : 'Find the first ones'}</h3><p>{s.boards > 0 ? `The ${count(s.boards, 'employer')} your agent reads ${s.boards === 1 ? 'has' : 'have'} nothing that fits right now. Ask it to look again any time. ` : ''}Plenty of employers only post on these sites, and they only open for people. When you see a job you'd take, add it here, and your agent tells you how well it fits.</p><Sites s={s} /><div class="row"><a class="button ink" href="#/jobs?add">Add a job you found</a></div></li>
 }
 
 function ByHand({ s }: { s: State }) {
