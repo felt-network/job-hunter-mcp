@@ -296,3 +296,8 @@ test('answers whose date the file never gave don\'t count as quick ones', () => 
   const all = outcomes(hunt), c = replyCurve(all, new Date(clock.now))
   assert.deepEqual([all.filter(o => o.heard).length, all.filter(o => o.interview).length, c.replies, c.half], [30, 15, 0, null])
 })
+test('a link already saved under another company stops the save instead of handing back that job', () => {
+  const { hunt } = aHunt(), { job } = hunt.saveJob({ company: 'Tern', role: 'Staff Engineer', url: ASHBY }, 'agent')
+  assert.throws(() => hunt.saveJob({ company: 'Scribble', role: 'Principal Engineer', url: ASHBY }, 'agent'), /job #1, Tern, Staff Engineer/)
+  assert.equal(hunt.saveJob({ company: 'Tern Inc.', role: 'Staff Engineer', url: `${ASHBY}?utm_source=x` }, 'agent').job.id, job.id)
+})

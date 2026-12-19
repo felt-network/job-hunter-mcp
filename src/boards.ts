@@ -1,5 +1,6 @@
 import { basicAnswer, boxFor } from './basics.ts'
 import { closeness } from './closest.ts'
+import { shutsOut } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { aboutThem, ageOf, aiLines, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
@@ -171,6 +172,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: Listing) => { const title = plainTitle(l.role); if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) } }
+  const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
   const take = (l: Listing, rank: number, wider: boolean) => {
     const shut = hunt.shut(l.company, l.role)
     if (q.since && l.posted && l.posted < q.since) out.left_out['older'] = (out.left_out['older'] ?? 0) + 1
@@ -201,7 +203,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) {
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role)) passOn(hunt, [no]); else out.still.push({ ...l, no }); continue }
+      if (no !== undefined) { if (hunt.shut(l.company, l.role) || away(l)) passOn(hunt, [no]); else out.still.push({ ...l, no }); continue }
       const fit = fits(hunt, l, q)
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
@@ -210,11 +212,13 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
         if (loose.ok) name(l)
         continue
       }
+      if (away(l)) continue
       out.exact++
       take(l, fit.rank, false)
     }
   })
   for (const { l, rank } of wide) {
+    if (away(l)) continue
     if (out.exact < FEW) take(l, rank + 1000, true)
     else { out.left_out['title'] = (out.left_out['title'] ?? 0) + 1; name(l) }
   }

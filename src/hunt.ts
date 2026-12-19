@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { zoneDoubt, type Told } from './basics.ts'
+import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
+import { shutsOut, stateOf } from './states.ts'
 import { aboutThem, named, companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn, partOf } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
@@ -207,7 +208,11 @@ export class Hunt {
     this.notDenied(n.needs ?? [])
     const key = n.url ? postingKey(n.url) : null
     const known = key ? this.one<Job>('select * from jobs where posting_key = ?', key) : undefined
-    if (known) return { job: known, made: false }
+    if (known) {
+      const a = known.company_key, b = companyKey(n.company)
+      if (!a.includes(b) && !b.includes(a)) throw new Refusal(`That link is already saved under another company: job #${known.id}, ${known.company}, ${known.role}. Nothing was saved.`, `If it's the same job, use id ${known.id}. If not, one of the two links is wrong: give job #${known.id} its own link with save_jobs first.`)
+      return { job: known, made: false }
+    }
     if (!key) {
       const twin = this.all<Job>('select * from jobs where company_key = ? and posting_key is null', companyKey(n.company)).find(j => likeness(j.role, n.role) === 1 && (OPEN_STAGES as readonly string[]).includes(j.stage))
       if (twin) return { job: twin, made: false }
@@ -312,6 +317,7 @@ export class Hunt {
     const rules = this.rules(), since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     return this.all<Job>('select * from jobs where company_key = ? and (applied_at >= ? or (applied_at is null and stage = \'applied\')) order by applied_at desc', companyKey(company), since)
   }
+  homeState(): string | null { const place = basicAnswer('City and state', this.answers())?.answer; return place ? stateOf(place) : null }
   shut(company: string, role: string): 'already applied to' | 'company at its limit' | 'never-apply list' | null {
     const rules = this.rules(), sent = this.sentTo(company)
     return rules.never.some(c => companyKey(c) === companyKey(company)) ? 'never-apply list'
@@ -348,6 +354,8 @@ export class Hunt {
     const talking = atCompany.filter(j => j.id !== same?.id && ['talking', 'interviewing', 'offer'].includes(j.stage))
     if (talking.length > 0) worse('ask', `They are already in touch about ${talking.map(j => `${j.role} (job #${j.id})`).join(', ')}. A second application can look careless.`)
     const pay = n.pay_max ?? same?.pay_max ?? undefined, per = n.pay_per ?? same?.pay_per ?? 'year'
+    const home = this.homeState(), closed = home && same?.description ? shutsOut(same.description, home) : null
+    if (closed) worse('ask', `They don't seem to hire where the person lives, ${home}: "${closed.slice(0, 300)}"`)
     const low = this.underFloor(pay, per)
     if (low) worse('ask', low)
     if (rules.agent_applies === 'never') worse('ask', 'The person sends applications themselves, so don\'t fill in or send this form. Save the job with fit and fit_why, get what the form asks ready, and tell them. It is on their dashboard with the link.')
