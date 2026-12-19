@@ -8,7 +8,7 @@ const AGENTS: [string, (s: SetupData) => [string, string]][] = [
   ['Claude Code', () => ['Run this in a terminal:', `claude mcp add --scope user job-hunter -- npx -y ${PACKAGE}`]],
   ['Codex', () => ['Run this in a terminal:', `codex mcp add job-hunter -- npx -y ${PACKAGE}`]],
   ['Claude Desktop, Cursor and most others', () => ['Add this to the MCP servers in its settings:', JSON.stringify({ mcpServers: { 'job-hunter': { command: 'npx', args: ['-y', PACKAGE] } } }, null, 2)]],
-  ['Loom', s => ['Add this to .mcp.json, then restart Loom:', JSON.stringify({ mcpServers: { 'job-hunter': { type: 'http', url: s.mcp, workspaces: ['default'], reachesAPerson: [] } } }, null, 2)]],
+  ['Loom', () => ['Add this to .mcp.json, then restart Loom:', JSON.stringify({ mcpServers: { 'job-hunter': { type: 'stdio', command: 'npx', args: ['-y', PACKAGE], reachesAPerson: [], workspaces: ['default'] } } }, null, 2)]],
   ['Anything that speaks MCP over HTTP', s => ['While this dashboard is running, the address is:', s.mcp]],
 ]
 
