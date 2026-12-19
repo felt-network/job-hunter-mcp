@@ -340,3 +340,9 @@ test('a job they were turned down for can be saved again, and says so', async ()
   assert.match((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Cook' }] })).text, new RegExp(`^- saved [\\s\\S]*MAY BE HERE TWICE\\. It looks like job #${id}, Cook, already sent`))
   assert.doesNotMatch((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Baker' }] })).text, /TWICE/)
 })
+test('sent, and what the form was told, go in together', async () => {
+  const { hunt, say } = await anAgent(), { id } = hunt.saveJob({ company: 'Fernhill', role: 'Cook' }, 'agent').job
+  const r = await say('log_event', { events: [{ job_id: id, kind: 'applied', text: 'Thanks for applying to Fernhill!', told: [{ question: 'Desired salary', answer: '$60,000' }] }] })
+  assert.match(r.text, /^Logged\./)
+  assert.deepEqual([hunt.job(id).stage, JSON.parse(hunt.job(id).told!)], ['applied', [{ question: 'Desired salary', answer: '$60,000' }]])
+})

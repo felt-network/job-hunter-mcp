@@ -396,9 +396,9 @@ export class Hunt {
       if (e.kind === 'interviewed') this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, with_whom, alerts, state, made_at, cal_state, outcome, asked) values (?,?,?,'call',?,?,?,'[]','done',?,'none',?,?)`,
         `${randomUUID()}@job-hunter-mcp`, job.id, `${job.company}, call`, new Date(Date.parse(at) - 30 * 60_000).toISOString(), at, e.person ?? null, this.stamp(), e.text, asked || null)
       if (e.hear_by) this.hearBy(job.id, e.hear_by, at)
-      if (e.told?.length) this.toldThem(job.id, e.told)
       if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
+      if (e.told?.length) this.toldThem(job.id, e.told)
       const settled = e.kind === 'answered' || e.kind === 'interviewed' || (e.kind === 'note' && e.needs_reply === false)
       if (settled) this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
       if (ENDS.has(e.kind)) {

@@ -481,4 +481,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.44.0'
+export const VERSION = '0.44.1'
