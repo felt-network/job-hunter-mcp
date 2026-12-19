@@ -26,11 +26,11 @@ export function Match({ j }: { j: Job }) {
   )
 }
 
-export function Hand({ j, name }: { j: Job, name?: boolean }) {
+export function Hand({ j, name, wait }: { j: Job, name?: boolean, wait?: boolean }) {
   const { run, busy, problem } = useAct(), form = toldOf(j)
   return (
-    <div class="hand">{name && <h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3>}<p>{j.hand_over}</p>
-      <div class="row"><a class="button ink" href={j.url!} target="_blank" rel="noreferrer">Open the form</a><button disabled={busy} onClick={() => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }}>I sent it</button><button disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: 'Skip' }) }}>Skip</button></div>
+    <div class="hand">{name && <h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3>}<p>{wait ? <><b>Don't send this yet.</b> Your agent has stopped applying, and <a href="#/">Today</a> says why.</> : j.hand_over}</p>
+      <div class="row">{!wait && <a class="button ink" href={j.url!} target="_blank" rel="noreferrer">Open the form</a>}<button disabled={busy} onClick={() => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }}>I sent it</button><button disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: 'Skip' }) }}>Skip</button></div>
       {form.length > 0 && <details open={!name}><summary>What to put, {form.length === 1 ? 'one answer' : `${form.length} answers`}</summary><dl class="right">{form.map(t => <div key={t.question}><dt>{t.question}</dt><dd><span>{t.answer}</span>{t.answer.length > 4 && <Copy text={t.answer} />}</dd></div>)}</dl></details>}
       <Problem>{problem}</Problem></div>
   )

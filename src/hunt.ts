@@ -43,7 +43,7 @@ export type Job = {
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
-export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
+export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null, stops: number }
 export type Resume = { text: string, at: string, by: string }
 export const APPROVED_DRAFT = 'a draft you approved'
 export const MY_CALL = 'your agent\'s call'
@@ -441,6 +441,7 @@ export class Hunt {
       else if (approved) worse('stop', `The person said: ${approved}.`)
       else worse('ask', 'The person approves each application before it goes out. Don\'t fill in or send this form yet. Use ask_person with approve_job, then work on other jobs: today shows their answer.')
     }
+    for (const a of this.stoppedBy()) worse('stop', a.answer === null ? `Nothing goes out until the person answers question #${a.id}, "${a.question}" What employers are told may be wrong until then.` : `The person answered "${a.question}": "${a.answer}". Put right whatever that changes first, then call ask_person with carry_on ${a.id}.`)
     return { verdict, reasons, same_posting: same, at_company: atCompany.filter(j => j.id !== same?.id).slice(0, 10) }
   }
 
@@ -542,12 +543,13 @@ export class Hunt {
     })
   }
 
-  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string }): Ask {
+  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string, stops?: boolean }): Ask {
     const at = new Set((a.jobs ?? []).map(id => this.job(id).company_key))
     if (at.size > 1 && aboutThem(a.question)) throw new Refusal('That question is about one company, and these jobs are at different ones.', 'Ask it once for each.')
-    const kind = a.kind ?? 'question', open = kind === 'question' && !a.choices ? this.openAsks().find(o => o.kind === 'question' && o.choices === null && likeness(o.question, a.question) >= 0.85 && (!aboutThem(a.question) || this.askJobs(o.id).every(j => at.has(j.company_key)))) : undefined
+    const kind = a.kind ?? 'question', open = kind === 'question' ? this.openAsks().find(o => o.kind === 'question' && (fold(o.question) === fold(a.question) || !a.choices && o.choices === null && likeness(o.question, a.question) >= 0.85) && (!aboutThem(a.question) || this.askJobs(o.id).every(j => at.has(j.company_key)))) : undefined
     return inTx(this.db, () => {
-      const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at) values (?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp())
+      if (open && a.stops) this.run('update asks set stops = 1, why = ? where id = ?', a.why.trim(), open.id)
+      const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at, stops) values (?,?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp(), Number(a.stops ?? false))
       for (const j of a.jobs ?? []) this.run('insert or ignore into ask_jobs (ask_id, job_id) values (?,?)', id, j)
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
@@ -625,6 +627,13 @@ export class Hunt {
   sentUnasked(jobId: number): void {
     const job = this.job(jobId)
     this.ask({ question: `Your agent applied to ${job.company} without asking you.`, why: `${job.role}. Your rules say it asks before each application goes out.`, kind: 'sent_unasked', choices: ['That\'s fine', 'Always ask me first'], jobs: [jobId] })
+  }
+  stoppedBy(): Ask[] { return this.all<Ask>('select * from asks where stops = 1 and dropped_at is null order by asked_at') }
+  carryOn(id: number): void {
+    const a = this.stoppedBy().find(x => x.id === id)
+    if (!a) throw new Refusal(`Question #${id} isn't stopping anything.`)
+    if (a.answer === null) throw new Refusal(`They haven't answered "${a.question}" yet.`, 'Wait for it, or take the question back with drop if it was settled another way.')
+    this.run('update asks set stops = 0 where id = ?', id)
   }
   openAsks(): (Ask & { jobs: Job[] })[] {
     return this.all<Ask>('select * from asks where answered_at is null and dropped_at is null order by asked_at').map(a => ({ ...a, jobs: this.askJobs(a.id) }))

@@ -18,7 +18,7 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
   if (quick) return (
     <li class="quick"><h3 id={`ask${a.id}`}>{a.question}</h3>
       {choices && !own ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}</div> : line}
-      <p class="fine">{a.jobs.length > 0 && <>{a.jobs.length > 2 ? places : names}. </>}{a.why}</p><p class="fine ways">{choices && !own && <button class="link" onClick={() => setOwn(true)}>Answer in my words</button>}{drop}</p><Problem>{problem}</Problem></li>
+      <p class="fine">{a.jobs.length > 0 && !a.stops && <>{a.jobs.length > 2 ? places : names}. </>}{a.why}</p><p class="fine ways">{choices && !own && <button class="link" onClick={() => setOwn(true)}>Answer in my words</button>}{!a.stops && drop}</p><Problem>{problem}</Problem></li>
   )
   const body = (
     <>

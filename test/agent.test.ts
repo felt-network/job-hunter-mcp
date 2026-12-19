@@ -56,6 +56,18 @@ test('when bookings need a yes, booking, moving and cancelling are all refused w
   clock.now = '2026-03-05T20:00:00.000Z'
   assert.ok(!(await say('book', { id: 1, went: 'Well' })).refused)
 })
+test('a doubt about what employers are told stops every application, until it is answered and put right', async () => {
+  const { hunt, say } = await anAgent(); hunt.setRules({ agent_applies: 'itself' })
+  const q = { question: 'What was your title at Acme?', why: 'The resume says Lead', choices: ['Lead', 'Senior'] }, check = async () => (await say('check_before_applying', { company: 'Oakline', role: 'Engineer', url: ASHBY })).text
+  await say('ask_person', q); assert.doesNotMatch(await check(), /Nothing goes out/)
+  await say('ask_person', { ...q, stops_applying: true }); assert.equal(hunt.openAsks().length, 1, 'the same question, not a second one')
+  assert.match(await check(), /Nothing goes out until the person answers question #1, "What was your title at Acme\?"/)
+  assert.match((await say('today')).text, /APPLYING IS STOPPED[\s\S]*has no answer yet/)
+  assert.ok((await say('ask_person', { carry_on: 1 })).refused, 'not before they answer')
+  hunt.answerAsk(1, 'Senior')
+  assert.match(await check(), /answered "What was your title at Acme\?": "Senior"\. Put right/); assert.match((await say('today')).text, /APPLYING IS STOPPED[\s\S]*"Senior"[\s\S]*carry_on 1/)
+  assert.match((await say('ask_person', { carry_on: 1 })).text, /can go out again/); assert.doesNotMatch(await check(), /Nothing goes out|Put right/)
+})
 test('a second question about office time is turned into one about their rule', async () => {
   const { hunt, say } = await anAgent(), id = (company: string) => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id, acme = id('Acme'), oak = id('Oakline')
   assert.ok(!(await say('ask_person', { question: 'Would you take a job in Acme\'s Reno office?', why: 'Acme', choices: ['Yes', 'No'], jobs: [acme] })).refused)
