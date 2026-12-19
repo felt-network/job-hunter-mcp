@@ -67,7 +67,7 @@ export function parseCsv(text: string): string[][] {
 
 type Col = 'company' | 'role' | 'url' | 'applied' | 'status' | 'salary' | 'place' | 'source' | 'notes' | 'added' | 'fit'
 const COLUMNS: [Col, RegExp, RegExp][] = [
-  ['company', /^(company|employer|organi[sz]ation|business)( name)?$/, /\b(company|employer|organi[sz]ation)\b/],
+  ['company', /^(company|employer|organi[sz]ation|business)( name)?$/, /\b(company|employer|organi[sz]ation|agency)\b|^(the )?(office|practice|firm|hospital|clinic|school|district|shop|store|restaurant|facility|salon|hotel|site|contractor|workplace|who|where)( name)?$/],
   ['role', /^((job|position|role) )?(role|title|position|job|name)$/, /\b(role|title|position)\b/],
   ['url', /^(url|link|job url|job link|posting|job posting|apply (link|url))$/, /\b(url|link)$/],
   ['applied', /^(applied|date applied|applied (on|at|date)|application date|date (sent|submitted)|submitted( on)?|date)$/, /\b(appl\w*|submi\w*) (date|on|at)\b|\bdate (of )?appl/],
@@ -119,7 +119,7 @@ export type Table = { data: ImportFile, skipped: string[], columns: string[], un
 export function readTable(text: string, now = new Date(), dayFirst?: boolean): Table {
   const all = /^\s*\|.*\|\s*$/m.test(text) ? tableRows(text) : parseCsv(text), heads = all.slice(0, 10).map(r => r.map(heading))
   const top = heads.findIndex((h) => { const c = columnsIn(h); return c.company !== undefined && c.role !== undefined })
-  if (top < 0) throw new Error(`I need a column for the company and one for the role. I found: ${heads[0]?.filter(Boolean).join(', ') || 'nothing'}.`)
+  if (top < 0) throw new Error(`I need a column for the company and one for the role. I found: ${heads[0]?.filter(Boolean).join(', ') || 'nothing'}. Rename the one with the employers to Company and the one with the jobs to Role, then try again.`)
   const head = heads[top]!, rows = all.slice(top + 1).filter(r => r.map(heading).join() !== head.join()), at = columnsIn(head)
   const dates = head.flatMap((h, n) => (/\b(date|applied|submitted|added|saved|created)\b/.test(h) || n === at.applied || n === at.added ? [n] : [])), isDates = (n: number) => rows.some(r => readWhen(r[n] ?? '', now) ?? readWhen(r[n] ?? '', now, true))
   const yesNo = (n: number) => { const said = rows.map(r => (r[n] ?? '').trim()).filter(Boolean); return said.length > 0 && said.every(x => YES.test(x) || NO.test(x)) }, tick = head.findIndex((h, n) => /^(i )?(applied|submitted)( yet| yes no| y n)?$/.test(h) && yesNo(n)), ticked = tick < 0 ? undefined : tick

@@ -293,3 +293,14 @@ test('a story told for one interview is there when the next one\'s notes are wri
   const other = hunt.book({ title: 'Other, call', starts: '2026-03-11T11:00', minutes: 30, who: 'agent', job_id: next })
   assert.match((await say('book', { id: other.id })).text, /ALREADY WORKED OUT[^]*A repair I am proud of: A cracked frame/)
 })
+test('an agent given the person\'s own list says what it read, saves it when told, and raises no alarms about it', async () => {
+  const { hunt, say } = await anAgent(), sheet = 'Office,Position,Status,Date\nAcme,Welder,Applied,\nBeta,Welder,Rejected,2/1\nGamma,Welder,Interview,2/3\nDelta,Welder,Not applied,\n'
+  assert.match((await say('save_jobs', { bring_in: true })).text, /no sheet to bring in/)
+  assert.match((await say('save_jobs', { sheet: 'Name,Job\nAcme,Welder' })).text, /column for the company/)
+  const look = (await say('save_jobs', { sheet })).text
+  assert.match(look, /NOT SAVED YET. 4 new jobs/); assert.match(look, /interviewing: 1 \(Gamma\)/); assert.equal(hunt.allJobs().length, 0)
+  assert.match((await say('save_jobs', { bring_in: true })).text, /Brought in 4[^]*No date for Acme\. /)
+  assert.deepEqual(hunt.allJobs().map(j => [j.company, j.stage, j.applied_at?.slice(0, 10)]), [['Acme', 'applied', undefined], ['Beta', 'rejected', '2026-02-01'], ['Gamma', 'interviewing', '2026-02-03'], ['Delta', 'saved', undefined]])
+  const id = hunt.allJobs()[0]!.id, late = (await say('log_event', { events: [{ job_id: id, kind: 'applied', text: 'You sent it in early February', at: '2026-02-05' }] })).text
+  assert.doesNotMatch(late, /WITHOUT A YES|SAY IT ARRIVED/); assert.equal(hunt.openAsks().length, 0)
+})

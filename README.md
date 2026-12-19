@@ -24,7 +24,7 @@ Your agent reads the posting and puts what they ask for beside what you have, ga
 
 ## Walk in ready
 
-After each interview it asks what they asked you. The notes for your next one start from that, along with the earlier rounds, the posting and your own stories. Where it has no story of yours, it says so instead of making one up.
+After each interview it asks what they asked you. The notes for your next one start from that, along with the earlier rounds, the posting and your own stories. Where it has no story of yours, it says so instead of making one up. Say **"practice my interview with me"** and it plays the interviewer, one question at a time.
 
 <img src="docs/notes.png" width="520" alt="Notes for a portfolio review: who they are, what they will likely ask, your stories, what to ask them, and what you have been asked before">
 
@@ -65,7 +65,7 @@ codex mcp add job-hunter -- npx -y https://github.com/felt-network/job-hunter-mc
 
 Then say **"set up my job hunt"** and give it your resume. It's kept, so every later chat has it too. Your agent asks what you want, when you can talk, and what it may do without asking you. The dashboard is at http://127.0.0.1:4747 while your agent is running. To keep it up all the time, run the same `npx` line with `serve` on the end.
 
-Already tracking your hunt? Bring in a spreadsheet, or `applications.md` from [career-ops](https://github.com/career-ops-hq/career-ops), from the Setup page.
+Already tracking your hunt? Paste your spreadsheet into the chat, or drop it on the Setup page. It shows you what it read before it saves anything. `applications.md` from [career-ops](https://github.com/career-ops-hq/career-ops) works too.
 
 ## Where agents go wrong
 
@@ -135,7 +135,7 @@ This came out in December 2026. The calendar sync has been run against a real Ca
 | `insights` | What's working |
 | `rules` | What you want, and what it may do |
 
-There are two ready-made prompts too, `set_up` and `daily`. [PLAYBOOK.md](PLAYBOOK.md) has the whole routine.
+There are three ready-made prompts too: `set_up`, `daily` and `practice`. [PLAYBOOK.md](PLAYBOOK.md) has the whole routine.
 
 </details>
 
