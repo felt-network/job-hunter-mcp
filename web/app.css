@@ -10,7 +10,7 @@
   :root { --ink: #eef0ee; --paper: #111315; --panel: #1b1e21; --line: #353b40; --mute: #a7afb5; --soft: #22262a; --you: #ffc800; --meet: #7db1ff; --meet-soft: #1f3150; --meet-ink: #0d1520; --yes: #5fcb98; --no: #7c848a; --bad: #ff9a90; --sign: #000; }
 }
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; }
+html { scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; } html:has(.sign .strip) { scroll-padding-top: 9.5rem; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.5 Overpass, "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; }
 h1, h2, h3, p, ul, ol { margin: 0; }
 ul, ol { padding: 0; list-style: none; }

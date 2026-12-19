@@ -305,16 +305,19 @@ const small = (t: string): string => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase(
 const taskFor = (t: State['tasks'][number]): string => `${small(t.what)}${t.what.includes(t.job.company) ? '' : `, for ${t.job.company}`}`
 const held = (s: State): number => new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.filter(j => j.stage === 'saved').map(j => j.id))).size
 const topAsk = (s: State): State['asks'][number] | undefined => s.asks.filter(settlesMany).sort((a, b) => b.jobs.length - a.jobs.length)[0]
-function dueToday(s: State): string[] {
-  const today = dateKey(s.now), late = overdue(s), draft = s.asks.filter(a => a.kind === 'reply'), who = [...new Set([...draft.map(a => a.jobs[0]?.company ?? a.to_whom ?? 'Someone'), ...late.map(o => o.job.company)])]
+type Due = { text: string, card: string } | { text: string, meeting: number }
+const cardOf = (job: Job | null, key: string): string => `about-${job ? `j${job.id}` : key}`
+function dueToday(s: State): Due[] {
+  const today = dateKey(s.now), waiting = [...s.asks.filter(a => a.kind === 'reply').map(a => ({ who: a.jobs[0]?.company ?? a.to_whom ?? 'Someone', card: cardOf(single(a), `a${a.id}`) })), ...overdue(s).map(o => ({ who: o.job.company, card: cardOf(o.job, `o${o.id}`) }))]
   return [
-    ...s.meetings.filter(m => dateKey(m.starts) === today).map(m => `${m.title} at ${atTime(m)}`),
-    ...s.tasks.filter(t => t.due && dateKey(t.due) <= today).map(t => `${taskFor(t)} (${t.due! < s.now ? 'was due' : 'due'} ${dateKey(t.due!) === today ? 'at' : lower(dayWord(t.due!, s.now))}${dateKey(t.due!) === today ? ` ${clock(t.due!)}` : ''})`),
-    ...who.map(w => `an answer to ${w}`),
+    ...s.meetings.filter(m => dateKey(m.starts) === today).map(m => ({ text: `${m.title} at ${atTime(m)}`, meeting: m.id })),
+    ...s.tasks.filter(t => t.due && dateKey(t.due) <= today).map(t => ({ card: cardOf(t.job, `t${t.id}`), text: `${taskFor(t)} (${t.due! < s.now ? 'was due' : 'due'} ${dateKey(t.due!) === today ? 'at' : lower(dayWord(t.due!, s.now))}${dateKey(t.due!) === today ? ` ${clock(t.due!)}` : ''})` })),
+    ...waiting.filter((w, i) => waiting.findIndex(x => x.who === w.who) === i).map(w => ({ text: `an answer to ${w.who}`, card: w.card })),
   ]
 }
-function Plan({ s, today, stops }: { s: State, today: string[], stops: number }) {
-  if (today.length > 0) return <p class="plan">{list([...today.slice(0, 4), ...(today.length > 4 ? [`${today.length - 4} more`] : [])]).replace(/^./, c => c.toUpperCase())}.{things(s) > today.length && ' The rest can wait.'}</p>
+function Plan({ s, today, stops, onMeeting }: { s: State, today: Due[], stops: number, onMeeting: (id: number) => void }) {
+  const shown = today.slice(0, 4), more = today.length - shown.length
+  if (today.length > 0) return <p class="plan">{shown.map((d, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<button class="link" onClick={() => ('meeting' in d ? onMeeting(d.meeting) : document.getElementById(d.card)?.scrollIntoView({ block: 'start' }))}>{i === 0 ? d.text.replace(/^./, c => c.toUpperCase()) : d.text}</button></>)}{more > 0 && ` and ${more} more`}.{things(s) > today.length && ' The rest can wait.'}</p>
   const task = s.tasks.filter(t => t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0], meet = s.meetings[0], soon = task && (!meet || task.due! < meet.starts) ? `${taskFor(task).replace(`, for ${task.job.company}`, ` for ${task.job.company}`)}, due ${lower(dayWord(task.due!, s.now))} at ${clock(task.due!)}` : meet ? `${meet.title}, ${lower(dayWord(meet.starts, s.now))} at ${clock(meet.starts)}` : null
   const others = things(s) - Number(!!task && !!soon?.startsWith(small(task.what)))
   if (!soon && others === 0) return null
@@ -370,10 +373,10 @@ function Day({ s: all }: { s: State }) {
     ...s.unfinished.map(m => ({ job: m.job_id === null ? null : [...s.owed.map(o => o.job), ...s.asks.flatMap(a => a.jobs), ...s.tasks.map(t => t.job)].find(j => j.id === m.job_id) ?? null, key: `m${m.id}`, el: <HowDidItGo key={`m${m.id}`} m={m} /> })),
     ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply' && !quick.includes(a) && !folded.includes(a)).map(a => ({ job: single(a), key: `a${a.id}`, write: writing(a), many: settlesMany(a) ? a.jobs.length : 0, el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
   ]
-  const groups = byJob(about), later = groups.filter(g => g.some(x => x.write) && !g.some(x => x.key.startsWith('t'))), first = groups.filter(g => !later.includes(g))
+  const groups = byJob(about), later = groups.filter(g => g.some(x => x.write) && !g.some(x => x.now || x.key.startsWith('t'))), first = groups.filter(g => !later.includes(g))
   const due = (g: About[]): boolean => g.some(x => x.now), timed = (g: About[]): boolean => g.some(x => /^[tmx]/.test(x.key))
   const reach = (g: About[]): number => Math.max(0, ...g.map(x => x.many ?? 0)), wide = first.filter(g => !timed(g) && !due(g) && reach(g) > 0).sort((a, b) => reach(b) - reach(a))
-  const group = (g: About[]) => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>
+  const group = (g: About[]) => <li class={g.length > 1 ? 'about many' : 'about'} id={cardOf(g[0]!.job, g[0]!.key)} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>
   const taps = first.length + quick.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null) + s.hand.length > 0
   const panel = (title: string, list: State['asks']) => list.length > 0 && <li class="ask quicks" key={title}><h2>{title}</h2><ul>{list.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} fold onDone={answered} />)}</ul></li>
   const was = useRef(false), crowded = was.current = was.current || cards(s) > 4, asksOf = (gs: About[][]): State['asks'] => gs.flatMap(g => s.asks.filter(a => g.some(x => x.key === `a${a.id}`))), onlyAsks = (g: About[]): boolean => g.every(x => x.key.startsWith('a'))
@@ -396,7 +399,7 @@ function Day({ s: all }: { s: State }) {
   return (
     <main class="today" onClick={peek}>
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
-      {!empty && !early && !took && !oneText && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} />)}
+      {!empty && !early && !took && !oneText && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} onMeeting={setOpen} />)}
       {!took && <News s={s} />}
       {s.mended && <Mended s={s} />}
       {passed.some(x => !s.hand.some(h => h.id === x.j.id)) && <ul class="just">{passed.filter(x => !s.hand.some(h => h.id === x.j.id)).map(x => <Passed key={`p${x.j.id}`} j={x.j} how={x.how} onUndo={() => setPassed(passed.filter(y => y.j.id !== x.j.id))} />)}</ul>}

@@ -11,9 +11,9 @@ const inBrowser = { name: 'in-browser', setup(b) {
   b.onResolve({ filter: /\/tools\.ts$/ }, () => ({ path: 'tools', namespace: 'none' }))
   b.onLoad({ filter: /.*/, namespace: 'none' }, a => ({ contents: a.path === 'tools' ? `export const VERSION = ${JSON.stringify(version)}; export const hunterServer = null` : 'const none = null; export { none as StreamableHTTPServerTransport, none as StreamableHTTPClientTransport, none as Client }' }))
 } }
-const HOME = 'https://felt-network.github.io/job-hunter-mcp', ABOUT = 'Your AI agent looks for the jobs, keeps the records and gets you ready to talk. You decide what goes out. Press anything: this hunt is made up.'
+const HOME = 'https://felt-network.github.io/job-hunter-mcp', ABOUT = 'See how an AI finds jobs, writes the replies and gets you ready for interviews. You decide what gets sent. Nothing to install, and nothing is really sent.'
 const CARD = `<meta name="description" content="${ABOUT}">
-<meta property="og:title" content="Try job-hunter"><meta property="og:description" content="${ABOUT}"><meta property="og:image" content="${HOME}/preview.png"><meta property="og:url" content="${HOME}/try/"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="Try Job Hunter with a pretend job search"><meta property="og:description" content="${ABOUT}"><meta property="og:image" content="${HOME}/preview.png"><meta property="og:url" content="${HOME}/try/"><meta name="twitter:card" content="summary_large_image">
 <meta name="get-it" content="../#yours">`
 const shared = { bundle: true, logLevel: 'warning', legalComments: 'eof', platform: 'browser', target: 'es2022', format: 'esm', minify: true }
 await build({ ...shared, entryPoints: { try: 'site/try.js' }, outdir: out, splitting: true, jsx: 'automatic', jsxImportSource: 'preact', plugins: [inBrowser], define: { 'process.env.JOB_HUNTER_HOME': 'undefined', global: 'globalThis' } })
@@ -23,7 +23,7 @@ copyFileSync('web/icon.svg', `${out}/icon.svg`)
 writeFileSync(`${out}/index.html`, readFileSync('web/index.html', 'utf8')
   .replace(/<link rel="manifest"[^>]*>\n/, '')
   .replace('href="/icon.svg"', 'href="icon.svg"').replace('href="/app.css"', 'href="app.css"').replace('src="/app.js"', 'src="try.js"')
-  .replace('<title>Job hunt</title>', `<title>Try job-hunter</title>\n${CARD}`))
+  .replace('<title>Job hunt</title>', `<title>Try Job Hunter with a pretend job search</title>\n${CARD}`))
 copyFileSync('site/front/preview.png', 'dist-site/preview.png')
 copyFileSync('node_modules/@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2', 'dist-site/overpass.woff2')
 copyFileSync('web/icon.svg', 'dist-site/icon.svg')
