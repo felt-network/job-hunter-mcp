@@ -16,6 +16,7 @@ const BASICS: Basic[] = [
   { key: 'country', ask: 'Country', is: /^(current )?country( of residence| region)?$/, like: /\b(what|which) country\b|\bcountry (of residence|do you)\b/ },
   { key: 'pay', ask: 'Desired pay', hint: 'What you\'d like, such as $24 an hour. Not the least you\'d take', is: /^what (salary|pay|compensation) (are you looking for|do you (want|expect))$|^(what (is|are) (your )?)?(your )?(desired|expected|target|minimum)( annual| base)* (salary|compensation|pay|wage|rate)( .{0,30})?$|^(what (is|are) )?(your )?(annual |base )?(salary|compensation|pay) (expectation|requirement|range|target)s?( .{0,40})?$/, like: /\b(salary|compensation|pay)\b.{0,30}\b(expect\w*|desire\w*|require\w*|target|range|looking)|\b(expect\w*|desire\w*|target)\b.{0,20}\b(salary|compensation|pay)\b/ },
   { key: 'start', ask: 'When can you start?', hint: 'For example, two weeks after an offer', is: /^(when|how soon) (can|could|would|are) you (be )?(able to |available to )?(start|begin)( .{0,30})?$|^(earliest |available |desired |preferred |possible |your )*(start date|date available)( .{0,20})?$|^what is your (earliest |available |desired |preferred |possible )*start date$/, like: /\b(start date|available to start|able to start|notice period|earliest)\b/ },
+  { key: 'ticks', ask: 'May your agent tick the usual boxes for you?', hint: 'Most forms want a tick to say your answers are true, or that you\'ve read their privacy notice. Yes, or show me each one', is: /^may (your|the|my) agent tick the usual boxes for (you|me)$/ },
   { key: 'adult', quiet: true, ask: 'Are you at least 18 years old?', is: /^are you (at least |over )?18( years)?( of age| old)?( or (older|over))?$/ },
   { key: 'kin', quiet: true, ask: 'Do any of your relatives work here?', is: /^do any of your relatives work here$/, like: /\b(relatives?|family members?|first degree)\b.{0,80}\b(work|employed|employee)/ },
 ]
@@ -25,6 +26,11 @@ const FIRST = /^(your )?(legal |preferred )?(first|given)( or preferred| preferr
 const CITY = /^(current |home )?city( of residence| town)?$/, STATE = /^(current |home )?(state|state province|province state|province|state region|state of residence|current state of residence)$/
 
 type Saved = { question: string, answer: string }
+/** Whether they said an agent may agree to ordinary statements for them. null until they've been asked. */
+export const mayTick = (saved: Saved[]): boolean | null => { const a = saved.find(x => basicOf(x.question)?.key === 'ticks'); return a ? /^\s*(yes|yep|yeah|sure|ok(ay)?|fine)\b/i.test(a.answer) : null }
+const AGREE = /\b(i|you) (hereby )?(certify|acknowledge|agree|confirm|consent|understand|attest|affirm|have read)\b|\b(acknowledg\w+|certification|privacy (notice|policy|statement)|processing of personal data)\b/i, AGREED = /^(yes, )?(i )?(hereby )?(agreed?|acknowledged?|confirm(ed)?|consent(ed)?|accept(ed)?|certify|ticked)\b/i
+export const agrees = (question: string): boolean => AGREE.test(question)
+export const agreedTo = (t: Told): boolean => agrees(t.question) || (t.answer.length < 25 && AGREED.test(t.answer))
 export const basicOf = (question: string, land: Land = USA): { key: string, sure: boolean } | null => {
   const q = fold(question), b = BASICS.find(x => x.is.test(q)) ?? (q.length < 240 ? BASICS.find(x => x.like?.test(q)) : undefined)
   return b ? { key: b.key, sure: b.is.test(q) && !((b.key === 'work' || b.key === 'sponsor') && abroad(q, land)) && !/\bwithout\b|\bunable\b|\bwhat type\b|\bstatus\b.{0,12}$/.test(q) } : null

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { toldOf } from '../src/basics.ts'
+import { agreedTo, toldOf } from '../src/basics.ts'
 import type { ByText, Need } from '../src/hunt.ts'
 import { clock, dateKey, type Job, payFor, type State, useAct, cv } from './lib.ts'
 import { Copy, Field, formData, Problem } from './ui.tsx'
@@ -79,6 +79,12 @@ function ByForm({ j, name, wait, file }: { j: Job, name?: boolean, wait?: boolea
   )
 }
 export function Told({ j, open }: { j: Job, open?: boolean }) {
-  const told = toldOf(j)
-  return told.length === 0 || j.hand_over && !j.applied_at && j.stage === 'saved' ? null : <details class="told" open={open}><summary>What you told them</summary><dl class="right">{told.map(t => <div key={t.question}><dt>{t.question}</dt><dd>{t.answer}</dd></div>)}</dl></details>
+  const told = toldOf(j), agreed = told.filter(agreedTo), said = told.filter(t => !agreedTo(t))
+  if (told.length === 0 || (j.hand_over && !j.applied_at && j.stage === 'saved')) return null
+  return (
+    <details class="told" open={open}><summary>What you told them</summary>
+      {said.length > 0 && <dl class="right">{said.map(t => <div key={t.question}><dt>{t.question}</dt><dd>{t.answer}</dd></div>)}</dl>}
+      {agreed.length > 0 && <><h4>Agreed to in your name</h4><dl class="right">{agreed.map(t => <div key={t.question}><dt>{t.question}</dt><dd>{t.answer}</dd></div>)}</dl></>}
+    </details>
+  )
 }

@@ -1,7 +1,7 @@
 import { APPROVED_DRAFT } from '../src/hunt.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basicAnswer, basicOf, boxFor, missingBasics, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
+import { agreedTo, basicAnswer, basicOf, boxFor, missingBasics, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
 import { aHunt } from './helpers.ts'
 
 const saved = [['Full name', 'Dana Reyes'], ['City and state', 'Columbus, OH'], ['Are you legally authorized to work in the United States?', 'Yes'], ['Will you now or in the future require visa sponsorship?', 'No'], ['Desired salary', '95,000'], ['Are you at least 18 years old?', 'Yes']].map(([question, answer]) => ({ question: question!, answer: answer! }))
@@ -21,6 +21,10 @@ test('an answer is never called sure for another country, or for a question turn
   for (const q of ['Will you now or in the future require sponsorship to work in Singapore?', 'Do you now or in the future require sponsorship for employment visa status in Poland?', 'Are you legally authorized to work in Canada?', 'Are you authorized to work in the United States without sponsorship?', 'What is your work authorization status?', 'At this time Acme is unable to provide employment sponsorship. Will you require it?']) assert.equal(said(q)?.[1] ?? false, false, q)
   for (const q of ['Why do you want to work here?', 'Do you live near a place you love?', 'Company name', 'What is your favorite city?']) assert.equal(basicOf(q), null, q)
   assert.equal(basicAnswer('First name', [{ question: 'Full name', answer: 'Ana Maria de la Cruz' }])?.sure, false)
+})
+test('what was agreed to in their name is told apart from what was answered', () => {
+  for (const [question, answer] of [['I certify that the information in this application is true.', 'Yes'], ['Privacy notice for applicants', 'Acknowledge'], ['Candidate terms', 'I agree'], ['By submitting this, you consent to us storing your details', 'Ticked']] as const) assert.equal(agreedTo({ question, answer }), true, question)
+  for (const [question, answer] of [['Do you need sponsorship?', 'No'], ['When could you start?', 'Two weeks after an offer'], ['Cover letter', 'I agree with how you run your clinics.'], ['Why us?', 'You design the service, not only the screens.']] as const) assert.equal(agreedTo({ question, answer }), false, question)
 })
 test('what every form asks and nobody has answered yet is named, and stops being named once it is', () => {
   const left = missingBasics(saved).map(b => b.question)

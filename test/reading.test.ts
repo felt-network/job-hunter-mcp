@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { opened, boards, type Fetch, appliedAt, addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { matchForm, opened, boards, type Fetch, appliedAt, addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -407,6 +407,15 @@ test('a form question nobody should be asked gets a hint instead, and the ones t
   assert.deepEqual([q('Which best describes you?', 'I am an AI or automated program', 'I am a human being')?.theirs, q('Which best describes you?', 'Nurse', 'Doctor')], [true, null])
   assert.match(hintFor({ question: 'Have you ever worked at Epic?', required: true, kind: 'x', choices: ['Yes', 'No'] }, 'Epic', resume)!.say, /names Epic/)
   assert.equal(hintFor({ question: 'Have you ever worked at Epic?', required: true, kind: 'x', choices: ['Yes', 'No'] }, 'Epic', null), null)
+})
+test('an agent asks once before it agrees to anything in their name, and goes by the answer on every form', () => {
+  const { hunt } = aHunt(), forms = [{ question: 'I certify that everything in this application is true and complete.', required: true, kind: 'x', choices: ['Yes', 'No'] }, { question: 'Privacy policy', required: true, kind: 'x', choices: ['Acknowledge'] }], says = () => matchForm(hunt, forms, null, 'Samsara').map(q => q.hint!.say)
+  for (const s of says()) assert.match(s, /ask them once.*May your agent tick the usual boxes for you\?/)
+  hunt.saveAnswer({ question: 'May your agent tick the usual boxes for you?', answer: 'Show me each one', said_by: 'you' })
+  for (const s of says()) assert.match(s, /^ASK THEM/)
+  hunt.saveAnswer({ question: 'May your agent tick the usual boxes for you?', answer: 'Yes', said_by: 'you' })
+  for (const s of says()) assert.match(s, /only if it is true of them.*may tick the usual ones.*told/)
+  assert.match(matchForm(hunt, [{ question: 'Agreement to Arbitrate', required: true, kind: 'x', choices: ['I agree'] }], null, 'Samsara')[0]!.hint!.say, /^ASK THEM. It gives something up/)
 })
 test('a pass is kept with its reason, and shown before anyone applies', () => {
   const { hunt } = aHunt(), url = 'https://job-boards.greenhouse.io/acme/jobs/77', l = { key: 'greenhouse:77', company: 'Acme', role: 'Welder', url, place: 'Reno', remote: null, posted: null, pay: null, text: null }

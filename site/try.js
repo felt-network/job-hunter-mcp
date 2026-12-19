@@ -17,7 +17,7 @@ hunt.sawAgent()
 hunt.ear.listen(() => setTimeout(() => {
   hunt.ear.wasRead()
   for (const r of hunt.repliesToSend()) hunt.log({ job_id: r.job.id, kind: 'answered', text: `You wrote: ${r.answer}`, who: 'agent' })
-  for (const j of hunt.approvedNotSent()) hunt.log({ job_id: j.id, kind: 'applied', text: 'Thank you for applying. We have received your application.', who: 'agent' })
+  for (const j of hunt.approvedNotSent()) hunt.log({ job_id: j.id, kind: 'applied', text: 'Thank you for applying. We have received your application.', who: 'agent', told: [{ question: 'What are your salary expectations?', answer: 'Within the posted range' }, { question: 'I certify that the information in this application is true and complete.', answer: 'I agree' }] })
   for (const n of hunt.toNudge()) hunt.log({ job_id: n.job.id, kind: 'follow_up', text: 'Asked if there was any news.', who: 'agent' })
 }, 1500))
 
