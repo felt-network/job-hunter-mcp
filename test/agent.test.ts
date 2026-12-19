@@ -386,7 +386,7 @@ test('when times are offered and nothing is written, today asks for notes, and b
 
 test('notes for a first talk need an answer to "tell me about yourself", and a second round does not', async () => {
   const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id, when = '2026-03-05T11:00'
-  const booked = await say('book', { job_id: id, title: 'Acme, call', starts: when, with_whom: 'Ann, recruiter', said: 'yes', prep: 'What they do, in one sentence:\n- Gates.' })
+  const booked = await say('book', { job_id: id, title: 'Acme, call', starts: when, with_whom: 'Ann, recruiter', said: 'yes', prep: 'What they do, in one sentence:\n- Gates.\nThis first call is about you, pay and timing.' })
   assert.match(booked.text, /THESE NOTES HAVE NO OPENER/)
   const m = hunt.meetings('2026-03-01T00:00:00.000Z', '2026-04-01T00:00:00.000Z')[0]!
   assert.match((await say('book', { id: m.id })).text, /THIS IS THEIR FIRST TALK WITH ACME[^]*Tell me about yourself/)

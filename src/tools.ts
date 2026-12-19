@@ -31,7 +31,7 @@ const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
 const WORKED_OUT = 60, FEW_SITES = 10
-const OPENER = /\babout (yourself|you|me)\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
+const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const firstTalk = (hunt: Hunt, jobId: number | null, withWhom: string | null): boolean => jobId !== null && !withWhom?.startsWith('nobody live') && !hunt.jobEvents(jobId).some(e => e.kind === 'interviewed')
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
@@ -526,4 +526,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.60.0'
+export const VERSION = '0.61.0'
