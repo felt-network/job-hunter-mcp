@@ -11,34 +11,37 @@ const Table = ({ head, rows }: { head: string[], rows: (string | number)[][] }) 
 
 export function Flow({ flow }: { flow: Insights['flow'] }) {
   const [ref, w] = useWidth(), narrow = w < 560, order = ['sent', 'talking', 'interview', 'offer', 'accepted', 'open', 'waiting', 'no', 'stopped', 'quiet']
-  const node = new Map(flow.nodes.map(n => [n.id, n])), total = node.get('sent')?.n ?? 0
-  const cols = [...new Set(flow.nodes.map(n => n.col))].sort(), H = 340, gap = 26, bar = 10
-  const ends = flow.nodes.filter(n => n.col === 4).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), least = 3
+  const SHORT: Record<string, string> = { talking: 'Wrote back', interview: 'Interview', offer: 'Offer' }
+  const node = new Map(flow.nodes.map(n => [n.id, n])), total = node.get('sent')?.n ?? 0, rank = (id: string) => order.indexOf(id)
+  const cols = [...new Set(flow.nodes.map(n => n.col))].sort(), H = 320, gap = 26, bar = 10, head = 54
+  const ends = flow.nodes.filter(n => n.col === 4).sort((a, b) => rank(a.id) - rank(b.id)), least = 3
   const scale = (H - gap * Math.max(ends.length - 1, 1)) / total, tall = (n: number) => Math.max(least, n * scale)
   const label = narrow ? 92 : 168, x = (c: number) => (cols.length === 1 ? 0 : c === 4 ? w - label - bar : (cols.indexOf(c) / (cols.length - 1)) * (w - label - bar))
   const y = new Map<string, number>()
-  let at = 0
+  let at = head
   for (const n of ends) { y.set(n.id, at); at += tall(n.n) + gap }
-  for (const n of flow.nodes) if (n.col < 4) y.set(n.id, 0)
-  const outAt = new Map<string, number>(), inAt = new Map<string, number>()
-  const height = Math.max(H, at - gap) + 14
-  const sorted = [...flow.links].sort((a, b) => order.indexOf(a.to) - order.indexOf(b.to) || order.indexOf(a.from) - order.indexOf(b.from))
+  for (const n of flow.nodes) if (n.col < 4) y.set(n.id, head)
+  const stack = (side: 'from' | 'to', sort: (a: typeof flow.links[number], b: typeof flow.links[number]) => number) => {
+    const used = new Map<string, number>(), top = new Map<typeof flow.links[number], number>()
+    for (const l of [...flow.links].sort(sort)) { const id = l[side]; top.set(l, y.get(id)! + (used.get(id) ?? 0)); used.set(id, (used.get(id) ?? 0) + l.n * scale) }
+    return top
+  }
+  const leaves = stack('from', (a, b) => rank(a.to) - rank(b.to)), lands = stack('to', (a, b) => rank(b.from) - rank(a.from))
+  const says = (l: typeof flow.links[number]) => `${node.get(l.from)!.label} to ${node.get(l.to)!.label}: ${l.n}`
   return (
     <div ref={ref} class="chart">
-      {w > 0 && <svg width={w} height={height} role="img" aria-label={flow.links.map(l => `${node.get(l.from)!.label} to ${node.get(l.to)!.label}: ${l.n}`).join('. ')}>
-        {sorted.map((l) => {
-          const t = tall(l.n), y0 = y.get(l.from)! + (outAt.get(l.from) ?? 0), y1 = y.get(l.to)! + (inAt.get(l.to) ?? 0), x0 = x(node.get(l.from)!.col) + bar, x1 = x(node.get(l.to)!.col), m = (x0 + x1) / 2
-          outAt.set(l.from, (outAt.get(l.from) ?? 0) + l.n * scale); inAt.set(l.to, (inAt.get(l.to) ?? 0) + l.n * scale)
-          return <path class={`flow f-${l.to}`} d={`M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}V${y1 + t}C${m} ${y1 + t} ${m} ${y0 + t} ${x0} ${y0 + t}Z`}><title>{`${node.get(l.from)!.label} to ${node.get(l.to)!.label}: ${l.n}`}</title></path>
+      {w > 0 && <svg width={w} height={Math.max(H + head, at - gap) + 14} role="img" aria-label={flow.links.map(says).join('. ')}>
+        {[...flow.links].sort((a, b) => rank(a.from) - rank(b.from) || rank(b.to) - rank(a.to)).map((l) => {
+          const t = tall(l.n), y0 = leaves.get(l)!, y1 = lands.get(l)!, x0 = x(node.get(l.from)!.col) + bar, x1 = x(node.get(l.to)!.col), m = (x0 + x1) / 2
+          return <path class={`flow f-${l.to}`} d={`M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}V${y1 + t}C${m} ${y1 + t} ${m} ${y0 + t} ${x0} ${y0 + t}Z`}><title>{says(l)}</title></path>
         })}
         {flow.nodes.map((n) => {
-          const nx = x(n.col), ny = y.get(n.id)!, h = tall(n.n)
-          return <g><rect class={`node f-${n.id}`} x={nx} y={ny} width={bar} height={h} />{n.col === 4
-            ? <text x={nx + bar + 8} y={ny + h / 2 + (h < 4 ? 5 : 5)} class="lab"><tspan class="num">{n.n.toLocaleString()}</tspan>{narrow ? <tspan x={nx + bar + 8} dy="15">{n.label}</tspan> : <tspan dx="6">{n.label}</tspan>}</text>
-            : n.col === 0 ? null : null}</g>
+          const nx = x(n.col), ny = y.get(n.id)!, h = tall(n.n), end = n.col === 4
+          return <g><rect class={`node f-${n.id}`} x={nx} y={ny} width={bar} height={h} />{end
+            ? <text x={nx + bar + 8} y={ny + h / 2 + 5} class="lab"><tspan class="num">{n.n.toLocaleString()}</tspan>{narrow ? <tspan x={nx + bar + 8} dy="15">{n.label}</tspan> : <tspan dx="6">{n.label}</tspan>}</text>
+            : <text x={nx} y={head - 32} class="lab"><tspan class="num big">{n.n.toLocaleString()}</tspan><tspan x={nx} dy="20" class={narrow ? 'small' : ''}>{narrow ? SHORT[n.id] ?? n.label : n.label}</tspan></text>}</g>
         })}
       </svg>}
-      <ol class="steps">{flow.nodes.filter(n => n.col < 4).map(n => <li class={`f-${n.id}`}><b>{n.n.toLocaleString()}</b> {n.label.toLowerCase()}</li>)}</ol>
       <Table head={['From', 'To', 'How many']} rows={flow.links.map(l => [node.get(l.from)!.label, node.get(l.to)!.label, l.n])} />
     </div>
   )

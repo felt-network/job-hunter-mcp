@@ -127,7 +127,9 @@ export class Hunt {
     }
     const sql = where.length ? ` where ${where.join(' and ')}` : ''
     const total = this.one<{ n: number }>(`select count(*) n from jobs${sql}`, ...args)!.n
-    return { total, rows: this.all(`select * from jobs${sql} order by last_at desc, id desc limit ? offset ?`, ...args, q.limit ?? 50, q.offset ?? 0) }
+    const nearest = `(select min(m.starts) from meetings m where m.job_id = jobs.id and m.state = 'booked' and m.ends > ?)`, now = this.stamp()
+    const [order, by]: [string, string[]] = q.tab ? [`${nearest} is null, ${nearest}, case stage when 'offer' then 0 when 'interviewing' then 1 when 'talking' then 1 when 'saved' then 2 else 3 end, case when stage = 'saved' then fit end desc, `, [now, now]] : ['', []]
+    return { total, rows: this.all(`select * from jobs${sql} order by ${order}last_at desc, id desc limit ? offset ?`, ...args, ...by, q.limit ?? 50, q.offset ?? 0) }
   }
 
   saveJob(n: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {

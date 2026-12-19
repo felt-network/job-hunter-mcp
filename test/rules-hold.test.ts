@@ -128,3 +128,13 @@ test('taking back an answer makes the person owed one again, and what the app wr
   assert.equal(hunt.owedReplies().length, 1)
   assert.throws(() => hunt.takeBack(hunt.jobEvents(job.id).find(e => e.kind === 'saved')!.id, 'you'), /written by the app/)
 })
+test('open jobs come nearest interview first, then talking, then the best fit, then the ones still waiting', () => {
+  const { hunt } = aHunt()
+  for (const [company, fit] of [['Best', 91], ['Worst', 60]] as const) hunt.saveJob({ company, role: 'Engineer', fit }, 'agent')
+  sent(hunt, 'Waiting', 'Engineer')
+  const later = sent(hunt, 'Later', 'Engineer'), sooner = sent(hunt, 'Sooner', 'Engineer'), talking = sent(hunt, 'Talking', 'Engineer')
+  hunt.book({ title: 'Sooner', starts: '2026-03-06T11:00', minutes: 30, who: 'agent', job_id: sooner.id })
+  hunt.book({ title: 'Later', starts: '2026-03-09T11:00', minutes: 30, who: 'agent', job_id: later.id })
+  hunt.log({ job_id: talking.id, kind: 'reply', text: 'Hello', who: 'agent' })
+  assert.deepEqual(hunt.jobs({ tab: 'open', quietBefore: '2026-01-01T00:00:00.000Z' }).rows.map(j => j.company), ['Sooner', 'Later', 'Talking', 'Best', 'Worst', 'Waiting'])
+})

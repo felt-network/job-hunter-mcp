@@ -4,25 +4,26 @@ import { Loading, Problem } from './ui.tsx'
 
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`
 
-function headline(i: Insights): string {
-  const calls = i.rates.groups.flatMap(g => g.rates.map(r => ({ ...r, by: g.by })))
+function finding(i: Insights): [string, string | null] {
+  const calls = i.rates.groups.flatMap(g => g.rates.map(r => ({ ...r, by: g.by }))), all = i.rates.overall
   const best = calls.filter(r => r.call === 'better').sort((a, b) => b.low - a.low)[0], worst = calls.filter(r => r.call === 'worse').sort((a, b) => a.high - b.high)[0]
-  const all = i.rates.overall, rest = best && all.n > best.n ? (all.hits - best.hits) / (all.n - best.n) : 0
   const name = (r: typeof calls[number]) => (r.by === 'Title' ? (r.label === 'Other titles' ? 'Titles outside your list' : `${r.label} roles`) : r.by === 'Where you found it' ? `Jobs from ${/^linkedin/i.test(r.label) ? 'LinkedIn' : r.label.toLowerCase()}` : r.by === 'Pay' ? `Jobs where pay ${r.label.toLowerCase()}` : `${r.label} jobs`)
-  if (best) return `${name(best)} get a person to write back ${rest > 0 ? `${(best.rate / rest).toFixed(1)} times as often as` : 'far more often than'} the rest of your hunt.`
-  if (worst) return `${name(worst)} almost never get a person to write back.`
-  return i.rates.overall.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.'
+  const against = (r: typeof calls[number]) => `A person wrote back on ${r.hits} of ${r.n.toLocaleString()}, against ${(all.hits - r.hits).toLocaleString()} of ${(all.n - r.n).toLocaleString()} for everything else.`
+  if (best) return [`${name(best)} are working best.`, `${against(best)} Send more of those.`]
+  if (worst) return [`${name(worst)} aren't working.`, `${against(worst)} Put the time somewhere else.`]
+  return [all.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.', null]
 }
 
 export function Working() {
   const { data: i, error } = useData<Insights>('/api/insights')
   if (!i) return <main><h1>What's working</h1><Problem>{error}</Problem>{!error && <Loading />}</main>
   if (i.sent === 0) return <main><h1>What's working</h1><p class="lede">This page fills in once applications go out. It needs about 20 that are at least two weeks old before it will compare anything.</p></main>
-  const o = i.rates.overall
+  const o = i.rates.overall, [found, why] = finding(i)
   return (
     <main class="working">
-      <h1>{headline(i)}</h1>
-      <p class="lede">{count(i.sent, 'application')}. {i.heard.toLocaleString()} got any answer, {i.forward.toLocaleString()} got a person to write back, {i.interviews.toLocaleString()} reached an interview{i.offers > 0 ? `, ${count(i.offers, 'offer')}` : ''}.</p>
+      <h1>{found}</h1>
+      {why && <p class="lede">{why}</p>}
+      <p class={why ? '' : 'lede'}>{count(i.sent, 'application')}. {i.heard.toLocaleString()} got any answer, {i.forward.toLocaleString()} got a person to write back, {i.interviews.toLocaleString()} reached an interview{i.offers > 0 ? `, ${count(i.offers, 'offer')}` : ''}.</p>
       <section aria-labelledby="flow"><h2 id="flow">Where they all went</h2><Flow flow={i.flow} /></section>
       <section aria-labelledby="curve"><h2 id="curve">When to stop waiting</h2>
         {i.curve.most !== null ? <><p>{i.curve.half === i.curve.most ? `Nearly all your replies come by day ${i.curve.most}.` : `Half your replies come by day ${i.curve.half}, and nine in ten by day ${i.curve.most}.`} After that, count it as a no and spend the energy elsewhere.</p><Curve curve={i.curve} /></>
