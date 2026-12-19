@@ -52,6 +52,12 @@ test('a site whose links don\'t say where a job is gets its pages read, and only
   assert.deepEqual([s.found.map(f => f.place), s.left_out.place, s.later], [['Tampa, FL'], 2, []])
 })
 
+test('a big employer is found by its name alone, and a name nobody answers to is said so', async () => {
+  const hunt = hunter(), job = `${AT}/job/tampa/general-manager/282/1001`, { get } = site({ [`${AT}/sitemap.xml`]: map(job), [job]: markup('General Manager', 'Tampa') })
+  const r = await addBoards(hunt, ['Big Diner', 'Nowhere Inc'], get)
+  assert.deepEqual([r.added, r.missing.length], [['Big Diner (site/jobs.bigdiner.com, 1 open job)'], 1])
+})
+
 test('a site that shuts programs out, or has no readable postings, stays on the list to look at by hand', async () => {
   const hunt = hunter(), job = `${AT}/job/general-manager/1001`
   const shut: Record<string, string | number>[] = [{ [`${AT}/robots.txt`]: 403 }, { [`${AT}/robots.txt`]: 'User-agent: *\nDisallow: /job/', [`${AT}/sitemap.xml`]: map(job), [job]: markup('General Manager', 'Tampa') }, { [`${AT}/sitemap.xml`]: map(job), [job]: '<html>no markup</html>' }]

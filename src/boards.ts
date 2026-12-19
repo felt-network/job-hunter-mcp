@@ -4,7 +4,7 @@ import { closeness } from './closest.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { pageAt, readSite, siteHost, trySite } from './site.ts'
+import { pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
@@ -113,13 +113,25 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       return
     }
     const slug = fold(name).replace(/ /g, ''), dashed = fold(name).replace(/ /g, '-')
-    const tries = exact ? [exact] : ATS.flatMap(ats => [...new Set([slug, dashed])].map(board => ({ ats, board })))
-    for (const t of tries) {
-      try {
-        const list = await readBoard(get, t.ats, t.board)
-        if (list !== null && (list.length > 0 || exact)) { put(t.ats, t.board, exact ? list[0]?.company ?? tidy(t.board) : name.trim(), list.length); return }
+    const found = async (list: Ats[]): Promise<boolean> => {
+      for (const ats of list) for (const board of new Set([slug, dashed])) {
+        const jobs = await readBoard(get, ats, board).catch(() => null)
+        if (jobs?.length) { put(ats, board, name.trim(), jobs.length); return true }
       }
-      catch (e) { if (exact) { missing.push(`${name}: ${(e as Error).message}`); return } }
+      return false
+    }
+    if (exact) {
+      try {
+        const list = await readBoard(get, exact.ats, exact.board)
+        if (list !== null) { put(exact.ats, exact.board, list[0]?.company ?? tidy(exact.board), list.length); return }
+      }
+      catch (e) { missing.push(`${name}: ${(e as Error).message}`); return }
+    }
+    else {
+      if (await found(ATS.filter(a => a !== 'lever'))) return
+      const site = await siteByName(hunt, get, slug, dashed)
+      if (site) { put('site', site.host, name.trim(), site.jobs); return }
+      if (await found(['lever'])) return
     }
     missing.push(`${name}: no job board a program can read. Add its careers page with the name, like "${name} https://...", and it goes on the list to look at by hand.`)
   })

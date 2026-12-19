@@ -21,7 +21,7 @@ async function turn(host: string): Promise<void> {
 }
 
 async function words(get: Fetch, url: string): Promise<{ status: number, text: string }> {
-  await turn(new URL(url).hostname)
+  if (get === fetch) await turn(new URL(url).hostname)
   const res = await get(url, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': AGENT } })
   if (!res.ok) return { status: res.status, text: '' }
   if (Number(res.headers.get('content-length') ?? 0) > MOST.bytes) throw new Error('its list of jobs is too big to read')
@@ -144,6 +144,18 @@ export async function pageAt(get: Fetch, url: string, now: Date): Promise<Listin
   if (!host || !(await robotsOf(get, host)).may(url)) return null
   const { text } = await words(get, url)
   return fromPage(text, url, now)
+}
+
+const KNOCK = 8000
+const ADDRESSES = [(n: string) => [`careers.${n}.com`, `jobs.${n}.com`], (n: string) => [`www.${n}careers.com`, `www.${n}jobs.com`, `careers.${n}.org`, `jobs.${n}.org`, `www.${n}jobs.org`]]
+export async function siteByName(hunt: Hunt, get: Fetch, ...names: string[]): Promise<{ host: string, jobs: number } | null> {
+  const usable = [...new Set(names)].filter(n => /^[a-z0-9-]{2,40}$/.test(n))
+  for (const at of ADDRESSES) {
+    const hosts = usable.flatMap(at)
+    const there = await Promise.all(hosts.map(h => get(`https://${h}/robots.txt`, { signal: AbortSignal.timeout(KNOCK), headers: { 'user-agent': AGENT } }).then(r => r.ok || r.status === 404, (e: Error) => e.name === 'TimeoutError')))
+    for (const host of hosts.filter((_, i) => there[i])) { const jobs = await trySite(hunt, get, host); if (jobs) return { host, jobs } }
+  }
+  return null
 }
 
 const KEEP = 'insert into site_posts (url, host, listing) values (?,?,?) on conflict (url) do update set listing = excluded.listing'
