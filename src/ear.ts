@@ -1,7 +1,9 @@
 import type { Hunt } from './hunt.ts'
 
-const READ = 'agent_read', DAY = 86_400_000, MOST_MS = 30 * 60_000
-export const UNDO_MS = 6000, AGAIN_MS = 60_000
+type Seen = { first: string, at: string, n: number }
+const READ = 'agent_read_at', DAY = 86_400_000, MOST_MS = 30 * 60_000, TRIES = 3
+export const UNDO_MS = 6000, AGAIN_MS = 60_000, LATE_MS = 15 * 60_000
+const goesOut = (what: string): boolean => what.startsWith('reply ') || what.startsWith('apply ')
 
 export class Ear {
   private readonly hunt: Hunt
@@ -23,22 +25,33 @@ export class Ear {
   private waiting(): string[] {
     const h = this.hunt
     return [
-      ...h.answeredSince(new Date(h.now().getTime() - DAY).toISOString()).filter(a => a.kind !== 'apply' && (a.kind !== 'reply' || h.repliesToSend().some(r => r.id === a.id))).map(a => `answer ${a.id} ${a.answered_at}`),
+      ...h.answeredSince(new Date(h.now().getTime() - DAY).toISOString()).filter(a => a.kind !== 'apply' && (a.kind !== 'reply' || h.repliesToSend().some(r => r.id === a.id))).map(a => `${a.kind === 'reply' ? 'reply' : 'answer'} ${a.id} ${a.answered_at}`),
       ...(w => (w && !w.read ? [`wish ${w.at}`] : []))(h.wish()), ...h.approvedNotSent().map(j => `apply ${j.id}`), ...h.toNudge().map(n => `nudge ${n.job.id}`), ...h.addedByPerson().map(j => `added ${j.id}`),
     ]
   }
-  private keep(read: string[]): void { const s = JSON.stringify(read); if (s !== (this.hunt.setting(READ) ?? '[]')) this.hunt.set(READ, s) }
-  private unread(): boolean {
-    const now = this.waiting(), read = (JSON.parse(this.hunt.setting(READ) ?? '[]') as string[]).filter(r => now.includes(r))
-    this.keep(read)
-    return now.some(w => !read.includes(w))
+  private seen(): Record<string, Seen> { return JSON.parse(this.hunt.setting(READ) ?? '{}') as Record<string, Seen> }
+  private keep(seen: Record<string, Seen>): void { const s = JSON.stringify(seen); if (s !== (this.hunt.setting(READ) ?? '{}')) this.hunt.set(READ, s) }
+  private since(at: string): number { return this.hunt.now().getTime() - Date.parse(at) }
+  private lateIn(what: string, s: Seen): number | null { return goesOut(what) && s.n < TRIES ? LATE_MS * 2 ** (s.n - 1) - this.since(s.at) : null }
+  private open(): { unread: boolean, next: number | null } {
+    const now = this.waiting(), seen = Object.fromEntries(Object.entries(this.seen()).filter(([w]) => now.includes(w)))
+    this.keep(seen)
+    const late = now.map(w => (seen[w] ? this.lateIn(w, seen[w]) : 0)).filter(n => n !== null)
+    return { unread: late.some(n => n <= 0), next: late.length ? Math.min(...late) : null }
   }
   private tell(again = AGAIN_MS): void {
     if (this.repeat) { clearTimeout(this.repeat); this.repeat = null }
-    if (!this.listening || !this.unread()) return
-    for (const call of this.calls) call()
-    this.repeat = setTimeout(() => { this.tell(Math.min(again * 2, MOST_MS)) }, again)
+    if (!this.listening) return
+    const { unread, next } = this.open()
+    if (next === null) return
+    if (unread) for (const call of this.calls) call()
+    this.repeat = setTimeout(() => { this.tell(unread ? Math.min(again * 2, MOST_MS) : AGAIN_MS) }, unread ? again : next + 1000)
     this.repeat.unref()
   }
-  wasRead(): void { this.keep(this.waiting()) }
+  wasRead(): void {
+    const at = this.hunt.now().toISOString(), seen = this.seen()
+    this.keep(Object.fromEntries(this.waiting().map((w) => { const s = seen[w], late = s && this.lateIn(w, s); return [w, !s ? { first: at, at, n: 1 } : typeof late === 'number' && late <= 0 ? { ...s, at, n: s.n + 1 } : s] })))
+    this.tell()
+  }
+  mayHaveGone(kind: 'reply' | 'apply', id: number): boolean { return Object.entries(this.seen()).some(([w, s]) => w.split(' ')[0] === kind && w.split(' ')[1] === String(id) && this.since(s.first) >= LATE_MS) }
 }

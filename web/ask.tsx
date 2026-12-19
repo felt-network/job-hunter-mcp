@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { aboutThem, atLength } from '../src/text.ts'
 import { clock, type Job, since, type State, useAct } from './lib.ts'
-import { Problem } from './ui.tsx'
+import { Copy, Problem } from './ui.tsx'
 
 export type Done = { id: number, question: string, answer: string, reply?: { job: Job, to: string } }
-export const SLOW_MS = 15 * 60_000
+const SLOW_MS = 15 * 60_000, CHECKED_MS = 45 * 60_000
+export const tooSlow = (r: State['to_send'][number], now: string): boolean => Date.parse(now) - Date.parse(r.answered_at!) > (r.unsure ? CHECKED_MS : SLOW_MS)
 const shortChoices = (a: State['asks'][number]): boolean => { const c = a.choices ? JSON.parse(a.choices) as string[] : []; return c.length > 0 && c.length <= 4 && c.every(x => x.length <= 18) && c.join('').length <= 40 }
 const ROW = { tap: 170, typed: 110, why: 130 }
 export const isQuick = (a: State['asks'][number]): boolean => a.kind === 'question' && a.said.length === 0 && a.why.length <= ROW.why && (a.choices === null ? a.question.length <= ROW.typed && !atLength(a.question) : a.question.length <= ROW.tap && shortChoices(a))
@@ -36,14 +37,18 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
   return <li class="ask"><h3 id={`ask${a.id}`}>{a.question}</h3>{body}</li>
 }
 
-export function Gone({ d, s, onUndo }: { d: Done, s: State, onUndo: () => void }) {
-  const { run, busy, problem } = useAct(), to = d.reply!.to, left = s.to_send.find(r => r.id === d.id), went = s.went.find(w => w.id === d.id), slow = left !== undefined && Date.parse(s.now) - Date.parse(left.answered_at!) > SLOW_MS
+export function Gone({ d, s, onUndo, quiet }: { d: Done, s: State, onUndo: () => void, quiet?: boolean }) {
+  const { run, busy, problem } = useAct(), to = d.reply!.to, left = s.to_send.find(r => r.id === d.id), went = s.went.find(w => w.id === d.id), slow = left !== undefined && tooSlow(left, s.now), checking = left?.unsure === true && !slow
   const card = useRef<HTMLLIElement>(null)
-  useEffect(() => { card.current!.scrollIntoView({ block: 'nearest' }) }, [])
-  return <li ref={card} class="ask gone" role="status"><h3>{went ? `Sent to ${to}, ${clock(went.at)}` : !s.listening ? `Your reply to ${to} hasn't gone yet` : slow ? `Your reply to ${to} still hasn't gone` : `Sending your reply to ${to}`}</h3>
-    {!went && <p>{!s.listening ? 'You approved it. It goes the next time your agent runs. If it hasn\'t gone in a day, it comes back here.' : slow ? 'Your agent was told, and hasn\'t said that it went. You can send it yourself.' : 'It goes in a few seconds. This changes to Sent once it has.'}</p>}
+  useEffect(() => { if (!quiet) card.current!.scrollIntoView({ block: 'nearest' }) }, [])
+  return <li ref={card} class={slow && s.listening ? 'ask' : 'ask gone'} role="status"><h3>{went ? `Sent to ${to}, ${clock(went.at)}` : !s.listening ? `Your reply to ${to} hasn't gone yet` : slow ? `Your reply to ${to} ${left.unsure ? 'may not have gone' : 'still hasn\'t gone'}` : checking ? `Checking whether your reply to ${to} went` : `Sending your reply to ${to}`}</h3>
+    {!went && <p>{!s.listening ? 'You approved it. It goes the next time your agent runs. If it hasn\'t gone in a day, it comes back here.' : slow ? `Your agent was told, and hasn't said that it went. ${left.unsure ? 'Look in your sent mail. If it isn\'t there, send it yourself.' : 'You can send it yourself.'}` : checking ? 'Your agent picked it up and never said it went. It looks in your sent mail before it does anything else, so it doesn\'t go twice.' : 'It goes in a few seconds. This changes to Sent once it has.'}</p>}
     <details class="notes"><summary>{went ? 'What you sent' : 'What it says'}</summary><blockquote>{d.answer}</blockquote></details>
-    {left && <div class="row"><button disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button></div>}<Problem>{problem}</Problem></li>
+    {left && <div class="row">
+      {slow && <Copy text={d.answer} label="Copy it" kind="ink" />}
+      {(left.unsure || slow) && <button disabled={busy} onClick={() => { void run('log', { job_id: d.reply!.job.id, kind: 'answered', text: `This went: ${d.answer}` }) }}>It's been sent</button>}
+      {!left.unsure && <button class={slow ? 'plain' : ''} disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button>}
+    </div>}<Problem>{problem}</Problem></li>
 }
 export function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {
   const { run, busy, problem } = useAct()

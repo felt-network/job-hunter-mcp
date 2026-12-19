@@ -4,7 +4,7 @@ import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insi
 import { atLength, isRecorded } from '../src/text.ts'
 import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where, Trip } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
-import { Answered, AskCard, type Done, Gone, isQuick, SLOW_MS } from './ask.tsx'
+import { Answered, AskCard, type Done, Gone, isQuick, tooSlow } from './ask.tsx'
 import { Hand } from './match.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 import { offerOf } from '../src/offer.ts'
@@ -70,7 +70,8 @@ function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
 }
 
 function Late({ o, s }: { o: State['owed'][number], s: State }) {
-  const { run, busy, problem } = useAct()
+  const { run, busy, problem } = useAct(), given = s.to_send.find(r => r.job.id === o.job.id)
+  if (given) return <Gone quiet d={{ id: given.id, question: given.question, answer: given.answer!, reply: { job: given.job, to: given.to_whom ?? given.job.company } }} s={s} onUndo={() => undefined} />
   return (
     <li class="ask">
       <h3>{whoAt(o.person, o.job.company)} has been waiting {since(o.at, s.now)}.</h3>
@@ -167,7 +168,7 @@ function InPlay({ s }: { s: State }) {
   if (rows.length + silent.length === 0) return null
   const where = (j: Job) => {
     const o = owed.get(j.id), m = next.get(j.id), t = task.get(j.id)
-    if (going.has(j.id)) return <span class="mute">{s.listening ? 'Sending your reply' : 'Approved, not sent yet'}</span>
+    if (going.has(j.id)) return <span class="mute">{s.to_send.some(r => r.job.id === j.id && r.unsure) ? 'Checking whether your reply went' : s.listening ? 'Sending your reply' : 'Approved, not sent yet'}</span>
     if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
     if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${lower(dayWord(t.due, s.now))}` : 'Yours to do'}</b>
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {atTime(m)}</span>
@@ -264,8 +265,9 @@ function FirstRun({ s }: { s: State }) {
 
 export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   if (s.asks.some(a => a.kind === 'reply' && a.jobs[0]?.id === o.job.id)) return false
-  const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
-  return (!sending && s.rules.agent_replies !== 'itself') || Date.parse(s.now) - Date.parse(since) > (sending && s.listening ? SLOW_MS : 24 * 3_600_000)
+  const sending = s.to_send.find(r => r.job.id === o.job.id)
+  if (sending && s.listening) return tooSlow(sending, s.now)
+  return (!sending && s.rules.agent_replies !== 'itself') || Date.parse(s.now) - Date.parse(sending?.answered_at ?? o.at) > 24 * 3_600_000
 })
 type About = { job: Job | null, key: string, el: ComponentChildren, write?: boolean, now?: boolean, many?: number }
 const byJob = (list: About[]): About[][] => {

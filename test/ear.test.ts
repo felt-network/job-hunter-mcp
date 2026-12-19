@@ -84,3 +84,28 @@ test('the page knows the last thing they answered since they said what they want
   clock.now = '2026-03-04T16:06:00.000Z'; ask('Would you drive to Colorado Springs?')
   assert.deepEqual(hunt.justSaid(), { question: 'Would you drive to Colorado Springs?', answer: 'Yes', at: '2026-03-04T16:06:00.000Z' })
 })
+
+test('a reply an agent read and never logged is told again later, with the order to look in the sent mail first', async () => {
+  const { hunt, clock, client, told, press, job } = await listening(), read = async () => ((await client.readResource({ uri: TODAY })).contents[0] as { text: string }).text
+  const ask = hunt.askReply({ job_id: job.id, draft: 'Thursday at 10 works.', to: 'Tom' })
+  await client.subscribeResource({ uri: TODAY }); hunt.answerAsk(ask.id, 'Thursday at 10 works.'); await press()
+  assert.match(await read(), /APPROVED THESE REPLIES[\s\S]*Thursday at 10 works/); assert.equal(hunt.ear.mayHaveGone('reply', ask.id), false)
+  await press(); assert.equal(told.length, 1)
+  clock.now = '2026-03-04T16:20:00.000Z'; await press()
+  assert.equal(told.length, 2); assert.equal(hunt.ear.mayHaveGone('reply', ask.id), true)
+  const second = await read()
+  assert.match(second, /MAY ALREADY HAVE GONE[\s\S]*SENT mail[\s\S]*Thursday at 10 works/); assert.doesNotMatch(second, /APPROVED THESE REPLIES/)
+  await press(); assert.equal(told.length, 2)
+  clock.now = '2026-03-04T16:49:00.000Z'; await press(); assert.equal(told.length, 2)
+  clock.now = '2026-03-04T16:51:00.000Z'; await press(); assert.equal(told.length, 3); await read()
+  clock.now = '2026-03-05T16:00:00.000Z'; await press(); assert.equal(told.length, 3)
+  hunt.log({ job_id: job.id, at: clock.now, kind: 'answered', text: 'Sent', who: 'agent' })
+  assert.doesNotMatch(await read(), /Thursday at 10 works/); assert.equal(hunt.ear.mayHaveGone('reply', ask.id), false)
+})
+test('an application an agent was given and never logged is looked for before it is made again', async () => {
+  const { hunt, clock, client, press, job } = await listening(), read = async () => ((await client.readResource({ uri: TODAY })).contents[0] as { text: string }).text
+  await client.subscribeResource({ uri: TODAY }); hunt.decide(job.id, 'Apply'); await press()
+  assert.match(await read(), /APPROVED, NOT SENT YET/)
+  clock.now = '2026-03-04T16:30:00.000Z'
+  const later = await read(); assert.match(later, /APPROVED, AND MAY ALREADY HAVE GONE[\s\S]*Acme/); assert.doesNotMatch(later, /APPROVED, NOT SENT YET/)
+})
