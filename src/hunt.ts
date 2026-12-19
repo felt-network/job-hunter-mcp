@@ -1,3 +1,4 @@
+import { Ear } from './ear.ts'
 import { randomUUID } from 'node:crypto'
 import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
@@ -95,6 +96,7 @@ export class Hunt {
   readonly db: Db
   private readonly clock: () => Date
   private readonly systemZone: string
+  readonly ear: Ear = new Ear(this)
   constructor(db: Db, clock: () => Date = () => new Date(), systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
     this.db = db
     this.clock = clock
@@ -649,6 +651,9 @@ export class Hunt {
   }
   repliesToSend(): (Ask & { job: Job })[] {
     return this.all<Ask & { job_id: number }>(`select a.*, k.job_id from asks a join ask_jobs k on k.ask_id = a.id where a.kind = 'reply' and a.answer is not null and not exists (select 1 from events e where e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('answered', 'follow_up', ${[...ENDS].map(k => `'${k}'`).join(', ')})) order by a.answered_at`).map(a => ({ ...a, job: this.job(a.job_id) }))
+  }
+  wentOut(at: string): { id: number, at: string }[] {
+    return this.all(`select a.id, min(e.logged_at) at from asks a join ask_jobs k on k.ask_id = a.id join events e on e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('answered', 'follow_up') where a.kind = 'reply' and a.answered_at > ? group by a.id`, at)
   }
   sentUnasked(jobId: number): void {
     const job = this.job(jobId)

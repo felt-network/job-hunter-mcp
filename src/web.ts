@@ -40,13 +40,14 @@ class Http extends Error {
 }
 
 const id = z.object({ id: z.number().int() })
+const FOR_AGENT = new Set(['answer_ask', 'reopen_ask', 'decide', 'nudge', 'add_job'])
 const oauth = new Map<string, { verifier: string, client: GoogleClient, redirect: string, at: number }>()
 
 export function webServer(o: WebOptions): Server {
   const { hunt, sync, vault } = o, get = o.get ?? fetch
   const live = new Set<ServerResponse>()
   const feedToken = () => { const t = hunt.setting('feed_token'); if (t) return t; const n = randomBytes(24).toString('base64url'); hunt.set('feed_token', n); return n }
-  const changes = () => `${hunt.version()}:${(hunt.db.prepare('select total_changes() n').get() as { n: number }).n}`
+  const changes = () => `${hunt.ear.listening}:${hunt.version()}:${(hunt.db.prepare('select total_changes() n').get() as { n: number }).n}`
   let last = changes(), kept: { at: string, value: Insights } | null = null
   const numbers = (): Insights => { const at = `${changes()}:${hunt.now().toISOString().slice(0, 13)}`; if (kept?.at !== at) kept = { at, value: insights(hunt) }; return kept.value }
   const cutoff = () => quietBefore(hunt.now(), numbers().quiet_after)
@@ -59,7 +60,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), listening: hunt.ear.listening, went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
       holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
@@ -250,6 +251,7 @@ export function webServer(o: WebOptions): Server {
       const run = Object.hasOwn(actions, path.slice(8)) ? actions[path.slice(8)] : undefined
       if (!run) throw new Http(404, 'No such action.')
       send(await run(await body(req)))
+      if (FOR_AGENT.has(path.slice(8))) hunt.ear.soon()
       return
     }
     if (path.startsWith('/api/')) {

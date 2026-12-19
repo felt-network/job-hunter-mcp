@@ -1,5 +1,6 @@
 import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { PHONE_KEY } from './phone.ts'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
@@ -18,6 +19,7 @@ import { MENDED } from './copies.ts'
 import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn, goThere, leaveBy } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
+export const TODAY = 'job-hunter://today'
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, which opens on this computer, and on their phone once they press Show me the code under Your phone on its Setup page. Write everything you save to them, as "you", never about them by name.
 
 Start every session with the today tool. It lists who is waiting on an answer, what the person just decided, what is coming up and what needs fixing, most urgent first. If it says the hunt isn't set up, do that first.
@@ -592,6 +594,17 @@ const unkept = (prep: string): string => {
   prompt('practice', 'Practice an interview', 'Your agent asks what they\'re likely to ask, one question at a time', 'Practice my next interview with me. Start with the today tool, then call book with that interview\'s id to see what they\'re likely to ask. Play the interviewer: one question at a time, the hard ones too, and wait for my answer. After each one, tell me honestly what worked and what to cut, and never put in anything I haven\'t told you. When I stop, put what we worked out in my notes for it, and save my stories with answers.')
   prompt('daily', 'Run today\'s job hunt', 'The daily routine, from people waiting to new postings', 'Run my job hunt for today. Start with the today tool and do what it lists, people first. If you can read my email, log every new reply, rejection and receipt against its job. Then scan for new postings, read the good ones whole, and save the ones that fit. Check each one before applying, and follow the rules on what you may do without asking me. Finish with three or four lines: what went out, who wrote, what is booked, and what you need from me.')
 
+  let stop: (() => void) | null = null
+  const deaf = () => { stop?.(); stop = null }
+  server.registerResource('today', TODAY, { title: 'Today', description: 'What the today tool says. Subscribe, and you are told a few seconds after the person approves, answers or adds something on their dashboard. While you are subscribed, their buttons say Send and Apply, so only subscribe if you act on it at once.', mimeType: 'text/plain' }, () => ({ contents: [{ uri: TODAY, mimeType: 'text/plain', text: todayText(c) }] }))
+  server.server.registerCapabilities({ resources: { subscribe: true } })
+  server.server.setRequestHandler(SubscribeRequestSchema, ({ params }) => {
+    if (params.uri !== TODAY) throw new Error(`There is nothing to subscribe to at ${params.uri}. The one there is: ${TODAY}`)
+    stop ??= hunt.ear.listen(() => { server.server.sendResourceUpdated({ uri: TODAY }).catch((e: Error) => { deaf(); console.error(`job-hunter-mcp: the agent could not be told. ${e.message}`) }) })
+    return {}
+  })
+  server.server.setRequestHandler(UnsubscribeRequestSchema, () => { deaf(); return {} })
+  server.server.onclose = deaf
   return server
 }
 
@@ -602,4 +615,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.91.2'
+export const VERSION = '0.92.0'
