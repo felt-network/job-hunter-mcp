@@ -51,3 +51,11 @@ test('a port another program has is stepped past', async () => {
   assert.notEqual(page, null); assert.notEqual(page, `http://127.0.0.1:${base}`)
   await new Promise<void>((r) => { taken.close(() => r()) })
 })
+
+test('hunts that start at the same moment each get a page', async () => {
+  const base = await freePort(), all = await Promise.all(Array.from({ length: 6 }, () => copy(mkdtempSync(join(tmpdir(), 'jh-race-')), base)))
+  await Promise.all(all.map((c, i) => c.tool('answers', { op: 'save', question: 'Full name', answer: `Person ${i}`, from: 'person' })))
+  const pages = await Promise.all(all.map(c => c.page()))
+  assert.equal(pages.includes(null), false); assert.equal(new Set(pages).size, all.length)
+  assert.deepEqual(await Promise.all(pages.map(p => names(p!))), all.map((_, i) => [`Person ${i}`]))
+})

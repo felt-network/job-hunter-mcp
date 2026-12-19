@@ -80,8 +80,9 @@ export async function main(argv: string[]): Promise<void> {
   if (command === 'today') { console.log(todayText({ hunt, sync, who: 'agent', dashboard: () => null })); return }
   if (!['mcp', 'serve', 'demo'].includes(command)) throw new Error(`There is no "${command}" command.\n\n${HELP}`)
 
-  const { port, there } = await findPort({ first, saved: Number(hunt.setting(PORT)) || null, fixed: chosen !== undefined || first === 0, host, token, home })
-  if (chosen === undefined && there !== 'another hunt') hunt.set(PORT, port === first ? null : String(port))
+  const fixed = chosen !== undefined || first === 0
+  const pick = () => findPort({ first, saved: Number(hunt.setting(PORT)) || null, fixed, host, token, home })
+  let { port, there } = await pick()
 
   type Web = { url: string, close: () => void }
   let running: Web | null = null, quietUntil = 0
@@ -94,9 +95,13 @@ export async function main(argv: string[]): Promise<void> {
       s.listen(port, host, () => { done({ url: `http://${isLoopback(host) ? '127.0.0.1' : host}:${port}`, close: () => { s.close(); s.closeAllConnections() } }) })
     })
   }
-  const openTo = demo || !isLoopback(host) || port === 0 ? undefined : phone(port, { get: () => hunt.setting(PHONE_KEY), set: k => hunt.set(PHONE_KEY, k) }, (at, key) => webServer({ hunt, sync, vault, assets, port, host: at, token: key, home, on_phone: true }))
+  const phoneOn = () => (demo || !isLoopback(host) || port === 0 ? undefined : phone(port, { get: () => hunt.setting(PHONE_KEY), set: k => hunt.set(PHONE_KEY, k) }, (at, key) => webServer({ hunt, sync, vault, assets, port, host: at, token: key, home, on_phone: true })))
+  let openTo = phoneOn()
   running = await start()
-  const other = running || there === 'another hunt' ? null : await askAside(port, token, home).then(o => (o === 'another hunt' ? null : o))
+  const sameHunt = async () => (running || there === 'another hunt' ? null : await askAside(port, token, home).then(o => (o === 'another hunt' ? null : o)))
+  let other = await sameHunt()
+  for (let i = 0; !fixed && !running && other === null && i < STEPS; i++) { ({ port, there } = await pick()); openTo = phoneOn(); running = await start(); other = await sameHunt() }
+  if (chosen === undefined && (running || other !== null)) hunt.set(PORT, port === first ? null : String(port))
   for (let i = 0; other === 'stepping aside' && !running && i < 60; i++) { await new Promise(r => setTimeout(r, 50)); running = await start() }
   if (running) await openTo?.check()
   let trying = false
