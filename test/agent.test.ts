@@ -111,3 +111,11 @@ test('a posting the agent was shown keeps its text when it is saved, without bei
   await say('save_jobs', { jobs: [{ company: 'Acme', role: 'Welder', url: `${job.jobUrl}/application` }] })
   assert.equal(hunt.jobs({}).rows[0]!.description, job.descriptionPlain)
 })
+test('a posting saved by its link alone has its text kept, and an unreadable one says so', async () => {
+  const job = { id: '66666666-2222-3333-4444-555555555555', title: 'Baker', location: 'Provo', jobUrl: 'https://jobs.ashbyhq.com/oven/66666666-2222-3333-4444-555555555555', descriptionPlain: 'Starts at 4 a.m. Five days a week on site.' }
+  const { hunt, say } = await anAgent({ 'job-board/oven': { jobs: [job] } })
+  const said = (await say('save_jobs', { jobs: [{ company: 'Oven', role: 'Baker', url: job.jobUrl }, { company: 'Gone', role: 'Cook', url: 'https://jobs.ashbyhq.com/gone/77777777-2222-3333-4444-555555555555' }] })).text
+  assert.equal(hunt.jobs({ text: 'Oven' }).rows[0]!.description, job.descriptionPlain)
+  assert.match(said, /couldn't be read, so none is kept/)
+  assert.equal(said.match(/couldn't be read/g)!.length, 1)
+})
