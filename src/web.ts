@@ -222,7 +222,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/insights') { send(numbers()); return }
       if (path === '/api/setup') { send(setup()); return }
       if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers), resume: hunt.resume() }); return }
-      if (path === '/api/jobs') { const tab = q.get('tab'); send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
+      if (path === '/api/jobs') { const tab = q.get('tab'); if (tab === 'rejected' && !q.get('text')) { send(hunt.nos(cutoff(), 60, Number(q.get('offset') ?? 0))); return } send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
       const one = /^\/api\/jobs\/(\d+)$/.exec(path)
       if (one) { const n = Number(one[1]), job = hunt.job(n); send({ job, catches: catches(job.description ?? ''), events: hunt.jobEvents(n), meetings: hunt.jobMeetings(n), others: hunt.check({ company: job.company }).at_company.filter(j => j.id !== n) }); return }
       if (path === '/api/calendar') {

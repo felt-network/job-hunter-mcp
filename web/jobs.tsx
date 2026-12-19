@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
-import { clock, count, daysSince, FIT_NAME, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor } from './lib.ts'
+import { clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor } from './lib.ts'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -18,29 +18,32 @@ function About({ tab, i, counts }: { tab: string, i: Insights, counts: State['co
   return null
 }
 
+const NOS: [GotTo, string, string][] = [['talked', 'After you talked', 'The ones worth a look back: what they asked, and what you would say now.'], ['wrote', 'After they wrote to you', ''], ['form', 'Before anyone spoke to you', 'Decided on the form and resume alone. It says nothing about how you come across.']]
 const SLIM = new Set<Stage>(['applied', 'rejected', 'withdrawn', 'closed', 'skipped'])
 export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, open: number | null }) {
-  const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(query.has('add')), [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
+  const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<(Job & Partial<No>)[]>([]), [adding, setAdding] = useState(query.has('add')), [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
   useEffect(() => { if (query.has('add')) setAdding(true) }, [query.has('add')])
   useEffect(() => { const t = setTimeout(() => setText(typed), 180); return () => clearTimeout(t) }, [typed])
   const path = `/api/jobs?${new URLSearchParams(text ? { text } : { tab })}`
-  const { data, error } = useData<{ rows: Job[], total: number }>(path), i = useData<Insights>('/api/insights').data
+  const { data, error } = useData<{ rows: (Job & Partial<No>)[], total: number, counts?: Record<GotTo, number> }>(path), i = useData<Insights>('/api/insights').data
   useEffect(() => setMore([]), [path])
+  const strip = useRef<HTMLElement>(null)
+  useEffect(() => { const on = strip.current?.querySelector<HTMLElement>('[aria-current]'); if (on) strip.current!.scrollLeft = on.offsetLeft - strip.current!.offsetLeft - 60 }, [tab, text])
   const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.has('tab') ? `?tab=${tab}` : '', asked = new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.map(j => j.id)))
   const group = (j: Job): string => (next.has(j.id) ? 'Booked' : j.stage === 'offer' ? 'Offers' : j.stage === 'saved' ? 'Worth applying to' : 'In conversation'), still = (j: Job) => j.stage === 'applied' && !next.has(j.id)
-  const split = !text && (tab === 'open' || tab === 'waiting'), parts: { name: string | null, about?: string, rows: Job[] }[] = split && i
+  const split = !text && (tab === 'open' || tab === 'waiting'), parts: { name: string | null, about?: string, rows: (Job & Partial<No>)[] }[] = data?.counts ? NOS.map(([k, name, about]) => ({ name: `${name}, ${data.counts![k].toLocaleString()}`, about, rows: rows.filter(j => j.got_to === k) })).filter(p => p.rows.length) : split && i
     ? [...WHERE.map(name => ({ name, rows: rows.filter(j => !still(j) && group(j) === name) })), ...waits(i).map(w => ({ name: w.name, about: w.about, rows: rows.filter(j => still(j) && w.has(Math.floor(daysSince(j.applied_at!, s.now)))) }))].filter(p => p.rows.length)
     : [{ name: null, rows }]
   const state = (j: Job) => {
     const m = next.get(j.id)
     if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
-    return <>{asked.has(j.id) ? <span class="tag you">Question for you</span> : (text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b> : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
+    return <>{asked.has(j.id) ? <span class="tag you">Question for you</span> : (text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b>  : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : tab === 'rejected' && !text && j.applied_at ? `no ${after(j)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
   return (
     <main>
       <div class="head"><h1>Jobs</h1><button onClick={() => setAdding(true)}>Add one yourself</button></div>
       <div class="tools"><input type="search" class="search" aria-label="Search jobs" placeholder="Company, role or a person" value={typed} onInput={e => setTyped(e.currentTarget.value)} />
-        {!text && <nav class="tabs" aria-label="Filter jobs">{TAB_NAMES.filter(([k]) => k === 'open' || s.counts[k] > 0).map(([k, name]) => <a href={k === 'open' ? '#/jobs' : `#/jobs?tab=${k}`} aria-current={tab === k ? 'page' : undefined}>{name} <span>{s.counts[k].toLocaleString()}</span></a>)}</nav>}</div>
+        {!text && <nav class="tabs" aria-label="Filter jobs" ref={strip}>{TAB_NAMES.filter(([k]) => k === 'open' || s.counts[k] > 0).map(([k, name]) => <a href={k === 'open' ? '#/jobs' : `#/jobs?tab=${k}`} aria-current={tab === k ? 'page' : undefined}>{name} <span>{s.counts[k].toLocaleString()}</span></a>)}</nav>}</div>
       {i && !text && <About tab={tab} i={i} counts={s.counts} />}
       <Problem>{error}</Problem>
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
@@ -51,6 +54,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
             <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && <Age j={j} now={s.now} />}</span>
             <span class="state">{state(j)}</span>
             {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
+            {(j.got_to === 'talked' || j.got_to === 'wrote') && j.said && <span class="why">{without(j.said, j.company)}</span>}
           </a>{j.stage === 'saved' && !text && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
       )}
       {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
@@ -60,6 +64,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
   )
 }
 
+const after = (j: Job): string => { const d = Math.floor(daysSince(j.applied_at!, j.last_at)); return d < 1 ? 'the same day' : `after ${count(d, 'day', 'days')}` }
 function Age({ j, now }: { j: Job, now: string }) {
   if (!j.posted) return null
   const { words, old } = ageOf(j.posted, now)

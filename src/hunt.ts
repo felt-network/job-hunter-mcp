@@ -23,6 +23,9 @@ const holdsUp = (fit: Fit | null | undefined, needs: Need[]): void => {
   const gap = needs.filter(n => n.must && !n.have)
   if (fit === 'strong' && gap.length) throw new Refusal(`Strong means they have every must-have, and nothing is beside ${gap.map(n => `"${n.ask}"`).join(', ')}.`, 'Call it good or a stretch, or say what they have for it.')
 }
+const GOT_TO = `(case when exists (select 1 from events e where e.job_id = jobs.id and e.kind = 'interviewed') then 'talked' when exists (select 1 from events e where e.job_id = jobs.id and e.kind = 'reply') then 'wrote' else 'form' end)`
+export type GotTo = 'talked' | 'wrote' | 'form'
+export type No = { got_to: GotTo, said: string | null }
 const ARRIVED = /thank|receiv|submitted|success|confirm|\bsent\b|\bapplied\b|complete|in touch|got (it|your)/i
 export const saysItArrived = (proof: string): boolean => ARRIVED.test(proof)
 const NOT_MINE = 'No, I don\'t have this.'
@@ -176,6 +179,13 @@ export class Hunt {
     const nearest = `(select min(m.starts) from meetings m where m.job_id = jobs.id and m.state = 'booked' and m.ends > ?)`, now = this.stamp()
     const [order, by]: [string, string[]] = q.tab ? [`${nearest} is null, ${nearest}, case stage when 'offer' then 0 when 'interviewing' then 1 when 'talking' then 1 when 'saved' then 2 else 3 end, case when stage = 'saved' then case fit when 'strong' then 0 when 'good' then 1 when 'stretch' then 3 else 2 end end, case when stage = 'applied' then applied_at end desc, `, [now, now]] : ['', []]
     return { total, rows: this.all(`select * from jobs${sql} order by ${order}last_at desc, id desc limit ? offset ?`, ...args, ...by, q.limit ?? 50, q.offset ?? 0) }
+  }
+
+  nos(quietBefore: string, limit: number, offset: number): { rows: (Job & No)[], total: number, counts: Record<GotTo, number> } {
+    const [sql, args] = this.tabSql('rejected', quietBefore), counts: Record<GotTo, number> = { talked: 0, wrote: 0, form: 0 }
+    for (const r of this.all<{ got_to: GotTo, n: number }>(`select ${GOT_TO} got_to, count(*) n from jobs where ${sql} group by 1`, ...args)) counts[r.got_to] = r.n
+    const rows = this.all<Job & No>(`select jobs.*, ${GOT_TO} got_to, (select text from events e where e.job_id = jobs.id and e.kind = 'rejected' order by at desc, id desc limit 1) said from jobs where ${sql} order by case ${GOT_TO} when 'talked' then 0 when 'wrote' then 1 else 2 end, last_at desc, id desc limit ? offset ?`, ...args, limit, offset)
+    return { rows, total: counts.talked + counts.wrote + counts.form, counts }
   }
 
   saveJob(n: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {

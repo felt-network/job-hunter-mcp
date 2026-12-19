@@ -191,3 +191,13 @@ test('jobs wait on the person when the agent asks or never sends, the ones it as
   hunt.log({ job_id: strong.id, kind: 'applied', text: 'You sent it yourself', who: 'you' })
   assert.equal(hunt.toDecide().total, 1)
 })
+test('rejections are sorted by how far each one got', () => {
+  const { hunt } = aHunt()
+  const form = sent(hunt, 'Form', 'Engineer'), wrote = sent(hunt, 'Wrote', 'Engineer'), talked = sent(hunt, 'Talked', 'Engineer')
+  hunt.log({ job_id: wrote.id, kind: 'reply', text: 'Hello', who: 'agent', needs_reply: false })
+  hunt.log({ job_id: talked.id, kind: 'interviewed', text: 'Went well', who: 'agent' })
+  for (const j of [talked, wrote, form]) hunt.log({ job_id: j.id, kind: 'rejected', text: `No, ${j.company}`, who: 'agent' })
+  const nos = hunt.nos('2026-01-01T00:00:00.000Z', 60, 0)
+  assert.deepEqual(nos.rows.map(j => [j.company, j.got_to, j.said]), [['Talked', 'talked', 'No, Talked'], ['Wrote', 'wrote', 'No, Wrote'], ['Form', 'form', 'No, Form']])
+  assert.deepEqual(nos.counts, { talked: 1, wrote: 1, form: 1 })
+})

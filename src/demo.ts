@@ -15,8 +15,10 @@ const ROLES: [string, number, number][] = [['Senior Product Designer', 0.12, 5],
 const SOURCES: [string, number, number][] = [['Company site', 1.1, 6], ['LinkedIn', 0.55, 7], ['Referral', 4.2, 1], ['Design job board', 1.2, 3]]
 const PLACES: [string, boolean][] = [['Remote, United States', true], ['Chicago, IL', false], ['Remote, North America', true], ['Chicago, IL (2 days in)', false]]
 
+const TURNED_DOWN = ['Went with someone who had worked in their industry.', '"We loved the case study. We need someone who has led a team."', 'They paused the role until spring.', '"It was very close." No reason beyond that.', 'They wanted more motion design than I have shown.']
 export function fillDemo(hunt: Hunt): void {
   const roll = dice(41), now = hunt.now(), zone = 'America/Chicago', day = 86_400_000
+  let turned = 0
   hunt.setRules({
     name: 'Maya', time_zone: zone, hours: { ...sameHours([1, 2, 3, 4, 5], '10:00', '16:30'), wed: { from: '10:00', until: '12:30' } }, pay_floor: 110_000, titles: ['Senior Product Designer', 'Design Lead', 'Service Designer', 'Product Designer'], skip_words: ['intern', 'contract'], places: ['United States', 'Chicago', 'North America'], remote: 'prefer',
     per_company: 2, agent_applies: 'asks', agent_replies: 'asks', agent_books: 'itself', notes: ['No gambling companies.', 'I\'d rather not be the only designer.'],
@@ -42,7 +44,7 @@ export function fillDemo(hunt: Hunt): void {
         if (roll() < 0.62 && next < now) {
           stage = 'interviewing'; events.push({ at: next.toISOString(), kind: 'interviewed', text: 'First call. They walked through the team and asked about a shipped project.', who: 'you' })
           const then = new Date(next.getTime() + 5 * day)
-          if (roll() < 0.6 && then < now) { stage = 'rejected'; events.push({ at: then.toISOString(), kind: 'rejected', text: 'Went with someone who had worked in their industry.', who: 'agent' }) }
+          if (roll() < 0.6 && then < now) { stage = 'rejected'; events.push({ at: then.toISOString(), kind: 'rejected', text: TURNED_DOWN[turned++ % TURNED_DOWN.length]!, who: 'agent' }) }
         }
       }
       else if (roll() < 0.34 && open) { stage = 'rejected'; events.push({ at: heardAt.toISOString(), kind: 'rejected', text: '"We have decided to move forward with other candidates."', who: 'agent' }) }
