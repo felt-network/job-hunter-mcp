@@ -1,8 +1,8 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { toldOf } from '../src/basics.ts'
-import type { Need } from '../src/hunt.ts'
-import { type Job, useAct, cv } from './lib.ts'
-import { Copy, formData, Problem } from './ui.tsx'
+import type { ByText, Need } from '../src/hunt.ts'
+import { clock, dateKey, type Job, payFor, type State, useAct, cv } from './lib.ts'
+import { Copy, Field, formData, Problem } from './ui.tsx'
 
 export const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
 
@@ -27,7 +27,40 @@ export function Match({ j }: { j: Job }) {
 }
 
 export const YourFile = () => <p class="fine">If a form wants a {cv()}: <a href="/api/resume.docx" download>download yours</a>, a Word file.</p>
-export function Hand({ j, name, wait, file }: { j: Job, name?: boolean, wait?: boolean, file?: boolean }) {
+const BLANKS = /\[([^\]]+)\]/g
+const label = (blank: string): string => blank[0]!.toUpperCase() + blank.slice(1)
+function TextThem({ j, t, name, now, onSettled, pay }: { j: Job, t: ByText, name?: boolean, now: string, onSettled?: (j: Job, how: 'sent' | 'passed') => void, pay: string | null }) {
+  const { run, busy, problem } = useAct(), [words, setWords] = useState(t.words), [said, setSaid] = useState<Record<string, string>>({}), [missing, setMissing] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null), blanks = [...new Set([...words.matchAll(BLANKS)].map(m => m[1]!))], full = words.replace(BLANKS, (m, b: string) => said[b]?.trim() || m), empty = blanks.find(b => !said[b]?.trim())
+  useEffect(() => { setWords(t.words); setSaid({}) }, [t.words])
+  const went = (how: 'yes' | 'not_yet' | 'no') => { void run('text_went', { id: j.id, how }).then((r) => { if (r && how !== 'not_yet') onSettled?.(j, how === 'yes' ? 'sent' : 'passed') }) }
+  const was = useRef(t.opened_at)
+  useEffect(() => { if (t.opened_at && !was.current) box.current!.scrollIntoView({ block: 'center' }); was.current = t.opened_at }, [t.opened_at])
+  const head = name && <><h3><a href={`#/jobs/${j.id}`}>{j.role}</a>, {j.company}</h3><p class="fine">{[j.place, pay].filter(Boolean).join('. ')}</p></>
+  if (t.opened_at) return (
+    <div class="hand texts" ref={box} role="status">{head}<h4>Did you send it to {t.name}?</h4><p>It was opened in your texts at {clock(t.opened_at)}.</p><blockquote>{t.words}</blockquote>
+      <div class="row"><button class="ink" disabled={busy} onClick={() => went('yes')}>Yes, I sent it</button><button disabled={busy} onClick={() => went('not_yet')}>Not yet</button></div><p class="fine"><button class="link" disabled={busy} onClick={() => went('no')}>I decided not to</button></p>
+      <Problem>{problem}</Problem></div>
+  )
+  const open = (e: MouseEvent) => {
+    if (empty) { e.preventDefault(); setMissing(empty); box.current!.querySelector<HTMLInputElement>(`[name="b${blanks.indexOf(empty)}"]`)!.focus(); return }
+    void run('text_opened', { id: j.id, words: full })
+  }
+  return (
+    <div class="hand texts" ref={box}>{head}{name && j.fit_why && <p>{j.fit_why}</p>}<h4>Apply with one text</h4><p>{j.hand_over}</p>
+      {blanks.map((b, i) => <Field key={b} label={label(b)} name={`b${i}`} autocomplete="off" value={said[b] ?? ''} onInput={(e) => { setSaid({ ...said, [b]: e.currentTarget.value }); setMissing(null) }} {...(missing === b ? { 'hint': 'They ask for this, so the text needs it.', 'aria-invalid': true } : {})} />)}
+      <div class="field"><label for={`t${j.id}`}>Your text to {t.name}. Change anything you like.</label><textarea id={`t${j.id}`} rows={6} value={full} onInput={(e) => { setWords(e.currentTarget.value); setSaid({}) }} /></div>
+      <div class="row"><a class="button ink" href={`sms:${t.to.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(full)}`} onClick={open}>Open it in my texts</a><button disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: 'Skip' }).then((r) => { if (r) onSettled?.(j, 'passed') }) }}>Not for me</button></div>
+      <p class="fine">It goes to {t.name} at {t.to}, from your own phone, and you press send.<span class="on-computer"> On this computer, copy it: <Copy text={full} /></span></p>
+      <p class="fine">{t.seen_open && dateKey(t.seen_open) === dateKey(now) && 'The ad was still open today. '}<a href={j.url!} target="_blank" rel="noreferrer">Read their ad</a></p>
+      <Problem>{problem}</Problem></div>
+  )
+}
+export function Hand({ j, name, wait, file, s, onSettled }: { j: Job, name?: boolean, wait?: boolean, file?: boolean, s: State, onSettled?: (j: Job, how: 'sent' | 'passed') => void }) {
+  if (j.by_text && !wait) return <TextThem j={j} t={JSON.parse(j.by_text) as ByText} now={s.now} pay={payFor(j, s.rules)} {...(name ? { name } : {})} {...(onSettled ? { onSettled } : {})} />
+  return <ByForm j={j} {...(name ? { name } : {})} {...(wait ? { wait } : {})} {...(file ? { file } : {})} />
+}
+function ByForm({ j, name, wait, file }: { j: Job, name?: boolean, wait?: boolean, file?: boolean }) {
   const { run, busy, problem } = useAct(), form = toldOf(j)
   return (
     <div class="hand">{name && <h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3>}<p>{wait ? <><b>Don't send this yet.</b> Your agent has stopped applying, and <a href="#/">Today</a> says why.</> : j.hand_over}</p>

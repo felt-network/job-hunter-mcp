@@ -37,13 +37,16 @@ export type Gap = { ask: string, jobs: { id: number, company: string }[] }
 const NOT_MINE = 'No, I don\'t have this.'
 const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
 
+export const BLANK = /\[([^\]]+)\]/
+const LONGEST_TEXT = 600
 export type Room = Limit & { used: number, opens: string | null }
 export type Full = { job_id: number, most: number, days: number, opens: string }
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null, offer: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null, offer: string | null, by_text: string | null,
 }
+export type ByText = { to: string, name: string, words: string, seen_open: string | null, opened_at: string | null }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
@@ -286,13 +289,35 @@ export class Hunt {
     this.run('update jobs set told = ? where id = ?', told.length ? JSON.stringify(told) : null, jobId)
     return this.job(jobId)
   }
-  handOver(jobId: number, why: string, form: Told[]): Job {
+  private byText(job: Job): ByText {
+    if (job.by_text === null || job.hand_over === null || job.stage !== 'saved' || job.applied_at) throw new Refusal('There is no text waiting to go to them.')
+    return JSON.parse(job.by_text) as ByText
+  }
+  textOpened(jobId: number, words: string): Job {
+    const t = this.byText(this.job(jobId)), blank = BLANK.exec(words)
+    if (words.trim() === '') throw new Refusal('The text is empty.')
+    if (blank) throw new Refusal(`Fill in ${blank[1]} first.`)
+    this.run('update jobs set by_text = ? where id = ?', JSON.stringify({ ...t, words: words.trim(), opened_at: this.stamp() }), jobId)
+    return this.job(jobId)
+  }
+  textWent(jobId: number, how: 'yes' | 'not_yet' | 'no'): Job {
+    const t = this.byText(this.job(jobId))
+    if (how === 'yes') return this.log({ job_id: jobId, kind: 'applied', text: `You texted ${t.name}`, who: 'you', told: [{ question: `Text to ${t.name}`, answer: t.words }] }).job
+    this.run('update jobs set by_text = ? where id = ?', JSON.stringify({ ...t, opened_at: null }), jobId)
+    return how === 'no' ? this.decide(jobId, 'Skip') : this.job(jobId)
+  }
+  handOver(jobId: number, why: string, form: Told[], text?: { to: string, name: string, words: string, open_now: boolean }): Job {
     const job = this.job(jobId)
     if (job.applied_at || job.stage !== 'saved') throw new Refusal(`${job.company} is past that: it is marked ${job.stage}.`)
     if (!job.url) throw new Refusal('Save the link to the form first. They need it to send this.')
     if (why.trim() === '') throw new Refusal('Say why they have to send it themselves, in one line they will read.')
     const told = form.map(t => ({ question: t.question.trim(), answer: t.answer.trim() })).filter(t => t.question && t.answer)
-    this.run('update jobs set hand_over = ?, told = ? where id = ?', why.trim(), told.length ? JSON.stringify(told) : null, jobId)
+    const digits = text?.to.replace(/\D/g, '') ?? ''
+    if (text && (digits.length < 10 || digits.length > 15)) throw new Refusal(`${text.to} isn't a phone number a text can go to.`, 'Give it with its area code, as the ad has it.')
+    if (text && (text.name.trim() === '' || text.words.trim() === '')) throw new Refusal('Say who the text goes to, and what it says.')
+    if (text && text.words.length > LONGEST_TEXT) throw new Refusal(`That is ${text.words.length} characters. A text is a few short lines.`, `Keep it under ${LONGEST_TEXT}.`)
+    const sms: ByText | null = text ? { to: text.to.trim(), name: text.name.trim(), words: text.words.trim(), seen_open: text.open_now ? this.stamp() : null, opened_at: null } : null
+    this.run('update jobs set hand_over = ?, told = ?, by_text = ? where id = ?', why.trim(), told.length ? JSON.stringify(told) : null, sms && JSON.stringify(sms), jobId)
     return this.job(jobId)
   }
   handedOver(): Job[] { return this.all<Job>("select * from jobs where hand_over is not null and stage = 'saved' and applied_at is null order by case fit when 'strong' then 0 when 'good' then 1 else 2 end, posted desc, id") }

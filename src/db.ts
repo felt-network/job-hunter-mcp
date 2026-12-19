@@ -125,6 +125,8 @@ alter table asks add column stops integer not null default 0;
 alter table meetings add column travel integer;
 `, `
 alter table jobs add column offer text;
+`, `
+alter table jobs add column by_text text;
 `]
 
 export type Db = DatabaseSync

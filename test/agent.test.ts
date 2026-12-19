@@ -526,6 +526,24 @@ test('an application only the person can send is handed to them, answers and all
   assert.throws(() => hunt.handOver(id, 'again', []), /past that/)
 })
 
+test('an ad that says to text someone: the person fills in what only they know, sends it themselves, and nothing counts until they say so', async () => {
+  const { hunt, say } = await anAgent(), { id } = hunt.saveJob({ company: 'Dental Nook', role: 'Dental Office Manager', url: 'https://dentalnook.example/manager' }, 'agent').job
+  const over = (text: object) => say('save_jobs', { jobs: [{ id, hand_over: { why: 'The ad asks you to text James your favorite book.', form: [], text: { to: '(719) 555-0142', name: 'James', words: 'Hi James, this is Dana. My favorite book is [your favorite book]. I ran a dental office for 9 years.', open_now: true, ...text } } }] })
+  const kept = () => JSON.parse(hunt.job(id).by_text!) as { words: string, opened_at: string | null, seen_open: string | null }
+  assert.match((await over({ to: 'the front desk' })).text, /isn't a phone number/)
+  assert.match((await over({ words: 'x'.repeat(700) })).text, /a few short lines/)
+  assert.match((await over({})).text, /^- changed/); assert.ok(kept().seen_open)
+  assert.throws(() => hunt.textOpened(id, kept().words), /Fill in your favorite book first/)
+  hunt.textOpened(id, 'Hi James, Dana here. Pride and Prejudice.')
+  assert.deepEqual([kept().words, typeof kept().opened_at, hunt.job(id).applied_at, hunt.handedOver().length], ['Hi James, Dana here. Pride and Prejudice.', 'string', null, 1])
+  hunt.textWent(id, 'not_yet'); assert.deepEqual([kept().words, kept().opened_at, hunt.job(id).applied_at], ['Hi James, Dana here. Pride and Prejudice.', null, null])
+  hunt.textWent(id, 'no'); assert.deepEqual([hunt.job(id).stage, hunt.job(id).applied_at, hunt.handedOver().length], ['skipped', null, 0])
+  hunt.decide(id, null); assert.equal(hunt.handedOver().length, 1)
+  hunt.textOpened(id, kept().words); hunt.textWent(id, 'yes')
+  assert.deepEqual([hunt.job(id).stage, hunt.job(id).proof, JSON.parse(hunt.job(id).told!)], ['applied', 'You texted James', [{ question: 'Text to James', answer: 'Hi James, Dana here. Pride and Prejudice.' }]])
+  assert.throws(() => hunt.textWent(id, 'yes'), /no text waiting/)
+})
+
 test('a posting number can\'t be taken for a saved job\'s', async () => {
   const { hunt, say } = await anAgent()
   const { no } = hunt.db.prepare('insert into seen (posting_key, first_seen, open, url) values (?, ?, 1, ?) returning rowid as no').get('greenhouse:7', hunt.now().toISOString(), 'https://job-boards.greenhouse.io/acmeair/jobs/7') as { no: number }

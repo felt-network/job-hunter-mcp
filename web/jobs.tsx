@@ -180,7 +180,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.hear_by && <p><b>They said you'd hear by {byDay(j.hear_by, s.now)}.</b></p>}
       {open.length + done.length > 0 && <ul class="waiting">{done.filter(d => !open.some(a => a.id === d.id)).map(d => <Answered key={d.id} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{open.map(a => <AskCard key={a.id} a={a} now={now} here onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}</ul>}
-      {j.hand_over && j.stage === 'saved' && <Hand j={j} wait={s.stopped.length > 0} file={s.has_resume} />}
+      {j.hand_over && j.stage === 'saved' && <Hand j={j} wait={s.stopped.length > 0} file={s.has_resume} s={s} />}
       {j.stage === 'offer' && <ul class="waiting"><OfferCard j={j} s={s} here /></ul>}
       {talks && j.stage !== 'offer' && j.stage !== 'accepted' && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} /></section>}
       <Verdict j={j} />
