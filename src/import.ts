@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { type AnyKind, FITS, LAST_WORD, needsOf, fitFrom, type Hunt, type NewJob, OPEN_STAGES, STAGES, type Stage } from './hunt.ts'
+import { type AnyKind, FITS, LAST_WORD, needsOf, fitFrom, type Hunt, OPEN_STAGES, STAGES, type Stage } from './hunt.ts'
 import { inTx } from './db.ts'
 import { companyKey, fold, postingKey, readPay } from './text.ts'
 
@@ -14,19 +14,20 @@ const jobShape = z.object({
 })
 export const fileShape = z.object({ jobs: z.array(jobShape), answers: z.array(z.object({ question: z.string(), answer: z.string(), private: z.boolean().optional(), said_by: z.string().optional() })).optional(), resume: z.object({ text: z.string(), at: iso, by: z.string() }).optional() })
 export type ImportFile = z.input<typeof fileShape>
-export type ImportReport = { made: number, already: number, answers: number, skipped: string[] }
+export type ImportReport = { made: number, already: number, answers: number, skipped: string[], stages: Partial<Record<Stage, number>> }
+class OnlyLooking extends Error {}
 
-export function importData(hunt: Hunt, data: ImportFile, who = 'import'): ImportReport {
-  const d = fileShape.parse(data), out: ImportReport = { made: 0, already: 0, answers: 0, skipped: [] }
+export function importData(hunt: Hunt, data: ImportFile, who = 'import', look = false): ImportReport {
+  const d = fileShape.parse(data), out: ImportReport = { made: 0, already: 0, answers: 0, skipped: [], stages: {} }
   const now = hunt.now().toISOString()
-  inTx(hunt.db, () => {
+  const bring = () => inTx(hunt.db, () => {
     const put = hunt.db.prepare(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, applied_at, proof, last_at, posted) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     const event = hunt.db.prepare('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref, answered_at) values (?,?,?,?,?,?,?,?,?,?)')
     const byKey = hunt.db.prepare('select id from jobs where posting_key = ?')
-    const twin = hunt.db.prepare('select id from jobs where company_key = ? and lower(role) = lower(?) and coalesce(applied_at, added_at) = ?')
+    const twin = hunt.db.prepare('select id from jobs where company_key = ? and lower(role) = lower(?) and (? is null or coalesce(applied_at, added_at) = ?)')
     for (const j of d.jobs) {
-      const key = j.url ? postingKey(j.url) : null, added = j.added_at ?? j.applied_at ?? now
-      if (key ? byKey.get(key) : twin.get(companyKey(j.company), j.role, j.applied_at ?? added)) { out.already++; continue }
+      const key = j.url ? postingKey(j.url) : null, added = j.added_at ?? j.applied_at ?? j.events?.[0]?.at ?? now
+      if (key ? byKey.get(key) : twin.get(companyKey(j.company), j.role, j.applied_at ?? j.added_at ?? null, j.applied_at ?? added)) { out.already++; continue }
       const events = [...(j.events ?? [])]
       if (j.applied_at && !events.some(e => e.kind === 'applied')) events.push({ at: j.applied_at, kind: 'applied', text: j.proof ?? 'Imported as applied' })
       const ends: AnyKind[] = ['rejected', 'withdrawn', 'closed', 'offer', 'accepted']
@@ -38,9 +39,11 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import'): Import
       hunt.db.prepare(LAST_WORD).run(id)
       if (j.needs?.length) hunt.db.prepare('update jobs set needs = ? where id = ?').run(JSON.stringify(j.needs), id)
       if (j.hear_by) hunt.db.prepare('update jobs set hear_by = ? where id = ?').run(j.hear_by, id)
-      out.made++
+      out.made++; out.stages[j.stage] = (out.stages[j.stage] ?? 0) + 1
     }
+    if (look) throw new OnlyLooking()
   })
+  try { bring() } catch (e) { if (e instanceof OnlyLooking) return { ...out, answers: d.answers?.length ?? 0 }; throw e }
   if (d.resume && !hunt.resume()) hunt.saveResume(d.resume.text, d.resume.by, d.resume.at)
   for (const a of d.answers ?? []) { hunt.saveAnswer({ question: a.question, answer: a.answer, said_by: a.said_by ?? 'you', ...(a.private === undefined ? {} : { private: a.private }) }); out.answers++ }
   return out
@@ -62,62 +65,102 @@ export function parseCsv(text: string): string[][] {
   return rows.filter(r => r.some(x => x.trim() !== ''))
 }
 
-const COLUMNS: [keyof NewJob | 'applied' | 'status' | 'salary' | 'notes' | 'added', RegExp][] = [
-  ['company', /^(company|employer|organi[sz]ation)( name)?$/], ['role', /^(role|title|job title|position|job|job name)$/], ['url', /^(url|link|job url|job link|posting|job posting|apply link)$/],
-  ['applied', /^(applied|date applied|applied (on|at|date)|application date|date)$/], ['status', /^(status|stage|list|state|column)$/], ['salary', /^(salary|pay|compensation|comp|salary range)$/],
-  ['place', /^(location|place|city)$/], ['source', /^(source|found (on|via|at)|via|site|channel)$/], ['notes', /^(notes?|comments?|description)$/], ['added', /^(added|saved|date (added|saved)|created( at)?)$/], ['fit', /^(fit|score|match|rating|excitement)$/],
+type Col = 'company' | 'role' | 'url' | 'applied' | 'status' | 'salary' | 'place' | 'source' | 'notes' | 'added' | 'fit'
+const COLUMNS: [Col, RegExp, RegExp][] = [
+  ['company', /^(company|employer|organi[sz]ation|business)( name)?$/, /\b(company|employer|organi[sz]ation)\b/],
+  ['role', /^((job|position|role) )?(role|title|position|job|name)$/, /\b(role|title|position)\b/],
+  ['url', /^(url|link|job url|job link|posting|job posting|apply (link|url))$/, /\b(url|link)$/],
+  ['applied', /^(applied|date applied|applied (on|at|date)|application date|date (sent|submitted)|submitted( on)?|date)$/, /\b(appl\w*|submi\w*) (date|on|at)\b|\bdate (of )?appl/],
+  ['salary', /^(salary|pay|compensation|comp)( range)?$/, /\b(salary|compensation)\b/], ['place', /^(location|place|city)$/, /\blocation\b/],
+  ['source', /^(source|found (on|via|at)|via|site|channel|platform|portal|job board|where found)$/, /\b(source|platform)\b/], ['notes', /^(notes?|comments?|description)$/, /\b(notes|comments)\b/],
+  ['added', /^(added|saved|date (added|saved)|created( at)?)$/, /\b(added|saved) (on|at|date)\b/], ['fit', /^(fit|score|match|rating|excitement|match score)$/, /\b(match|fit) (score|rating)\b/],
 ]
+const OTHER = /\b(id|size|type|category|website|logo)\b/, STATUS = /\b(status|stage|state|list|column|outcome|decision|result|response)\b/
+const YES = /^(y|yes|true|x|✓|✔|✅|☑|done)$/i, NO = /^(n|no|false|none|na|n\/a|-|—|0|❌|☐)$/i
 const STAGE_WORDS: [RegExp, Stage][] = [
-  [/accept|hired|signed/, 'accepted'], [/offer/, 'offer'], [/reject|declin|not selected|no longer|unsuccessful|turned down|failed/, 'rejected'], [/withdr/, 'withdrawn'], [/interview|final|onsite|technical|take home|assessment|round/, 'interviewing'],
-  [/phone|screen|recruiter|respond|repl|contact|talking/, 'talking'], [/clos|expired|discard|archiv/, 'closed'], [/skip|not interested|pass/, 'skipped'], [/appl|submit|sent|ghost|no response|waiting/, 'applied'], [/saved|wish|bookmark|interested|to apply|evaluat|new|todo|lead/, 'saved'],
+  [/^not interested|^no interest|^skip|^pass(ed)?( on.*)?$/, 'skipped'], [/^(not|haven t|havent|to|need|needs|want|plan|planning|will|ready|pending|still)( \w+)? (appl|submi|sen[dt])|^apply\w*$|^draft|queued?\b|submi\w* failed|^todo\b|^to do\b/, 'saved'],
+  [/\bi (declined|rejected|turned|said no)|(offer|job|role) (declined|rejected|turned down)|(declined|rejected|turned down) (the |an |their )?offer|withdr/, 'withdrawn'],
+  [/reject|declin|not (selected|accepted|chosen|hired|proceed|moving|successful)|unsuccessful|turned down|^fail|denied|no offer|no longer (under|being|in) consider/, 'rejected'],
+  [/\baccepted|^hired|signed/, 'accepted'], [/offer/, 'offer'], [/no longer available|\bclos(ed|ing)|expired|discard|archiv|position filled|cancell?ed/, 'closed'],
+  [/no (response|reply|answer)|awaiting|waiting|haven t heard|ghost|^pending$|review|in progress/, 'applied'],
+  [/interview|\bfinal|on ?site|technical|take home|assessment|\bround\b/, 'interviewing'], [/phone|screen|recruiter|respond|response|repl(y|ied)|contact|talking|shortlist/, 'talking'],
+  [/appl|submit|\bsent\b|^emailed/, 'applied'], [/saved|wish|bookmark|interested|evaluat|^new$|\bleads?\b/, 'saved'],
 ]
+const FURTHER: Stage[] = ['saved', 'skipped', 'applied', 'talking', 'interviewing', 'closed', 'offer', 'rejected', 'withdrawn', 'accepted']
+export const stageOf = (words: string): Stage | null => STAGE_WORDS.find(([re]) => re.test(fold(words)))?.[1] ?? null
 
-export function readWhen(text: string): string | null {
-  const t = text.trim()
-  if (t === '') return null
-  const ymd = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[T ])/.exec(t)
-  if (ymd && t.length <= 10) return new Date(Date.UTC(+ymd[1]!, +ymd[2]! - 1, +ymd[3]!, 12)).toISOString()
-  const d = new Date(t)
-  if (Number.isNaN(d.getTime()) || d.getFullYear() < 2000) return null
-  return (/\d:\d/.test(t) ? d : new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12))).toISOString()
+const NUMBERS = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?:$|[T ,])/, MONTH = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i, DAY = 86_400_000
+export function readWhen(text: string, now = new Date(), dayFirst = false): string | null {
+  const t = text.trim(), noon = (y: number, m: number, d: number): number | null => { const at = Date.UTC(y, m - 1, d, 12), back = new Date(at); return back.getUTCMonth() === m - 1 && back.getUTCDate() === d ? at : null }
+  const recent = (of: (year: number) => number | null): number | null => { const y = now.getUTCFullYear(), at = of(y); return at !== null && at <= now.getTime() + DAY ? at : of(y - 1) }
+  const ymd = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t), n = NUMBERS.exec(t)
+  let at: number | null = null
+  if (ymd) at = noon(+ymd[1]!, +ymd[2]!, +ymd[3]!)
+  else if (n) { const [m, d] = dayFirst ? [+n[2]!, +n[1]!] : [+n[1]!, +n[2]!]; at = n[3] ? noon(+n[3] + (n[3].length === 2 ? 2000 : 0), m, d) : recent(y => noon(y, m, d)) }
+  else if (/\b\d{4}\b/.test(t) && (MONTH.test(t) || /^\d{4}-\d/.test(t))) { const d = new Date(t); if (!Number.isNaN(d.getTime())) at = /\d:\d/.test(t) ? d.getTime() : noon(d.getFullYear(), d.getMonth() + 1, d.getDate()) }
+  else if (MONTH.test(t) && /\d/.test(t)) at = recent((y) => { const d = new Date(`${t.replace(/^[a-z]{3,9},? (?=\d)/i, w => (MONTH.test(w) ? w : ''))} ${y}`); return Number.isNaN(d.getTime()) ? null : noon(y, d.getMonth() + 1, d.getDate()) })
+  return at === null || at < Date.UTC(2000, 0) ? null : new Date(at).toISOString()
+}
+function dayComesFirst(cells: string[], now: Date): boolean {
+  const found = cells.map(c => NUMBERS.exec(c.trim())).filter(m => m !== null), ahead = (dayFirst: boolean) => found.filter((m) => { const at = readWhen(m[0], now, dayFirst); return at === null || Date.parse(at) > now.getTime() + DAY }).length
+  return ahead(true) < ahead(false) || (ahead(true) === ahead(false) && found.some(m => m[0].includes('.')))
 }
 
 const tableRows = (md: string): string[][] => md.split('\n').filter(l => /^\s*\|.*\|\s*$/.test(l) && !/^\s*\|[\s|:-]+\|\s*$/.test(l)).map(l => l.trim().slice(1, -1).split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|').replace(/\*\*/g, '')))
+const heading = (h: string): string => fold(h.replace(/([a-z])([A-Z])/g, '$1 $2'))
+function columnsIn(head: string[]): Partial<Record<Col, number>> {
+  const at: Partial<Record<Col, number>> = {}, free = (n: number) => !Object.values(at).includes(n)
+  for (const way of [1, 2] as const) for (const c of COLUMNS) { if (at[c[0]] !== undefined) continue; const i = head.findIndex((h, n) => free(n) && c[way].test(h) && (way === 1 || !OTHER.test(h))); if (i >= 0) at[c[0]] = i }
+  return at
+}
 
-export function readTable(text: string): { data: ImportFile, skipped: string[], columns: string[] } {
-  const rows = /^\s*\|.*\|\s*$/m.test(text) ? tableRows(text) : parseCsv(text)
-  const head = rows[0]?.map(h => fold(h)) ?? []
-  const at: Partial<Record<typeof COLUMNS[number][0], number>> = {}
-  for (const [name, re] of COLUMNS) { const i = head.findIndex((h, n) => re.test(h) && !Object.values(at).includes(n)); if (i >= 0) at[name] = i }
-  if (at.company === undefined || at.role === undefined) throw new Error(`I need a column for the company and one for the role. I found: ${head.join(', ') || 'nothing'}.`)
-  const jobs: ImportFile['jobs'] = [], skipped: string[] = []
-  rows.slice(1).forEach((r, n) => {
-    const cell = (k: keyof typeof at) => (at[k] === undefined ? '' : (r[at[k]!] ?? '').trim())
-    const link = /\[([^\]]*)\]\((https?:[^)]+)\)/
+type Dates = { day_first: boolean, wrote: string, read: string } | null
+export type Table = { data: ImportFile, skipped: string[], columns: string[], undated: number, unknown: [string, number][], dates: Dates }
+export function readTable(text: string, now = new Date(), dayFirst?: boolean): Table {
+  const all = /^\s*\|.*\|\s*$/m.test(text) ? tableRows(text) : parseCsv(text), heads = all.slice(0, 10).map(r => r.map(heading))
+  const top = heads.findIndex((h) => { const c = columnsIn(h); return c.company !== undefined && c.role !== undefined })
+  if (top < 0) throw new Error(`I need a column for the company and one for the role. I found: ${heads[0]?.filter(Boolean).join(', ') || 'nothing'}.`)
+  const head = heads[top]!, rows = all.slice(top + 1).filter(r => r.map(heading).join() !== head.join()), at = columnsIn(head)
+  const dates = head.flatMap((h, n) => (/\b(date|applied|submitted|added|saved|created)\b/.test(h) || n === at.applied || n === at.added ? [n] : [])), isDates = (n: number) => rows.some(r => readWhen(r[n] ?? '', now) ?? readWhen(r[n] ?? '', now, true))
+  const yesNo = (n: number) => { const said = rows.map(r => (r[n] ?? '').trim()).filter(Boolean); return said.length > 0 && said.every(x => YES.test(x) || NO.test(x)) }, tick = head.findIndex((h, n) => /^(i )?(applied|submitted)( yet| yes no| y n)?$/.test(h) && yesNo(n)), ticked = tick < 0 ? undefined : tick
+  if (at.applied !== undefined && !isDates(at.applied)) { const other = head.indexOf('date'); if (other >= 0 && isDates(other)) at.applied = other; else if (ticked !== undefined) delete at.applied }
+  const status = head.flatMap((h, n) => (STATUS.test(h) && !/\b(date|days?|time)\b/.test(h) && !OTHER.test(h) && !Object.values(at).includes(n) ? [n] : [])), used = new Set([...Object.values(at), ...status, ticked])
+  const day = dayFirst ?? dayComesFirst(rows.flatMap(r => dates.map(n => r[n] ?? '')), now), when = (s: string) => { const w = readWhen(s, now, day); return w !== null && Date.parse(w) <= now.getTime() + DAY ? w : null }
+  const example = rows.flatMap(r => dates.map(n => (r[n] ?? '').trim())).find((c) => { const m = NUMBERS.exec(c); return m !== null && m[1] !== m[2] && when(c) !== null })
+  const jobs: ImportFile['jobs'] = [], skipped: string[] = [], unknown = new Map<string, number>(), link = /\[([^\]]*)\]\((https?:[^)]+)\)/
+  let undated = 0
+  rows.forEach((r, n) => {
+    const cell = (k: Col) => (at[k] === undefined ? '' : (r[at[k]!] ?? '').trim())
     const company = cell('company').replace(link, '$1').trim(), role = cell('role').replace(link, '$1').trim()
-    if (!company || !role) { skipped.push(`line ${n + 2}: no ${company ? 'role' : 'company'}`); return }
+    if (!company || !role) { skipped.push(`line ${top + n + 2}: no ${company ? 'role' : 'company'}`); return }
     const rawUrl = cell('url') || [...r].map(c => link.exec(c)?.[2]).find(Boolean) || '', url = /https?:\/\/\S+/.exec(link.exec(rawUrl)?.[2] ?? rawUrl)?.[0]
-    const said = fold(cell('status')), applied = readWhen(cell('applied'))
-    const stage = STAGE_WORDS.find(([re]) => re.test(said))?.[1] ?? (applied ? 'applied' : 'saved')
-    const sent = !['saved', 'skipped', 'closed'].includes(stage) || (stage === 'closed' && applied !== null)
-    if (sent && !applied) { skipped.push(`line ${n + 2}: ${company} is marked ${said || 'applied'} but has no date`); return }
+    const said = status.map(i => (r[i] ?? '').trim()).filter(x => x !== '' && !YES.test(x) && !NO.test(x)), strange = said.filter(x => stageOf(x) === null), sentIt = ticked === undefined ? null : YES.test((r[ticked] ?? '').trim())
+    for (const x of strange) unknown.set(x, (unknown.get(x) ?? 0) + 1)
+    const applied = when(cell('applied')), added = when(cell('added'))
+    const stage = said.map(stageOf).filter(x => x !== null).sort((a, b) => FURTHER.indexOf(b) - FURTHER.indexOf(a))[0] ?? (applied && sentIt !== false || sentIt ? 'applied' : 'saved')
+    const sent = !['saved', 'skipped'].includes(stage) && (applied !== null || !['closed', 'withdrawn'].includes(stage)), start = added ?? applied ?? now.toISOString(), heard = applied ?? start
+    if (sent && !applied) undated++
     const pay = readPay(cell('salary')), fit = Number(cell('fit').replace(/\/.*$/, '')), scale = /\/5|^[0-5](\.\d)?$/.test(cell('fit')) ? 20 : 1
-    const note = cell('notes')
+    const rest = head.flatMap((h, i) => { const v = (r[i] ?? '').trim(); return h === '' || used.has(i) || v === '' || NO.test(v) || /^(id|no|number|index|month|row)$|\bid$/.test(h) ? [] : [`${all[top]![i]!.replace(/_/g, ' ').trim()}: ${v}`] })
+    const note = [cell('notes'), ...(sent && !applied ? ['Your file has no date for this one.'] : []), ...strange.map(x => `Status in your file: ${x}`), ...rest].filter(Boolean).join('\n')
     jobs.push({
       company, role, stage, ...(url && URL.canParse(url) ? { url } : {}), ...(cell('source') ? { source: cell('source') } : {}), ...(cell('place') ? { place: cell('place'), ...(/remote/i.test(cell('place')) ? { remote: true } : {}) } : {}),
       ...(pay ? { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per } : {}), ...(cell('fit') && Number.isFinite(fit) ? { fit: Math.min(100, Math.round(fit * scale)) } : {}),
-      ...(sent && applied ? { applied_at: applied } : {}), ...(readWhen(cell('added')) ? { added_at: readWhen(cell('added'))! } : applied ? { added_at: applied } : {}),
-      ...(note ? { events: [{ at: applied ?? readWhen(cell('added')) ?? new Date(0).toISOString(), kind: 'note' as const, text: note }] } : {}),
+      ...(sent && applied ? { applied_at: applied } : {}), ...(added ?? applied ? { added_at: start } : {}),
+      events: [
+        ...(stage === 'talking' ? [{ at: heard, kind: 'reply' as const, text: 'Your file says they were in touch, date not known', settled: true }] : stage === 'interviewing' ? [{ at: heard, kind: 'interviewed' as const, text: 'Your file says you interviewed, date not known' }] : []),
+        ...(note ? [{ at: heard, kind: 'note' as const, text: note }] : []),
+      ],
     })
   })
-  for (const j of jobs) if (j.events?.[0]?.at === '1970-01-01T00:00:00.000Z') j.events = [{ ...j.events[0], at: new Date().toISOString() }]
-  return { data: { jobs }, skipped, columns: Object.keys(at) }
+  return { data: { jobs }, skipped, columns: Object.keys(at), undated, unknown: [...unknown].sort((a, b) => b[1] - a[1]), dates: example ? { day_first: day, wrote: example, read: when(example)! } : null }
 }
 
-export function importText(hunt: Hunt, text: string): ImportReport {
-  if (/^\s*\{/.test(text)) return importData(hunt, JSON.parse(text) as ImportFile)
-  const t = readTable(text), r = importData(hunt, t.data)
-  return { ...r, skipped: t.skipped }
+export type TextReport = ImportReport & Pick<Table, 'undated' | 'unknown' | 'dates'>
+export function importText(hunt: Hunt, text: string, o: { look?: boolean | undefined, day_first?: boolean | undefined } = {}): TextReport {
+  if (/^\s*\{/.test(text)) return { ...importData(hunt, JSON.parse(text) as ImportFile, 'import', o.look), undated: 0, unknown: [], dates: null }
+  const { data, skipped, undated, unknown, dates } = readTable(text, hunt.now(), o.day_first)
+  return { ...importData(hunt, data, 'import', o.look), skipped, undated, unknown, dates }
 }
 
 const quote = (v: unknown): string => {

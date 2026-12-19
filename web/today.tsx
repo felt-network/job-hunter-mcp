@@ -151,7 +151,7 @@ function InPlay({ s }: { s: State }) {
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
     if (asked.has(j.id)) return <b>They wrote last, {since(j.last_at, s.now)} ago</b>
     if (j.hear_by) return <span class="mute">You should hear by {byDay(j.hear_by, s.now)}</span>
-    return <span class="mute">Their turn, {since(j.last_at, s.now)}</span>
+    return <span class="mute">Their turn{j.last_at !== j.added_at && `, ${since(j.last_at, s.now)}`}</span>
   }
   return (
     <section class="play" aria-labelledby="play">

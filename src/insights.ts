@@ -2,7 +2,7 @@ import type { Fit, Hunt, HuntEvent, Job } from './hunt.ts'
 import { ageOf, fold, OLD_AFTER, titleAt } from './text.ts'
 import { addDays, localDate, weekday } from './time.ts'
 
-export type Outcome = { job: Job, sent: string, heard: string | null, forward: string | null, interview: string | null, offer: string | null, end: string | null }
+export type Outcome = { job: Job, sent: string, heard: string | null, forward: string | null, interview: string | null, offer: string | null, end: string | null, guessed: boolean }
 export type Rate = { label: string, n: number, hits: number, rate: number, low: number, high: number, call: 'better' | 'worse' | 'ahead' | 'behind' | 'same' | 'few', more: number | null }
 export type Curve = { points: { day: number, share: number }[], half: number | null, three_quarters: number | null, most: number | null, replies: number, sent: number, reach: number }
 
@@ -21,7 +21,7 @@ export function outcomes(hunt: Hunt): Outcome[] {
     if (job.applied_at === null) continue
     const after = (by.get(job.id) ?? []).filter(e => e.at >= job.applied_at!)
     const first = (kinds: Set<string>) => after.find(e => kinds.has(e.kind))?.at ?? null
-    out.push({ job, sent: job.applied_at, heard: first(HEARD), forward: first(FORWARD), interview: first(MEET), offer: first(new Set(['offer', 'accepted'])), end: first(STOPPED) })
+    out.push({ job, sent: job.applied_at, heard: first(HEARD), forward: first(FORWARD), interview: first(MEET), offer: first(new Set(['offer', 'accepted'])), end: first(STOPPED), guessed: after.find(e => HEARD.has(e.kind) || STOPPED.has(e.kind))?.who === 'import' })
   }
   return out
 }
@@ -43,7 +43,7 @@ export function toSettle(hits: number, n: number, base: number): number | null {
 const AT_RISK = 20
 
 export function replyCurve(rows: Outcome[], now: Date): Curve {
-  const times = rows.map((o) => {
+  const times = rows.filter(o => !o.guessed).map((o) => {
     const stop = o.heard ?? o.end ?? now.toISOString()
     return { day: Math.max(0, (new Date(stop).getTime() - new Date(o.sent).getTime()) / DAY), heard: o.heard !== null }
   }).sort((a, b) => a.day - b.day)

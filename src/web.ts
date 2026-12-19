@@ -121,7 +121,7 @@ export function webServer(o: WebOptions): Server {
       return { added: list.reduce((n, [ats, board, company]) => n + Number(put.run(ats, board, company, hunt.now().toISOString()).changes), 0) }
     },
     drop_board: (b) => { const x = z.object({ ats: z.string(), board: z.string() }).parse(b); return dropBoard(hunt, x.ats, x.board) },
-    import: b => importText(hunt, z.object({ text: z.string() }).parse(b).text),
+    import: (b) => { const { text, ...how } = z.object({ text: z.string(), look: z.boolean().optional(), day_first: z.boolean().optional() }).parse(b); return importText(hunt, text, how) },
   }
   const serverAt = (l: { apple: boolean, server?: string | undefined }): string => {
     if (l.apple) return ICLOUD

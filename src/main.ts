@@ -9,6 +9,7 @@ import { homeDir, openDb } from './db.ts'
 import { fillDemo } from './demo.ts'
 import { Hunt } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
+import { sayRead } from './text.ts'
 import { hunterServer, todayText, VERSION } from './tools.ts'
 import { askAside, isLoopback, portTaken, webServer } from './web.ts'
 
@@ -45,7 +46,7 @@ export async function main(argv: string[]): Promise<void> {
   if (command === 'import') {
     if (!positionals[1]) throw new Error('Which file? job-hunter-mcp import applications.csv')
     const r = importText(hunt, readFileSync(positionals[1], 'utf8'))
-    console.log(`${r.made} ${r.made === 1 ? 'job' : 'jobs'} brought in.${r.already ? ` ${r.already} were already here.` : ''}${r.answers ? ` ${r.answers} answers saved.` : ''}${r.skipped.length ? `\nLeft out:\n  ${r.skipped.join('\n  ')}` : ''}`)
+    console.log(`${r.made} ${r.made === 1 ? 'job' : 'jobs'} brought in.${r.already ? ` ${r.already} were already here.` : ''}${r.answers ? ` ${r.answers} answers saved.` : ''}${sayRead(r).map(l => `\n${l}`).join('')}`)
     return
   }
   if (command === 'export') { process.stdout.write(v.csv ? exportCsv(hunt) : `${JSON.stringify(exportJson(hunt), null, 2)}\n`); return }

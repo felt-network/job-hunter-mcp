@@ -183,3 +183,13 @@ export function nowOwn(before: string | null, after: string, own: string | null)
   return [...kept, ...noteLines(after).filter(l => !holds(before ?? '', l) && !kept.some(k => fold(k) === fold(l)))]
 }
 export const droppedOwn = (next: string, own: string | null): string[] => ownLines(own).filter(l => !holds(next, l))
+
+export function sayRead(r: { undated: number, unknown: [string, number][], dates: { wrote: string, read: string } | null, skipped: string[] }): string[] {
+  const many = (n: number) => (n > 1 ? ` (${n.toLocaleString('en-US')})` : ''), few = (list: string[], n: number) => (list.length > n ? `${list.slice(0, n).join(', ')} and ${list.length - n} more` : list.join(', '))
+  return [
+    ...(r.dates ? [`I read ${r.dates.wrote} as ${new Date(r.dates.read).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' })}.`] : []),
+    ...(r.undated ? [`${r.undated === 1 ? 'One you sent has' : `${r.undated.toLocaleString('en-US')} you sent have`} no date. They come in, but Results can't count them until they have one.`] : []),
+    ...(r.unknown.length ? [`I don't know ${r.unknown.length === 1 ? 'this status' : 'these statuses'}, so I went by the rest of the row and kept your word in its notes: ${few(r.unknown.map(([w, n]) => `${w}${many(n)}`), 6)}.`] : []),
+    ...(r.skipped.length ? [`Left out: ${few(r.skipped, 3)}.`] : []),
+  ]
+}

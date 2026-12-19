@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches } from '../src/boards.ts'
-import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
+import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
+import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
 import { ageOf, aiLines, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
-import { aHunt, answerWith, ASHBY } from './helpers.ts'
+import { aHunt, answerWith, ASHBY, NOW } from './helpers.ts'
 
 test('pay is read the ways postings write it', () => {
   assert.deepEqual(readPay('$140,000 - $200,000 a year'), { min: 140_000, max: 200_000, currency: 'USD', per: 'year' })
@@ -127,10 +128,10 @@ test('a closed posting reads as closed', async () => {
 test('a spreadsheet with quotes, commas and line breaks in a cell is read right', () => {
   assert.deepEqual(parseCsv('a,b\r\n"x, ""y""\nz",2\r\n'), [['a', 'b'], ['x, "y"\nz', '2']])
 })
-test('a spreadsheet comes in once, and rows it can\'t use are named', () => {
+test('a spreadsheet comes in once, rows with no company are named, and one with no date still comes in', () => {
   const { hunt } = aHunt(), csv = 'Company,Job Title,Status,Date Applied,Salary,Link\nAcme,Engineer,Rejected,2026-02-01,$100k-$120k,https://acme.com/1\nBeta,Designer,Wishlist,,,\n,Nothing,Applied,2026-02-01,,\nGamma,PM,Applied,,,\n'
   const r = importText(hunt, csv)
-  assert.deepEqual([r.made, r.skipped.length], [2, 2])
+  assert.deepEqual([r.made, r.skipped.length, r.undated], [3, 1, 1])
   assert.equal(importText(hunt, csv).made, 0)
   assert.deepEqual(hunt.jobs({ text: 'Acme' }).rows.map(j => [j.stage, j.pay_max, j.applied_at?.slice(0, 10)]), [['rejected', 120_000, '2026-02-01']])
 })
@@ -214,4 +215,41 @@ test('notes keep their points, links and labels, and fold away what comes after 
   assert.deepEqual(more, [{ kind: 'line', bits: [{ text: 'Money raised: ', strong: true }, { text: '$10M' }] }])
   assert.deepEqual(readNotes('He asked for more: say yes.').more, [])
   assert.deepEqual(readNotes('Bring two more examples').more, [])
+})
+test('the words people really write in a status column are read for what they mean', () => {
+  const says: [string, string | null][] = [['not applied', 'saved'], ['To apply', 'saved'], ['Applying', 'saved'], ['Not Submitted', 'saved'], ['pending_apply', 'saved'], ['Queued (weaker fit)', 'saved'], ['Submit failed (server error)', 'saved'], ['already applied', 'applied'], ['Application Submitted', 'applied'], ['Pending', 'applied'], ['Reviewing', 'applied'], ['Ghosted', 'applied'], ['no response', 'applied'], ['Awaiting reply', 'applied'], ['Emailed (jobs@acme.com)', 'applied'],
+    ['Shortlisted', 'talking'], ['Positive Response', 'talking'], ['Interview Scheduled', 'interviewing'], ['Final Interview', 'interviewing'], ['Offer Extended', 'offer'], ['Fail', 'rejected'], ['Not Selected', 'rejected'], ['No offer', 'rejected'], ['Offer declined', 'withdrawn'], ['I declined', 'withdrawn'], ['No Longer Available', 'closed'], ['Not interested', 'skipped'], ['Selected', null], ['Blocked', null]]
+  assert.deepEqual(says.map(([w]) => [w, stageOf(w)]), says)
+})
+test('dates are read the way the file writes them, and never land in the future', () => {
+  const now = new Date(NOW), on = (t: string, dayFirst = false) => readWhen(t, now, dayFirst)?.slice(0, 10) ?? null
+  assert.deepEqual([on('11/3'), on('Nov 3'), on('Wed, 1 Nov'), on('2/1'), on('3/4/26'), on('2025-04-14 18:01:30+05:30'), on('13/13/2026'), on('yes'), on('week 3')], ['2025-11-03', '2025-11-03', '2025-11-01', '2026-02-01', '2026-03-04', '2025-04-14', null, null, null])
+  const day = (...dates: string[]) => { const t = readTable(`Company,Role,appliedDate\n${dates.map(d => `Acme,Welder,${d}`).join('\n')}`, now); return [t.dates?.day_first, ...t.data.jobs.map(j => j.applied_at?.slice(0, 10))] }
+  assert.deepEqual(day('02/01/2026', '13/01/2026'), [true, '2026-01-02', '2026-01-13'])
+  assert.deepEqual(day('02/01/2026', '01/13/2026'), [false, '2026-02-01', '2026-01-13'])
+  assert.deepEqual(day('02/10/2025', '04/02/2026'), [true, '2025-10-02', '2026-02-04'])
+  assert.deepEqual(readTable('Company,Role,Date\nAcme,Welder,02/01/2026', now, true).data.jobs[0]!.applied_at?.slice(0, 10), '2026-01-02')
+})
+test('a tick for applied, a title above the headings, and columns it doesn\'t know all come through', () => {
+  const t = readTable('My job search,,,,,\n,,,,,\nDate,Company Name,Position Title,Applied,Decision,Contact,Cover letter\n2026-02-01,Acme,Welder,Yes,Not Selected,Ana Ruiz,No\n2026-02-02,Beta,Fitter,No,,,\n2026-02-03,Gamma,Fitter,Yes,Blocked,,Yes\n', new Date(NOW))
+  assert.deepEqual(t.data.jobs.map(j => [j.company, j.stage, j.applied_at?.slice(0, 10)]), [['Acme', 'rejected', '2026-02-01'], ['Beta', 'saved', undefined], ['Gamma', 'applied', '2026-02-03']])
+  assert.deepEqual(t.data.jobs.map(j => j.events?.at(-1)?.text), ['Contact: Ana Ruiz', undefined, 'Status in your file: Blocked\nCover letter: Yes'])
+  assert.deepEqual(t.unknown, [['Blocked', 1]])
+})
+test('looking at a file saves nothing, and an application with no date still blocks a second one', () => {
+  const { hunt } = aHunt(), csv = `Company,Role,Status,Link\nAcme,Product Engineer,Applied,${ASHBY}\nBeta,Designer,Interview,\n`
+  assert.deepEqual([importText(hunt, csv, { look: true }).stages, hunt.allJobs().length], [{ applied: 1, interviewing: 1 }, 0])
+  assert.equal(importText(hunt, csv).made, 2); assert.equal(importText(hunt, csv).already, 2)
+  assert.ok(hunt.allJobs().every(j => j.last_at === j.added_at)); assert.equal(hunt.recent(50).filter(e => e.who === 'import').length, 0)
+  const c = hunt.check({ company: 'Acme', role: 'Product Engineer', url: ASHBY })
+  assert.equal(c.verdict, 'stop'); assert.match(c.reasons[0]!, /date nobody wrote down/)
+  const { id } = hunt.jobs({ text: 'Acme' }).rows[0]!
+  assert.equal(hunt.log({ job_id: id, kind: 'applied', text: 'I found the email', at: '2026-02-01', who: 'you' }).job.applied_at?.slice(0, 10), '2026-02-01')
+  assert.equal(importText(hunt, csv).made, 0)
+})
+test('answers whose date the file never gave don\'t count as quick ones', () => {
+  const { hunt, clock } = aHunt(), rows = Array.from({ length: 30 }, (_, i) => `Co ${i},Welder,${i % 2 ? 'Rejected' : 'Interview'},2026-02-01`)
+  importText(hunt, `Company,Role,Status,Date Applied\n${rows.join('\n')}`)
+  const all = outcomes(hunt), c = replyCurve(all, new Date(clock.now))
+  assert.deepEqual([all.filter(o => o.heard).length, all.filter(o => o.interview).length, c.replies, c.half], [30, 15, 0, null])
 })

@@ -311,14 +311,17 @@ export class Hunt {
     const atCompany = this.all<Job>('select * from jobs where company_key = ? order by coalesce(applied_at, added_at) desc', ck)
     const day = (iso: string) => localDate(new Date(iso), rules.time_zone)
     if (same?.applied_at) worse('stop', `Already applied to this exact posting on ${day(same.applied_at)} (job #${same.id}).`)
+    else if (same?.stage === 'applied') worse('stop', `Already applied to this exact posting, on a date nobody wrote down (job #${same.id}).`)
     else if (same && (DONE_STAGES as readonly string[]).includes(same.stage)) worse('ask', `This posting was marked ${same.stage} (job #${same.id}).`)
     if (rules.never.some(c => companyKey(c) === ck)) worse('stop', `${n.company} is on the never-apply list.`)
     const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)
     if (recent.length >= rules.per_company) worse('stop', `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
     else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (${day(j.applied_at!)}, now ${j.stage})`).join('; ')}.`)
+    const undated = atCompany.filter(j => j.stage === 'applied' && j.applied_at === null && j.id !== same?.id)
+    if (undated.length) reasons.push(`Also applied to ${n.company}, on a date nobody wrote down: ${undated.map(j => `${j.role} (job #${j.id})`).join('; ')}.`)
     if (n.role) {
-      const twin = recent.find(j => likeness(j.role, n.role!) >= 0.8)
+      const twin = [...recent, ...undated].find(j => likeness(j.role, n.role!) >= 0.8)
       if (twin) worse('ask', `"${twin.role}" there (job #${twin.id}) looks like the same role, posted again or on another site.`)
     }
     const talking = atCompany.filter(j => j.id !== same?.id && ['talking', 'interviewing', 'offer'].includes(j.stage))
@@ -409,7 +412,7 @@ export class Hunt {
   }
   decide(jobId: number, say: 'Apply' | 'Skip' | null): Job {
     const job = this.job(jobId)
-    if (job.applied_at) throw new Refusal(`The application to ${job.company} has already gone out.`)
+    if (job.applied_at || job.stage === 'applied') throw new Refusal(`The application to ${job.company} has already gone out.`)
     if (say) { this.answerAsk(this.askApproval(jobId).id, say); return this.job(jobId) }
     return inTx(this.db, () => {
       this.run(`update asks set answer = null, answered_at = null, dropped_at = ? where kind = 'apply' and dropped_at is null and id in (select ask_id from ask_jobs where job_id = ?)`, this.stamp(), jobId)
@@ -761,7 +764,7 @@ export class Hunt {
       .filter(j => !saysItArrived(j.proof ?? ''))
   }
   recent(limit: number): (HuntEvent & { company: string | null, role: string | null })[] {
-    return this.all(`select e.*, j.company, j.role from events e left join jobs j on j.id = e.job_id where e.kind <> 'receipt' order by e.at desc, e.id desc limit ?`, limit)
+    return this.all(`select e.*, j.company, j.role from events e left join jobs j on j.id = e.job_id where e.kind <> 'receipt' and e.who <> 'import' order by e.at desc, e.id desc limit ?`, limit)
   }
   countsBy(): Record<Stage, number> {
     const out = Object.fromEntries(STAGES.map(s => [s, 0])) as Record<Stage, number>

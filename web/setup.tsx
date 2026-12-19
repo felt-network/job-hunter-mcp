@@ -1,7 +1,9 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import type { Stage } from '../src/hunt.ts'
+import { sayRead } from '../src/text.ts'
 import type { DayKey } from '../src/time.ts'
-import { act, count, type Rules, type Setup as SetupData, since, type State, useAct, useData } from './lib.ts'
+import { act, count, type Rules, type Setup as SetupData, since, STAGE_NAME, type State, useAct, useData } from './lib.ts'
 import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } from './ui.tsx'
 
 export const PACKAGE = 'https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz'
@@ -180,19 +182,33 @@ function BoardsPart({ s }: { s: SetupData }) {
   )
 }
 
+type Read = { made: number, already: number, answers: number, skipped: string[], stages: Partial<Record<Stage, number>>, undated: number, unknown: [string, number][], dates: { day_first: boolean, wrote: string, read: string } | null }
 function DataPart({ s }: { s: SetupData }) {
-  const [said, setSaid] = useState<string | null>(null), [problem, setProblem] = useState<string | null>(null)
+  const [said, setSaid] = useState<string | null>(null), [problem, setProblem] = useState<string | null>(null), [found, setFound] = useState<{ name: string, text: string, r: Read } | null>(null)
+  const ask = async (name: string, text: string, look: boolean, day_first?: boolean) => {
+    setProblem(null)
+    try {
+      const r = await act<Read>('import', { text, look, day_first })
+      if (look) { setFound({ name, text, r }); setSaid(null) } else { setFound(null); setSaid(`${count(r.made, 'job')} brought in.`) }
+    } catch (e) { setSaid(null); setFound(null); setProblem((e as Error).message) }
+  }
   const bring = async (f: File | undefined) => {
     if (!f) return
-    setSaid('Reading it…'); setProblem(null)
-    try { const r = await act<{ made: number, already: number, skipped: string[] }>('import', { text: await f.text() }); setSaid(`${count(r.made, 'job')} brought in.${r.already ? ` ${r.already.toLocaleString()} were already here.` : ''}${r.skipped.length ? ` Left out: ${r.skipped.slice(0, 5).join('; ')}${r.skipped.length > 5 ? `, and ${r.skipped.length - 5} more` : ''}.` : ''}`) }
-    catch (e) { setSaid(null); setProblem((e as Error).message) }
+    setFound(null); setSaid('Reading it…')
+    if (/\.(xlsx?|numbers|ods|pdf)$/i.test(f.name)) { setSaid(null); setProblem(`I can't read ${f.name} as it is. Open it and save a copy as CSV, then bring that in.`); return }
+    await ask(f.name, await f.text(), true)
   }
+  const r = found?.r, turn = r?.dates
   return (
     <section id="data"><h2>Your data</h2><p>It's all on this computer{s.home && <>, in <code>{s.home}</code></>}. There's no account, and nothing is sent to us.</p>
       <label class="file"><span class="button">Bring in a file</span><input type="file" accept=".csv,.tsv,.md,.json,.txt" onChange={(e) => { void bring(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label>
       <p class="fine">A spreadsheet saved as CSV, an export from another tracker, or applications.md from career-ops. It needs a column for the company and one for the role.</p>
       {said && <p role="status">{said}</p>}<Problem>{problem}</Problem>
+      {found && r && <div class="inset found" role="status"><h3>{r.made ? `${count(r.made, 'job')} in ${found.name}` : `Nothing new in ${found.name}`}</h3>
+        {r.already > 0 && <p>{r.already.toLocaleString()} more {r.already === 1 ? 'is' : 'are'} already here, or in the file twice.</p>}
+        {r.made > 0 && <ul class="then">{(Object.keys(STAGE_NAME) as Stage[]).filter(k => r.stages[k]).map(k => <li><span>{STAGE_NAME[k]}</span><b>{r.stages[k]!.toLocaleString()}</b></li>)}</ul>}
+        {sayRead(r).map(l => <p>{l}{turn && l.startsWith('I read ') && <> <button class="link" onClick={() => { void ask(found.name, found.text, true, !turn.day_first) }}>{turn.day_first ? 'No, the month comes first' : 'No, the day comes first'}</button></>}</p>)}
+        <div class="row">{(r.made > 0 || r.answers > 0) && <button class="ink" onClick={() => { void ask(found.name, found.text, false, turn?.day_first) }}>{r.made ? `Bring in ${r.made === 1 ? 'it' : `all ${r.made.toLocaleString()}`}` : 'Bring in the answers'}</button>}<button onClick={() => setFound(null)}>{r.made ? 'Don\'t bring it in' : 'Close'}</button></div></div>}
       <p>Take it with you: <a href="/api/export.csv">as a spreadsheet</a> or <a href="/api/export.json">all of it, as JSON</a>.</p>
     </section>
   )

@@ -62,8 +62,9 @@ const fmt = (o: Intl.DateTimeFormatOptions) => (at: string | Date) => new Intl.D
 export const clock = (at: string | Date): string => fmt({ hour: 'numeric', minute: '2-digit' })(at)
 export const timeKnown = (at: string | Date): string => { const t = clock(at); return t === '12:00 AM' ? '' : t }
 export const weekdayName = (at: string | Date): string => fmt({ weekday: 'long' })(at)
-export const shortDay = (at: string | Date): string => fmt({ weekday: 'short', month: 'short', day: 'numeric' })(at)
-export const monthDay = (at: string | Date): string => fmt({ month: 'short', day: 'numeric' })(at)
+const far = (at: string | Date): boolean => Math.abs(Date.now() - new Date(at).getTime()) > 300 * 86_400_000
+export const shortDay = (at: string | Date): string => fmt(far(at) ? { month: 'short', day: 'numeric', year: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' })(at)
+export const monthDay = (at: string | Date): string => fmt({ month: 'short', day: 'numeric', ...(far(at) ? { year: 'numeric' } : {}) })(at)
 export const dateKey = (at: string | Date): string => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
 export const localInput = (at: string): string => `${dateKey(at)}T${new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at))}`
 
