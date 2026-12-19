@@ -7,6 +7,8 @@ import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
 import { Hand } from './match.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
+import { offerOf } from '../src/offer.ts'
+import { OfferCard, Took } from './offer.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [words, setWords] = useState(a.draft!), job = a.jobs[0]!, owed = s.owed.find(o => o.job.id === job.id), mine = s.rules.agent_replies === 'never', mail = /[^\s<>]+@[^\s<>]+/.exec(`${a.to_whom ?? ''} ${owed?.person ?? ''}`)?.[0]
@@ -286,7 +288,7 @@ const writing = (a: State['asks'][number]): boolean => a.kind === 'question' && 
 const jobsAsking = (s: State, quick = quickOnes(s)): (number | string)[] => [...new Set([...s.tasks.map(t => t.job.id), ...(quick.length ? ['quick'] : []), ...s.asks.filter(a => a.kind !== 'apply' && !quick.includes(a)).map(a => single(a)?.id ?? `a${a.id}`), ...overdue(s).map(o => o.job.id), ...s.unfinished.map(m => m.job_id ?? `m${m.id}`)])]
 const cards = (s: State): number => jobsAsking(s).length + Number(s.hand.length > 0) + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
 const things = (s: State): number => s.tasks.length + s.hand.length + s.asks.filter(a => a.kind !== 'apply').length + overdue(s).length + s.unfinished.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
-export const yoursNow = (s: State): number => things(s) + Number(s.to_decide.total > 0)
+export const yoursNow = (s: State): number => (s.took ? Number(s.took.others.length > 0) : things(s) + s.offered.length + Number(s.to_decide.total > 0))
 
 const list = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 const small = (t: string): string => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t)
@@ -335,13 +337,13 @@ function Stopped({ s, onDone }: { s: State, onDone: (d: Done) => void }) {
 }
 
 export function Today({ s: all }: { s: State }) {
-  const stopped = all.stopped.length > 0, stops = all.asks.filter(a => a.stops), s: State = stopped ? { ...all, hand: [], asks: all.asks.filter(a => !a.stops) } : all
+  const stopped = all.stopped.length > 0, stops = all.asks.filter(a => a.stops), took = all.took !== null, s: State = stopped || took ? { ...all, hand: [], asks: all.asks.filter(a => !a.stops), ...(took ? { to_decide: { rows: [], total: 0 } } : {}) } : all
   const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), [settled, setSettled] = useState<State['tasks']>([])
   const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
-  const bare = talked(s) && s.counts.open === 0, noResume = talked(s) && !s.has_resume, main = stopped || bare || noResume || yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
+  const bare = talked(s) && s.counts.open === 0, noResume = talked(s) && !s.has_resume, main = took || s.offered.length > 0 || stopped || bare || noResume || yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
   const empty = !talked(s) && Object.values(s.counts).every(n => n === 0)
-  const today = dueToday(s)
-  const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : stops.length > 0 ? `${hi}your agent has stopped applying.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : held(s) > 1 ? `${hi}${held(s)} jobs are waiting on your answers.` : yours > 0 ? `${hi}nothing is due today.` : bare ? `${hi}let's find some jobs.` : noResume ? `${hi}one thing to do when you can.` : `${hi}nothing needs you right now.`
+  const today = dueToday(s), answerBy = s.offered.find(j => offerOf(j).answer_by)
+  const say = took ? `${hi}you took the job at ${all.took!.job.company}.` : s.offered.length > 0 ? `${hi}you have ${s.offered.length === 1 ? 'an offer' : `${s.offered.length} offers`}.` : empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : stops.length > 0 ? `${hi}your agent has stopped applying.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : held(s) > 1 ? `${hi}${held(s)} jobs are waiting on your answers.` : yours > 0 ? `${hi}nothing is due today.` : bare ? `${hi}let's find some jobs.` : noResume ? `${hi}one thing to do when you can.` : `${hi}nothing needs you right now.`
   const quick = quickOnes(s), folded = foldedOnes(s, quick), answered = (d: Done) => setDone([...done.filter(x => x.id !== d.id), d])
   const about: About[] = [
     ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, now: t.due !== null && dateKey(t.due) <= dateKey(s.now), el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
@@ -377,12 +379,12 @@ export function Today({ s: all }: { s: State }) {
   return (
     <main class="today" onClick={peek}>
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
-      {!empty && <Plan s={s} today={today} stops={stops.length} />}
-      <News s={s} />
+      {!empty && !took && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} />)}
+      {!took && <News s={s} />}
       {empty ? <FirstRun s={s} /> : (
         <>
-          <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(stopped || bare || noResume || cards(s) > 0 || done.length + settled.length > 0) && <ul>{stopped && <Stopped s={all} onDone={answered} />}{crowded ? short : <>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{wide.map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g) && !wide.includes(g)).map(group)}{s.hand.length > 0 && <li class="ask quicks" key="hand"><h2>{s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`}</h2><ul>{s.hand.slice(0, s.hand.length > 4 ? 3 : 4).map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} /></li>)}</ul>{s.hand.length > 4 && <details class="rest"><summary>The other {s.hand.length - 3}</summary><ul>{s.hand.slice(3).map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} /></li>)}</ul></details>}</li>}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{noResume && <NoResume />}{bare && <FindSome s={s} />}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</>}</ul>}<ToDecide s={s} /></div>}
+          <div class={`split${main ? '' : ' calm'}${took || s.offered.length > 0 ? ' won' : ''}`}>
+            {main && <div class="asks">{(took || s.offered.length > 0 || stopped || bare || noResume || cards(s) > 0 || done.length + settled.length > 0) && <ul>{took && <Took s={all} />}{!took && s.offered.map(j => <OfferCard key={`of${j.id}`} j={j} s={s} />)}{stopped && !took && <Stopped s={all} onDone={answered} />}{crowded ? short : <>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{wide.map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g) && !wide.includes(g)).map(group)}{s.hand.length > 0 && <li class="ask quicks" key="hand"><h2>{s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`}</h2><ul>{s.hand.slice(0, s.hand.length > 4 ? 3 : 4).map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} /></li>)}</ul>{s.hand.length > 4 && <details class="rest"><summary>The other {s.hand.length - 3}</summary><ul>{s.hand.slice(3).map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} /></li>)}</ul></details>}</li>}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{noResume && <NoResume />}{bare && <FindSome s={s} />}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</>}</ul>}<ToDecide s={s} /></div>}
             <aside>
               {(next || !bare) && <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>
@@ -394,7 +396,7 @@ export function Today({ s: all }: { s: State }) {
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {atTime(m)}</span></li>)}</ul>}
               </section>}
               <Held s={s} />
-              {!bare && <ByHand s={s} />}
+              {!bare && !took && <ByHand s={s} />}
               {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
               {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}
             </aside>

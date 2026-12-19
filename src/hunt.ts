@@ -3,6 +3,7 @@ import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { shutsOut, stateOf } from './states.ts'
+import { type Offer, offerOf } from './offer.ts'
 import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn, goThere } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay } from './time.ts'
 
@@ -38,7 +39,7 @@ export type Full = { job_id: number, most: number, days: number, opens: string }
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null, offer: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
@@ -309,6 +310,19 @@ export class Hunt {
     return id
   }
   private today(): string { return localDate(this.clock(), this.rules().time_zone) }
+  setOffer(jobId: number, o: Partial<Offer>): Job {
+    for (const k of ['starts', 'answer_by'] as const) if (o[k] && (!DAY_ONLY.test(o[k]) || Number.isNaN(Date.parse(o[k])))) throw new Refusal(`${k} is a day, like 2026-03-06.`, 'Anything looser goes in rest.')
+    const was = offerOf(this.job(jobId)), said = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v?.trim() || null]))
+    this.run('update jobs set offer = ? where id = ?', JSON.stringify({ ...was, ...said }), jobId)
+    return this.job(jobId)
+  }
+  offers(): Job[] { return this.all<Job>(`select * from jobs where stage = 'offer'`).sort((a, b) => (offerOf(a).answer_by ?? '9').localeCompare(offerOf(b).answer_by ?? '9')) }
+  took(): { job: Job, others: Job[] } | null {
+    const job = this.one<Job>(`select j.* from jobs j join events e on e.job_id = j.id and e.kind = 'accepted' where j.stage = 'accepted' and e.at > ? and not exists (select 1 from jobs x where x.applied_at > e.at) order by e.at desc`, addIso(this.stamp(), -60))
+    const next = new Set(this.upcomingJobs())
+    return job ? { job, others: this.all<Job>(`select * from jobs where stage in ('applied', 'talking', 'interviewing', 'offer') order by last_at desc`).filter(j => j.stage !== 'applied' || next.has(j.id)) } : null
+  }
+
   hearBy(jobId: number, day: string, since = this.stamp()): void {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new Refusal('hear_by is a day, like 2026-03-06.')
     if (day < localDate(new Date(since), this.rules().time_zone)) throw new Refusal(`They can't have promised an answer by ${day}, which is before they said it.`)
@@ -441,17 +455,20 @@ export class Hunt {
       else if (approved) worse('stop', `The person said: ${approved}.`)
       else worse('ask', 'The person approves each application before it goes out. Don\'t fill in or send this form yet. Use ask_person with approve_job, then work on other jobs: today shows their answer.')
     }
+    const took = this.took()
+    if (took) worse('stop', `They took a job at ${took.job.company}. Apply only if they tell you they are still looking.`)
     for (const a of this.stoppedBy()) worse('stop', a.answer === null ? `Nothing goes out until the person answers question #${a.id}, "${a.question}" What employers are told may be wrong until then.` : `The person answered "${a.question}": "${a.answer}". Put right whatever that changes first, then call ask_person with carry_on ${a.id}.`)
     return { verdict, reasons, same_posting: same, at_company: atCompany.filter(j => j.id !== same?.id).slice(0, 10) }
   }
 
-  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string, asked?: string, hear_by?: string, told?: Told[] }): { event: number, job: Job } {
+  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string, asked?: string, hear_by?: string, told?: Told[], offer?: Partial<Offer> }): { event: number, job: Job } {
     const job = this.job(e.job_id), zone = this.rules().time_zone
     const at = e.at ? parseWhen(e.at, zone).toISOString() : this.stamp()
     if (new Date(at).getTime() > this.clock().getTime() + 5 * 60_000) throw new Refusal(`${sayWhen(at, zone)} hasn't happened yet. log_event is for what has happened; book is for what will.`)
     if (e.text.trim() === '') throw new Refusal('Say what happened.')
     if (e.kind === 'note' && e.asked?.trim()) this.theyAsked(job.id, e.asked)
     if (e.told?.length && e.kind !== 'applied') throw new Refusal('told goes with applied.', `For an application already logged, give it to save_jobs with id ${job.id}.`)
+    if (e.offer && e.kind !== 'offer') throw new Refusal('offer goes with kind offer.', 'If they changed what they offer, log offer again with what is new.')
     if (e.kind === 'applied') {
       if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
       if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
@@ -469,6 +486,7 @@ export class Hunt {
       if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
       if (e.told?.length) this.toldThem(job.id, e.told)
+      if (e.kind === 'offer') { this.setOffer(job.id, e.offer ?? {}); this.run('update jobs set hear_by = null where id = ?', job.id) }
       const settled = e.kind === 'answered' || e.kind === 'interviewed' || (e.kind === 'note' && e.needs_reply === false)
       if (settled) this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
       if (ENDS.has(e.kind)) {
@@ -599,7 +617,7 @@ export class Hunt {
     if (ready) throw new Refusal(`They already approved a reply to ${ready.to_whom}: "${ready.answer}"`, 'Send that one, then log_event answered.')
     const open = this.openAsks().find(o => o.kind === 'reply' && o.jobs.some(j => j.id === job.id))
     if (open) { this.run('update asks set draft = ?, to_whom = ?, asked_at = ? where id = ?', a.draft.trim(), whom, this.stamp(), open.id); return this.one<Ask>('select * from asks where id = ?', open.id)! }
-    return this.ask({ kind: 'reply', question: `Send this to ${whom} at ${job.company}?`, why: '', to_whom: whom, draft: a.draft.trim(), jobs: [job.id] })
+    return this.ask({ kind: 'reply', question: `Send this to ${whom.toLowerCase().includes(job.company.toLowerCase()) ? whom : `${whom} at ${job.company}`}?`, why: '', to_whom: whom, draft: a.draft.trim(), jobs: [job.id] })
   }
   nudge(jobId: number, on: boolean): number[] {
     const job = this.job(jobId)

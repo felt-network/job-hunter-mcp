@@ -73,6 +73,10 @@ Your notes for a call come from the posting, your resume, your own stories and w
 
 <img src="docs/notes.png" width="520" alt="Notes for a portfolio review: who they are, what they will likely ask, your stories, what to ask them, and what you have been asked before">
 
+## Decide on an offer
+
+An offer goes to the top of the page with the pay, the first day, when they need your answer and who you still talk to before then. Say yes, and your agent stops applying and helps you tell everyone who is still expecting you.
+
 ## Find out what's working
 
 Which jobs get a person to write back, whether the noes come after the first talk or later on, and the day by which nine in ten of *your* replies have come. When a difference could be luck, it says so.
