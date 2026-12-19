@@ -29,7 +29,8 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
   )
 }
 
-const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${dayWord(t.due, now).replace(/^(To|Yes)/, m => m.toLowerCase())} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.`)
+const lower = (day: string): string => day.replace(/^(To|Yes)/, m => m.toLowerCase())
+const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${lower(dayWord(t.due, now))} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.`)
 function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, onDone: (t: State['tasks'][number]) => void }) {
   const { run, busy, problem } = useAct(), settle = (how: 'done' | 'dropped') => { void run('settle_task', { id: t.id, how }).then((r) => { if (r) onDone(t) }) }
   const close = t.due !== null && Date.parse(t.due) - Date.parse(now) < 48 * 3_600_000
@@ -96,7 +97,7 @@ const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', recei
 
 const isQuiet = (e: State['recent'][number]) => e.kind === 'saved' || e.kind === 'applied' || e.kind === 'skipped' || e.kind === 'closed' || (e.kind === 'rejected' && e.got_to === 'form')
 function Together({ list, kind }: { list: State['recent'], kind: string }) {
-  const [all, setAll] = useState(false), each = [...new Map(list.filter(e => isQuiet(e) && e.kind === kind && e.company).map(e => [e.company, e])).values()], shown = all ? each : each.slice(0, 6)
+  const [all, setAll] = useState(false), sent = new Set(kind === 'saved' ? list.filter(e => e.kind === 'applied').map(e => e.job_id) : []), each = [...new Map(list.filter(e => isQuiet(e) && e.kind === kind && e.company && !sent.has(e.job_id)).map(e => [e.company, e])).values()], shown = all ? each : each.slice(0, 6)
   return each.length === 0 ? null : <li class={`k-${kind}`}><span class="verb">{VERB[kind]}</span><span>{shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{each.length > shown.length && <> <button class="link" onClick={() => setAll(true)}>and {each.length - shown.length} more</button></>}</span></li>
 }
 function Feed({ s }: { s: State }) {
@@ -115,6 +116,42 @@ function Feed({ s }: { s: State }) {
   )
 }
 
+const AWAY = 20 * 60_000, OLD_NEWS = 3 * 86_400_000, SEEN = 'job-hunter-seen'
+type Seen = { at: number, from: number }
+function useLastLook(): number | null {
+  const [from, setFrom] = useState<number | null>(null)
+  useEffect(() => {
+    const here = () => {
+      const now = Date.now()
+      let was: Seen | null = null
+      try { was = JSON.parse(localStorage.getItem(SEEN) ?? 'null') as Seen | null } catch { was = null }
+      const next: Seen = was === null ? { at: now, from: 0 } : { at: now, from: now - was.at > AWAY ? was.at : was.from }
+      try { localStorage.setItem(SEEN, JSON.stringify(next)) } catch { return }
+      setFrom(next.from)
+    }
+    let last = 0
+    const moved = () => { if (Date.now() - last > 30_000) { last = Date.now(); here() } }
+    moved()
+    for (const k of ['pointermove', 'pointerdown', 'keydown', 'scroll'] as const) addEventListener(k, moved, { passive: true })
+    return () => { for (const k of ['pointermove', 'pointerdown', 'keydown', 'scroll'] as const) removeEventListener(k, moved) }
+  }, [])
+  return from
+}
+const NEWS: [string[], (who: ComponentChildren) => ComponentChildren][] = [
+  [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} wrote back.</>], [['booked', 'moved'], who => <>On your calendar: {who}.</>], [['cancelled'], who => <>Called off: {who}.</>],
+  [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Your agent applied to {who}.</>], [['answered', 'follow_up'], who => <>It wrote to {who}.</>],
+]
+function News({ s }: { s: State }) {
+  const from = useLastLook()
+  if (from === null) return null
+  const start = from || Date.parse(s.now) - 86_400_000, fresh = s.recent.filter(e => e.who !== 'you' && e.company && Date.parse(e.logged_at) > start && Date.parse(e.at) > start - OLD_NEWS), at = new Date(start).toISOString()
+  const lines = NEWS.map(([kinds, say]) => {
+    const each = [...new Map(fresh.filter(e => kinds.includes(e.kind)).map(e => [e.company, e])).values()], shown = each.slice(0, each.length > 4 ? 3 : 4), more = each.length - shown.length
+    return each.length === 0 ? null : <span>{say(<>{shown.map((e, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{more > 0 && ` and ${more} more`}</>)} </span>
+  }).filter(Boolean)
+  return lines.length === 0 ? null : <p class="news"><span class="mute">{from ? `Since you were here ${lower(dayWord(at, s.now))} at ${clock(at)}:` : 'In the last day:'}</span> {lines}</p>
+}
+
 const SILENT = 10
 function InPlay({ s }: { s: State }) {
   const talking = useData<{ rows: Job[], total: number }>('/api/jobs?tab=talking'), meeting = useData<{ rows: Job[], total: number }>('/api/jobs?tab=interviewing'), offer = useData<{ rows: Job[], total: number }>('/api/jobs?tab=offer')
@@ -128,7 +165,7 @@ function InPlay({ s }: { s: State }) {
     const o = owed.get(j.id), m = next.get(j.id), t = task.get(j.id)
     if (going.has(j.id)) return <span class="mute">Approved, not sent yet</span>
     if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
-    if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${dayWord(t.due, s.now)}` : 'Yours to do'}</b>
+    if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${lower(dayWord(t.due, s.now))}` : 'Yours to do'}</b>
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
     if (asked.has(j.id)) return <b>They wrote last, {since(j.last_at, s.now)} ago</b>
     if (j.hear_by) return <span class="mute">You should hear by {byDay(j.hear_by, s.now)}</span>
@@ -246,6 +283,7 @@ export function Today({ s }: { s: State }) {
   return (
     <main class="today" onClick={peek}>
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
+      <News s={s} />
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
