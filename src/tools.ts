@@ -5,7 +5,7 @@ import { missingBasics, basicRank, toldOf } from './basics.ts'
 import { addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
-import { insights, insightsText, quietBefore } from './insights.ts'
+import { endsAt, insights, insightsText, quietBefore, talks } from './insights.ts'
 import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
@@ -31,6 +31,8 @@ const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
 const WORKED_OUT = 60, FEW_SITES = 10
+const OPENER = /\babout (yourself|you|me)\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
+const firstTalk = (hunt: Hunt, jobId: number | null, withWhom: string | null): boolean => jobId !== null && !withWhom?.startsWith('nobody live') && !hunt.jobEvents(jobId).some(e => e.kind === 'interviewed')
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
 export type Context = { hunt: Hunt, sync: CalendarSync, who: string, dashboard: () => string | null, get?: typeof fetch }
@@ -76,7 +78,7 @@ export function todayText(c: Context): string {
   const blind = hunt.knowNothing()
   part('IN CONVERSATION, AND NOTHING SAVED SAYS WHAT THEY ASK FOR, the soonest interview first. For the first few: book with a meeting\'s id, or scan_boards read with the link, gets the posting if it can be read; otherwise it\'s on the company\'s site or in the recruiter\'s email. Read it whole, then save_jobs with the id, description and needs:', blind.slice(0, 5).map(b => `${jobLine(b.job, zone)}${b.starts ? `. Next up there: ${sayWhen(b.starts, zone)}` : ''}${b.job.url ? `, ${b.job.url}` : '. No link saved either'}`))
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
-  part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${m.prep ? '' : '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep'}`))
+  part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${!m.prep ? '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep' : firstTalk(hunt, m.job_id, m.with_whom) && !OPENER.test(m.prep) ? '. THE NOTES HAVE NO ANSWER TO "TELL ME ABOUT YOURSELF", and it is their first talk there: call book with this id alone' : ''}`))
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
   part('THEY COULD PICK A TIME ANY MOMENT, AND THE PERSON HAS NOTHING TO PREPARE FROM. Write the notes now: call book with job_id alone to get what to write them from, then save them the same way with prep:', [...new Set(hunt.holds().map(h => h.job_id))].filter(n => n !== null).map(n => hunt.job(n)).filter(j => j.notes === null).map(j => `#${j.id} ${j.company}, ${j.role}`))
   const cal = c.sync.status()
@@ -374,6 +376,12 @@ const unkept = (prep: string): string => {
     return [before.length ? `EARLIER ROUNDS HERE. Build on these, don't repeat them:\n${list(before.map(x => `${meetingLine(x, z0)}: ${x.outcome ?? ''}${x.asked ? `\n  They asked: ${x.asked}` : ''}`), '')}` : null,
       elsewhere.length ? `WHAT OTHERS HAVE ASKED THEM. The same questions come up again, the ones they found hard above all:\n${list(elsewhere.map(x => `${x.company}: ${x.asked}`), '')}` : null].filter(Boolean).join('\n\n') || null
   }
+  const opensCold = (jobId: number | null, withWhom: string | null, prep: string | null): string => {
+    if (!firstTalk(hunt, jobId, withWhom) || (prep !== null && OPENER.test(prep))) return ''
+    const at = endsAt(talks(hunt, hunt.now().toISOString()))
+    return `It nearly always opens with "Tell me about yourself".${at.where === 'first' ? ` ${at.first} of the ${at.no} companies that said no did it after a single talk, so nothing in these notes matters more.` : ''} Under "They will likely ask:", give them an answer to say out loud, three or four short sentences from their resume and what they've said: what they do and for how long, the work nearest this job with one result in it, and why this one. Plain words, the way they talk, and nothing they haven't told you.`
+  }
+  const coldLine = (jobId: number | null, withWhom: string | null, prep: string): string => { const t = opensCold(jobId, withWhom, prep); return t ? `\nTHESE NOTES HAVE NO OPENER, and it's their first talk there. ${t} Then save the notes again.` : '' }
   const WHY_LEFT = /\bwhy\b.{0,60}\b(leave|left|leaving|looking)\b|\breasons? (for|you).{0,20}\b(leaving|left)\b/i
   const notesFrom = async (m: Talk): Promise<string> => {
     let job = m.job_id === null ? null : hunt.job(m.job_id), titled: string | null = null
@@ -385,6 +393,7 @@ const unkept = (prep: string): string => {
     return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
       m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m), toldBefore(),
       m.with_whom?.startsWith('nobody live') || [...hunt.answers(), ...hunt.openAsks()].some(a => WHY_LEFT.test(a.question)) ? null : `NOTHING SAVED SAYS WHY THEY LEFT THEIR LAST JOB, or why they want to leave this one. A first call nearly always asks. Ask them once, here or with ask_person, as "Why did you leave your last job?", and never guess the reason. Then the notes get one line for it: true, short, nobody blamed, and straight on to what they've done since. If they were let go, that line matters more than any other in the notes.`,
+      (t => (t ? `THIS IS THEIR FIRST TALK WITH ${job!.company.toUpperCase()}. ${t}` : null))(opensCold(m.job_id, m.with_whom, m.prep)),
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
@@ -408,7 +417,7 @@ const unkept = (prep: string): string => {
     if (a.id === undefined && a.job_id !== undefined && !a.title && !a.starts) {
       const j = hunt.job(a.job_id), next = hunt.jobMeetings(j.id).find(m => m.state === 'booked' && m.ends > hunt.now().toISOString())
       if (next) throw new Refusal(`${meetingLine(next, zone())} is booked there, so the notes go on it.`, `Call book with id ${next.id}.`)
-      if (a.prep) { hunt.noteJob(j.id, a.prep, who); return `Saved with the job. They can read them now, and they go on the meeting by themselves when you book one.${unkept(a.prep)}` }
+      if (a.prep) { hunt.noteJob(j.id, a.prep, who); return `Saved with the job. They can read them now, and they go on the meeting by themselves when you book one.${coldLine(j.id, null, a.prep)}${unkept(a.prep)}` }
       return notesFrom({ id: -1, job_id: j.id, prep: j.notes, own: j.own, with_whom: hunt.holds().find(h => h.job_id === j.id)?.person ?? null, line: `#${j.id} ${j.company}, ${j.role}, BEFORE ANYTHING IS BOOKED,`, save: `job_id ${j.id}` })
     }
     if (a.id === undefined) {
@@ -420,7 +429,7 @@ const unkept = (prep: string): string => {
       if (!past) yes(said)
       const m = hunt.book({ ...rest, ...(said ? { anyway: said } : {}), title, starts, minutes: a.minutes ?? 30, who })
       if (past) return a.went || a.missed ? `Noted. ${meetingLine(a.went ? hunt.finishMeeting(m.id, 'done', a.went, who, a.asked, a.hear_by) : hunt.finishMeeting(m.id, 'missed', a.missed!, who), zone())}` : `Written down. ${meetingLine(m, zone())}\nThat time has passed and nobody has said how it went, so their dashboard asks them now, with a button for "It didn\'t happen". If you\'re talking with them, ask, then call book with id ${m.id} and went or missed. Don\'t count on it having happened.`
-      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(talk(m))}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}`
+      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(talk(m))}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}${m.prep ? coldLine(m.job_id, m.with_whom, m.prep) : ''}`
     }
     if (a.cancel) { yes(a.said); const m = hunt.cancelMeeting(a.id, a.cancel, who); return `Cancelled. ${await pushed(m)}` }
     if (a.went) { const m = hunt.finishMeeting(a.id, 'done', a.went, who, a.asked, a.hear_by); return `Noted. ${meetingLine(m, zone())}\n${a.asked ? '' : 'What did they ask? Find out while it is fresh: book with this id, went and asked again.\n'}If a thank-you note is owed, send it today and log it as answered.` }
@@ -429,7 +438,7 @@ const unkept = (prep: string): string => {
     if (Object.keys(change).length === 0 && !said) return notesFrom(talk(hunt.meeting(id)))
     if (change.starts || change.minutes) yes(said)
     const m = hunt.changeMeeting(id, { ...change, ...(said ? { anyway: said } : {}), who })
-    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${change.prep ? unkept(change.prep) : ''}`
+    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${change.prep ? `${coldLine(m.job_id, m.with_whom, change.prep)}${unkept(change.prep)}` : ''}`
   })
 
   tool('calendar', 'Calendar link', 'The link to the person\'s own calendar. op status: what is connected. op sync: read and write it now. The rest are for when you keep it in step with your own calendar tool: op use_mine turns that on, op todo lists the events to create, change or delete, op done reports an event you made, op busy tells me what else is on their calendar so free times are right.', {
