@@ -64,12 +64,12 @@ export function todayText(c: Context): string {
   part(`PEOPLE WAITING FOR AN ANSWER, longest first. ${rules.agent_replies === 'asks' ? 'Draft each reply today and put it to the person with ask_person, approve_reply' : 'Answer today'}:`, hunt.owedReplies().filter(e => !sending.has(e.job.id)).map(e => `${drafts.has(e.job.id) ? `(your draft is on their dashboard, question #${drafts.get(e.job.id)}) ` : ''}#${e.job.id} ${e.job.company}: ${e.person ?? 'someone'} wrote ${sayWhen(e.at, zone)}. Their words: "${clip(e.text, 240)}"`))
   const read = hunt.mailRead(), first = insights(hunt).first_sent
   if (first && (read === null || read < ago(0.8))) part('READ THEIR MAILBOX, before anything new goes out. Every reply, invitation, rejection and "we got your application" that is missing here makes the rest wrong:', [`Go through all mail since ${sayDay(read ?? first, zone)}${read ? '' : ', when the first application went out. It has never been read'}. Look at every message from an employer or a job site, not only the names you expect. A rejection often comes from a no-reply address under "Thank you for your interest"`, 'Log everything that is missing with one log_event, with mailbox_read true, even if you find nothing', 'If you can\'t open their mailbox, ask them to paste what came'])
-  part('ONLY THE PERSON CAN DO THESE, soonest deadline first. Remind them, and offer to block time for it before then with times and book. Once it\'s done, log_event a note with to_do_done:', hunt.openTasks().map(t => `task #${t.id} for #${t.job.id} ${t.job.company}: ${t.what}. ${t.due ? `${t.due < now.toISOString() ? 'WAS DUE' : 'Due'} ${sayWhen(t.due, zone)}` : 'No deadline given'}${t.minutes ? `, about ${t.minutes} minutes` : ''}${t.link ? `, ${t.link}` : ''}`))
+  part('ONLY THE PERSON CAN DO THESE, soonest deadline first. Remind them, and offer to block time for it before then with times and book. Once it\'s done, log_event a note with to_do_done:', hunt.openTasks().map(t => `task #${t.id} for #${t.job.id} ${t.job.company}: ${t.what}. ${t.due ? `${t.due < now.toISOString() ? 'WAS DUE' : 'Due'} ${sayWhen(t.due, zone)}` : 'No deadline given'}${t.minutes ? `, about ${t.minutes} minutes` : ''}${t.link ? `, ${t.link}` : ''}${t.notes ? '' : `. NO NOTES YET: if it's an interview, a test or a take-home, call book with task ${t.id} alone to get what to write them from`}`))
   part(`THE PERSON WANTS THESE PEOPLE NUDGED, once each. They went silent mid-conversation. Two or three plain lines that pick up where it stopped and ask one thing that's easy to answer. ${rules.agent_replies === 'asks' ? 'Put it to the person with ask_person, approve_reply' : 'Send it, then log_event follow_up'}:`, hunt.toNudge().map(n => `#${n.job.id} ${n.job.company}, ${n.job.role}: last word ${sayDay(n.job.last_at, zone)}${n.person ? `, with ${n.person}` : ''}. find_jobs with the id has what was said`))
   part('THEY SAID THEY\'D ANSWER BY NOW, AND NOTHING IS LOGGED. Look in the mailbox first. If nothing came, tell the person and offer to write one short, friendly note that asks where things stand. They can also press Nudge on the dashboard:', hunt.brokenWord().map(b => `${jobLine(b.job, zone)}${b.person ? `, with ${b.person}` : ''}`))
   part('HOW DID THESE GO? Ask them, and ask what questions came up. Then use book with went and asked: the notes for the next one are written from it:', hunt.unfinishedMeetings().map(m => meetingLine(m, zone)))
   const blind = hunt.knowNothing()
-  part('IN CONVERSATION, AND NOTHING SAVED SAYS WHAT THEY ASK FOR, the soonest interview first. For the first few: book with a meeting\'s id, or scan_boards read with the link, gets the posting if it can be read; otherwise it\'s on the company\'s site or in the recruiter\'s email. Read it whole, then save_jobs with the id, description and needs:', blind.slice(0, 5).map(b => `${jobLine(b.job, zone)}${b.starts ? `. They talk ${sayWhen(b.starts, zone)}` : ''}${b.job.url ? `, ${b.job.url}` : '. No link saved either'}`))
+  part('IN CONVERSATION, AND NOTHING SAVED SAYS WHAT THEY ASK FOR, the soonest interview first. For the first few: book with a meeting\'s id, or scan_boards read with the link, gets the posting if it can be read; otherwise it\'s on the company\'s site or in the recruiter\'s email. Read it whole, then save_jobs with the id, description and needs:', blind.slice(0, 5).map(b => `${jobLine(b.job, zone)}${b.starts ? `. Next up there: ${sayWhen(b.starts, zone)}` : ''}${b.job.url ? `, ${b.job.url}` : '. No link saved either'}`))
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
   part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${m.prep ? '' : '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep'}`))
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
@@ -296,19 +296,21 @@ export function hunterServer(c: Context): McpServer {
     return `${hunt.hoursUnsaid() ? `NOBODY HAS SAID ${hunt.hoursUnsaid()}. Those days are left out. Ask, and save it with rules.\n\n` : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
-  const askedBefore = (m: Meeting): string | null => {
+  type Talk = Pick<Meeting, 'id' | 'job_id' | 'prep' | 'with_whom'> & { line: string, save: string }
+  const talk = (m: Meeting): Talk => ({ ...m, line: meetingLine(m, zone()), save: `id ${m.id}` })
+  const askedBefore = (m: Pick<Meeting, 'id' | 'job_id'>): string | null => {
     const z0 = zone(), before = m.job_id === null ? [] : hunt.jobMeetings(m.job_id).filter(x => x.id !== m.id && x.state === 'done'), elsewhere = hunt.asked().filter(x => x.job_id === null || x.job_id !== m.job_id).slice(0, 8)
     return [before.length ? `EARLIER ROUNDS HERE. Build on these, don't repeat them:\n${list(before.map(x => `${meetingLine(x, z0)}: ${x.outcome ?? ''}${x.asked ? `\n  They asked: ${x.asked}` : ''}`), '')}` : null,
       elsewhere.length ? `WHAT OTHERS HAVE ASKED THEM. The same questions come up again, the ones they found hard above all:\n${list(elsewhere.map(x => `${x.company}: ${x.asked}`), '')}` : null].filter(Boolean).join('\n\n') || null
   }
-  const notesFrom = async (m: Meeting): Promise<string> => {
+  const notesFrom = async (m: Talk): Promise<string> => {
     let job = m.job_id === null ? null : hunt.job(m.job_id), titled: string | null = null
     const z0 = zone()
     if (job?.url && !job.description) {
       const l = await readPosting(get, job.url).catch(() => null)
       if (l?.text) { rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
     }
-    return [`WRITE THE NOTES FOR ${meetingLine(m, z0)} from this, then save them with book, id ${m.id}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
+    return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
       m.prep ? `The notes so far:\n${m.prep}` : null, askedBefore(m),
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
@@ -316,27 +318,33 @@ export function hunterServer(c: Context): McpServer {
       job?.needs ? `WHERE THEY MATCH. Expect questions about the gaps, so give each one an honest line:\n${list(needsOf(job).map(needLine), '')}` : null,
       job?.description ? theirs(job.description) : job ? 'The posting\'s text isn\'t saved and can\'t be read from here. Find it on the company\'s site or in what the recruiter sent, and save it with save_jobs, description.' : null].filter(Boolean).join('\n\n')
   }
-  tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. With id alone: everything to write the person\'s notes from. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
-    id: z.number().int().optional().describe('An existing meeting'), job_id: z.number().int().optional(), title: z.string().optional().describe('Needed for a new one. Company first: "Acme, technical interview"'), starts: z.string().optional().describe('Needed for a new one. 2026-03-04T15:00 in the person\'s time zone, or with an offset if the other side named another zone'), minutes: z.number().int().min(5).max(600).optional().describe('30 if left out'),
+  tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. With id alone: everything to write the person\'s notes from. A recorded interview, a test or a take-home is a task, not a meeting: task alone gives you the same material, and task with prep puts the notes on their card. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
+    id: z.number().int().optional().describe('An existing meeting'), task: z.number().int().optional().describe('An open task from today, for its notes'), job_id: z.number().int().optional(), title: z.string().optional().describe('Needed for a new one. Company first: "Acme, technical interview"'), starts: z.string().optional().describe('Needed for a new one. 2026-03-04T15:00 in the person\'s time zone, or with an offset if the other side named another zone'), minutes: z.number().int().min(5).max(600).optional().describe('30 if left out'),
     kind: z.enum(['interview', 'call', 'assessment', 'task']).optional(), link: z.string().optional().describe('How they join: the meeting link, "They call your phone", or an address'), with_whom: z.string().optional().describe('Name and role'),
     prep: z.string().optional().describe('The notes the person reads ten minutes before. Short lines under headings, each heading ending in a colon: What they do, in one sentence: / Who they are: / They will likely ask: / Your stories: / Ask them:. Start a point with "- " and write links out whole. Then a line that only says More: and under it what helps if they have time, read from the company\'s own pages and the news, never from memory: who pays and why, how big they are, what changed lately, what the team builds with. It is folded away until they open it. Fit them to who it is: a recruiter checks pay, dates and why you are looking, a hiring manager asks about the work and past results, a peer or engineer asks how you did it, an executive asks why you. Stories only from what the person has said or their resume. Where you have none, write the question and "yours to fill in"'), said: z.string().optional().describe('The person\'s own words agreeing to this, when the rules need their yes. Never your own reason'),
     cancel: z.string().optional().describe('With id: why it is off'), went: z.string().optional().describe('With id, afterwards: how it went, written to the person, as "you"'), asked: z.string().optional().describe('With went: the questions they were asked, one on each line, and any they found hard'), hear_by: z.string().optional().describe('With went: the day they said they\'d answer by, like 2026-03-06'), missed: z.string().optional().describe('With id, afterwards: why it didn\'t happen'),
   }, {}, async (a) => {
     const yes = (said: string | undefined) => { if (hunt.rules().agent_books === 'asks' && !said) throw new Refusal('The person approves bookings, moves and cancellations. Nothing was changed. Get their yes first (ask_person, or ask them here), then call book again with said set to their words.') }
+    if (a.task !== undefined) {
+      const t = hunt.openTasks().find(x => x.id === a.task)
+      if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
+      if (a.prep) { hunt.noteTask(t.id, a.prep); return `Saved. The notes are on their card for "${t.what}".` }
+      return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, with_whom: 'nobody live, as far as is known', line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
+    }
     if (a.id === undefined) {
       if (!a.title || !a.starts) throw new Refusal('A new meeting needs title and starts.')
       const kind = sync.status().kind
       if (kind === 'google' || kind === 'caldav') await sync.sync()
-      const { id: _, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, title, starts, ...rest } = a
+      const { id: _, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, title, starts, ...rest } = a
       yes(said)
       const m = hunt.book({ ...rest, ...(said ? { anyway: said } : {}), title, starts, minutes: a.minutes ?? 30, who })
-      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(m)}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}`
+      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(talk(m))}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}`
     }
     if (a.cancel) { yes(a.said); const m = hunt.cancelMeeting(a.id, a.cancel, who); return `Cancelled. ${await pushed(m)}` }
     if (a.went) { const m = hunt.finishMeeting(a.id, 'done', a.went, who, a.asked, a.hear_by); return `Noted. ${meetingLine(m, zone())}\n${a.asked ? '' : 'What did they ask? Find out while it is fresh: book with this id, went and asked again.\n'}If a thank-you note is owed, send it today and log it as answered.` }
     if (a.missed) { const m = hunt.finishMeeting(a.id, 'missed', a.missed, who); return `Noted as missed. ${meetingLine(m, zone())}\nWrite to them today and offer new times.` }
-    const { id, job_id: _j, kind: _k, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, ...change } = a
-    if (Object.keys(change).length === 0 && !said) return notesFrom(hunt.meeting(id))
+    const { id, job_id: _j, kind: _k, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, ...change } = a
+    if (Object.keys(change).length === 0 && !said) return notesFrom(talk(hunt.meeting(id)))
     if (change.starts || change.minutes) yes(said)
     const m = hunt.changeMeeting(id, { ...change, ...(said ? { anyway: said } : {}), who })
     return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}`
@@ -415,4 +423,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.24.0'
+export const VERSION = '0.25.0'

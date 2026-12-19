@@ -13,7 +13,7 @@ export function Prep({ text }: { text: string }) {
 
 const localInput = (iso: string, zone?: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` }
 
-function TheyAsk({ id }: { id: number }) {
+export function TheyAsk({ id }: { id: number }) {
   const { data } = useData<{ job: Job }>(`/api/jobs/${id}`), needs = data ? needsOf(data.job) : [], open = needs.filter(n => n.must && !n.have).length
   return data && needs.length > 0 ? <details><summary>What they ask for{open > 0 && `, ${count(open, 'thing')} you haven't covered`}</summary><Match j={data.job} /></details> : null
 }

@@ -90,3 +90,11 @@ test('a reply addressed by email shows the name of the person it reaches, when t
   assert.equal(hunt.askReply({ job_id: job.id, draft: 'Yes.', to: 'ann@acme.test' }).to_whom, 'Ann Lee')
   assert.equal(hunt.askReply({ job_id: job.id, draft: 'Yes.', to: 'boss@acme.test' }).to_whom, 'boss@acme.test')
 })
+test('something only the person can do has notes like an interview does', () => {
+  const { hunt, job } = waiting(), t = hunt.addTask({ job_id: job.id, what: 'Record the video interview', due: '2026-03-08' })
+  assert.deepEqual(hunt.knowNothing().map(k => [k.job.id, k.starts]), [[job.id, t.due]])
+  assert.equal(hunt.noteTask(t.id, ' Look at the lens. ').notes, 'Look at the lens.')
+  hunt.addTask({ job_id: job.id, what: 'Record the video interview', due: '2026-03-09' })
+  assert.equal(hunt.openTasks()[0]!.notes, 'Look at the lens.')
+  assert.throws(() => hunt.noteTask(t.id, ' '), /empty/)
+})

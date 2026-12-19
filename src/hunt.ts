@@ -38,7 +38,7 @@ export type Job = {
   fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
-export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null }
+export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Resume = { text: string, at: string, by: string }
@@ -285,6 +285,7 @@ export class Hunt {
   }
   knowNothing(): { job: Job, starts: string | null }[] {
     const next = new Map(this.meetings(this.stamp(), '2100-01-01T00:00:00.000Z').filter(m => m.state === 'booked').toReversed().map(m => [m.job_id, m.starts]))
+    for (const t of this.openTasks()) if (t.due && t.due < (next.get(t.job_id) ?? '9')) next.set(t.job_id, t.due)
     return this.all<Job>(`select * from jobs where needs is null and stage in ('talking', 'interviewing', 'offer') order by last_at desc`)
       .map(job => ({ job, starts: next.get(job.id) ?? null })).sort((a, b) => (a.starts ?? '9').localeCompare(b.starts ?? '9'))
   }
@@ -509,6 +510,11 @@ export class Hunt {
     const t = this.one<Task>('select * from tasks where id = ?', id)
     if (!t) throw new Refusal(`There is no task #${id}.`)
     return t
+  }
+  noteTask(id: number, notes: string): Task {
+    if (notes.trim() === '') throw new Refusal('The notes are empty.')
+    this.run('update tasks set notes = ? where id = ?', notes.trim(), this.task(id).id)
+    return this.task(id)
   }
   openTasks(): (Task & { job: Job })[] {
     return this.all<Task>('select * from tasks where done_at is null and dropped_at is null order by due is null, due, id').map(t => ({ ...t, job: this.job(t.job_id) })).filter(t => isOpen(t.job.stage))

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
-import { MeetingSheet, Prep } from './meeting.tsx'
+import { MeetingSheet, Prep, TheyAsk } from './meeting.tsx'
 import { Area, Field, formData, Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
@@ -55,6 +55,7 @@ function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, 
     <li class="ask">
       <h3>{t.what}<span class="co">, for {t.job.company}</span></h3>
       <p>{close ? <b>{dueText(t, now)}</b> : dueText(t, now)}</p>
+      {t.notes && <details class="notes"><summary>Your notes for it</summary><Prep text={t.notes} /><TheyAsk id={t.job.id} /></details>}
       <div class="row">{t.link && /^https?:/.test(t.link) && <a class="button ink" href={t.link} target="_blank" rel="noreferrer">Open it</a>}<button disabled={busy} onClick={() => settle('done')}>I did it</button><a class="button plain" href={`#/jobs/${t.job.id}`}>See the job</a></div>
       <Problem>{problem}</Problem>
       <p class="fine"><button class="link" disabled={busy} onClick={() => settle('dropped')}>Not doing this</button></p>
