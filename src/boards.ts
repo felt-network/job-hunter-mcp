@@ -3,11 +3,11 @@ import { closeness } from './closest.ts'
 import { shutsOut } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { aboutThem, ageOf, aiLines, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
-export type Form = { title: string, questions: FormQuestion[], ai_lines: string[], open: true } | { open: false }
+export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 const ATS: Ats[] = ['ashby', 'greenhouse', 'workable', 'lever']
@@ -253,7 +253,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     if (d === null) return { open: false }
     const ask = [...(d.questions ?? []), ...(d.location_questions ?? [])]
     const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) }))
-    return { open: true, title: d.title, questions, ai_lines: aiLines([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
+    return { open: true, title: d.title, questions, ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
   }
   if (p.ats === 'ashby') {
     const d = await json(get, 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'ApiJobPosting', variables: { organizationHostedJobsPageName: p.board, jobPostingId: p.id }, query: ASHBY_FORM }) })
@@ -261,7 +261,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     if (!post) return { open: false }
     const entries = post.applicationForm.sections.flatMap((s: any) => s.fieldEntries)
     const questions = entries.map((e: any): FormQuestion => ({ question: plain(e.field?.title ?? ''), required: e.isRequired === true, kind: String(e.field?.type ?? 'text').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), choices: (e.field?.selectableValues ?? []).map((v: any) => String(v.label)) }))
-    return { open: true, title: post.title, questions, ai_lines: aiLines([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
+    return { open: true, title: post.title, questions, ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
   }
   return null
 }

@@ -346,3 +346,10 @@ test('sent, and what the form was told, go in together', async () => {
   assert.match(r.text, /^Logged\./)
   assert.deepEqual([hunt.job(id).stage, JSON.parse(hunt.job(id).told!)], ['applied', [{ question: 'Desired salary', answer: '$60,000' }]])
 })
+test('a job that is all about AI is not held back for it, and a policy to read is shown', async () => {
+  const of = async (post: string) => (await (await anAgent(form([field('LinkedIn', false)], post))).say('check_before_applying', { company: 'Acme', url: ASHBY })).text
+  const work = await of('<p>You review AI-generated code. Sound judgment on securing AI-generated code.</p>')
+  assert.match(work, /^GO/); assert.doesNotMatch(work, /USING AI/)
+  assert.match(await of('<p>Candidates\' AI usage: learn about our policy for using AI in our application process.</p>'), /^GO[\s\S]*WHAT THEY SAY ABOUT USING AI[\s\S]*learn about our policy/)
+  assert.match(await of('<p>Undisclosed use of AI may affect your candidacy.</p>'), /^ASK[\s\S]*Undisclosed use/)
+})

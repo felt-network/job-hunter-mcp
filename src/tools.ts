@@ -223,7 +223,9 @@ export function hunterServer(c: Context): McpServer {
           const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
           const need = asked.filter(q => q.required && q.answer === null && !q.file)
-          if (form.ai_lines.length) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(`The form has a line about AI or the applicant's own words. Read it, and if it rules you out, the person writes those answers themselves: ${form.ai_lines.map(l => `"${l}"`).join(' ')}`) }
+          const quote = (stops: boolean) => form.ai.filter(l => l.stops === stops).map(l => `"${l.line}"`).join(' '), stops = quote(true), says = quote(false)
+          if (stops) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(`They have a rule about AI or the applicant's own words. If it rules you out, the person writes those answers themselves: ${stops}`) }
+          if (says) extra.push(`WHAT THEY SAY ABOUT USING AI. Read the whole policy if it points to one, before you write anything, and tell the person what it means for the interviews: ${says}`)
           extra.push(`The form asks ${asked.length} questions. ${need.length ? `${need.length} required ones have no saved answer. For facts, look in the resume, then ask_person. For anything about what they think, want or like, ask_person:` : 'Every required one has a saved answer.'}`)
           const say = (q: typeof asked[number]) => {
             if (q.file) return ' → a file you attach'
@@ -481,4 +483,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.44.1'
+export const VERSION = '0.45.0'
