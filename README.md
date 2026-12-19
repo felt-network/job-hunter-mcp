@@ -17,6 +17,8 @@ Either way, your agent is told to ask you before every application, reply and bo
 
 ## Set it up
 
+**Would you rather not install anything?** We're getting ready to run it for people, so you'd sign in on your phone and find your own hunt there. It isn't open yet. Write to crane@felt.network, say what work you're looking for, and we'll tell you when it is and what it costs.
+
 **The Claude app on your computer.** [Download job-hunter.mcpb](https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter.mcpb), open it, and press Install. There's nothing else to install. We've tested the file, but not inside the Claude app itself yet. If it won't install, write to crane@felt.network.
 
 <details>
