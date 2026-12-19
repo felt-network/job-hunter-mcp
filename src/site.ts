@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib'
 import type { Hunt } from './hunt.ts'
 import type { Fetch, Listing } from './boards.ts'
 import { fold, type Pay, plain, postingKey, readPay } from './text.ts'
@@ -24,7 +25,8 @@ async function words(get: Fetch, url: string): Promise<{ status: number, text: s
   const res = await get(url, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': AGENT } })
   if (!res.ok) return { status: res.status, text: '' }
   if (Number(res.headers.get('content-length') ?? 0) > MOST.bytes) throw new Error('its list of jobs is too big to read')
-  return { status: res.status, text: await res.text() }
+  const raw = new Uint8Array(await res.arrayBuffer()), body = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw, { maxOutputLength: MOST.bytes }) : raw
+  return { status: res.status, text: new TextDecoder().decode(body) }
 }
 
 export type Robots = { may: (url: string) => boolean, maps: string[], delay: number }
@@ -60,6 +62,7 @@ async function robotsOf(get: Fetch, host: string): Promise<Robots> {
 const family = (host: string): string => host.split('.').slice(-2).join('.')
 const JOB = /\/(jobs?|job-?details?|positions?|openings?|vacanc(y|ies)|requisitions?)\//i
 const OTHER_MAP = /(^|[/_-])(posts?|pages?|categor(y|ies)|tags?|authors?|articles?|blogs?|news|events?|images?|videos?|locations?|search)([._-]|$)|[-_](?!en)[a-z]{2}([-_][a-z]{2})?\.xml/i
+const FOREIGN = /^\/(?!(en|us|uk|gb|ca|au|ie|nz)\b)[a-z]{2}([-_][a-z]{2})?\//i
 const ID = /^(?=.*\d)[\da-f-]{8,}$|^[a-z]{0,4}-?\d[\d-]*$/i
 const linkWords = (url: string): string => new URL(url).pathname.split('/').filter(x => x && !ID.test(x) && !JOB.test(`/${x}/`)).map(x => { try { return decodeURIComponent(x) } catch { return x } }).join(' ').replace(/[-_+.,]+/g, ' ')
 
@@ -75,18 +78,21 @@ export async function siteLinks(get: Fetch, host: string): Promise<Links> {
 async function readLinks(get: Fetch, host: string): Promise<Links> {
   const known = new Map<string, Promise<Robots>>(), robots = (h: string) => known.get(h) ?? known.set(h, robotsOf(get, h)).get(h)!
   const may = async (url: string): Promise<boolean> => siteHost(url) !== null && family(new URL(url).hostname) === family(host) && (await robots(new URL(url).hostname)).may(url)
-  const todo = (await robots(host)).maps, seen = new Set<string>(), links = new Set<string>()
+  const todo = (await robots(host)).maps, seen = new Set<string>(), links = new Map<string, { url: string, at: string }>()
   if (todo.length === 0) todo.push(`https://${host}/sitemap.xml`)
   while (todo.length && seen.size < MOST.maps) {
     const map = todo.shift()!
     if (seen.has(map) || !await may(map)) continue
     seen.add(map)
     const { text } = await words(get, map)
-    const inside = [...text.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)].map(m => m[1]!.replace(/&amp;/g, '&')).filter(u => URL.canParse(u))
-    if (/<sitemapindex/i.test(text)) todo.push(...inside.filter(u => !OTHER_MAP.test(new URL(u).pathname)))
-    else for (const u of inside) if (JOB.test(new URL(u).pathname) && /\d/.test(new URL(u).pathname)) links.add(u)
+    const inside = [...text.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)(?:(?!<loc>)[\s\S])*?(?:<lastmod>\s*([^<\s]+)|<\/(?:url|sitemap)>)/g)].map(m => ({ url: plain(m[1]!), at: m[2] ?? '' })).filter(u => URL.canParse(u.url))
+    if (/<sitemapindex/i.test(text)) todo.push(...inside.map(u => u.url).filter(u => !OTHER_MAP.test(new URL(u).pathname)))
+    else for (const u of inside) {
+      const path = new URL(u.url).pathname, no = path.split('/').findLast(x => ID.test(x) && /(\D*\d){4}/.test(x)) ?? path, other = links.get(no)
+      if (JOB.test(path) && /\d/.test(path) && (!other || (FOREIGN.test(new URL(other.url).pathname) && !FOREIGN.test(path)))) links.set(no, u)
+    }
   }
-  return { links: [...links], may }
+  return { links: [...links.values()].sort((a, b) => b.at.localeCompare(a.at)).map(l => l.url), may }
 }
 
 function* postings(x: unknown): Generator<any> {
@@ -100,16 +106,35 @@ function payOf(b: any): Pay | null {
   const low = Number(v.minValue ?? v.value ?? (typeof v === 'object' ? NaN : v)), high = Number(v.maxValue ?? low)
   return per && low > 0 && high >= low ? { min: low, max: high, currency: some(b.currency ?? v.currency) ?? 'USD', per } : null
 }
+function under(html: string, name: string): string | null {
+  const m = new RegExp(`<([a-z0-9]+)\\b[^>]*\\bitemprop=["']${name}["'][^>]*>`, 'i').exec(html)
+  if (!m) return null
+  const set = /\bcontent=(?:"([^"]*)"|'([^']*)')/i.exec(m[0]), from = m.index + m[0].length
+  if (set) return set[1] ?? set[2]!
+  let deep = 1
+  for (const t of html.slice(from).matchAll(new RegExp(`<(/?)${m[1]}\\b[^>]*>`, 'gi'))) if ((deep += t[1] ? -1 : 1) === 0) return html.slice(from, from + t.index)
+  return null
+}
+function older(html: string): object | null {
+  const at = html.search(/itemtype=["']https?:\/\/schema\.org\/JobPosting["']/i)
+  if (at < 0) return null
+  const part = html.slice(at), get = (name: string) => under(part, name)
+  return { title: get('title'), description: get('description'), datePosted: get('datePosted'), validThrough: get('validThrough') ?? undefined, hiringOrganization: under(get('hiringOrganization') ?? '', 'name') ?? get('hiringOrganization'), jobLocationType: get('jobLocationType'), jobLocation: { address: { addressLocality: get('addressLocality'), addressRegion: get('addressRegion'), addressCountry: get('addressCountry') } } }
+}
+function* marked(html: string): Generator<any> {
+  for (const m of html.matchAll(/<script[^>]*application\/ld(?:\+|&#x2b;|&#43;)json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { yield* postings(JSON.parse(m[1]!.replace(/[\u0000-\u001f]+/g, ' '))) } catch { continue }
+  }
+  const old = older(html)
+  if (old) yield old
+}
 export function fromPage(html: string, url: string, now: Date): Listing | null {
-  for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
-    let data: unknown
-    try { data = JSON.parse(m[1]!.replace(/[\u0000-\u001f]+/g, ' ')) } catch { continue }
-    for (const j of postings(data)) {
-      const role = some(j.title), text = some(j.description), ends = Date.parse(j.validThrough ?? '')
-      if (!role || !text || ends < now.getTime()) continue
-      const at = [j.jobLocation].flat().map((l: any) => l?.address).map((a: any) => typeof a === 'string' ? a : [some(a?.addressLocality), some(a?.addressRegion?.name ?? a?.addressRegion)].filter(Boolean).join(', ') || some(a?.addressCountry?.name ?? a?.addressCountry) || '').filter(Boolean)
-      return { key: postingKey(url), company: some(j.hiringOrganization?.name ?? j.hiringOrganization) ?? family(new URL(url).hostname), role, url, place: [...new Set(at)].join(' / '), remote: /telecommute/i.test(String(j.jobLocationType ?? '')) ? true : null, posted: day(j.datePosted), pay: payOf(j.baseSalary) ?? readPay(text), text }
-    }
+  for (const j of marked(html)) {
+    const role = some(j.title), text = some(j.description), ends = Date.parse(j.validThrough ?? '')
+    if (!role || !text || ends < now.getTime()) continue
+    const at = [j.jobLocation].flat().map((l: any) => l?.address).map((a: any) => typeof a === 'string' ? a : [some(a?.addressLocality), some(a?.addressRegion?.name ?? a?.addressRegion)].filter(Boolean).join(', ') || some(a?.addressCountry?.name ?? a?.addressCountry) || '').filter(Boolean)
+    const pay = payOf(j.baseSalary), said = readPay(text)
+    return { key: postingKey(url), company: some(j.hiringOrganization?.name ?? j.hiringOrganization) ?? family(new URL(url).hostname), role, url, place: [...new Set(at)].join(' / '), remote: /telecommute/i.test(String(j.jobLocationType ?? '')) ? true : null, posted: day(j.datePosted), pay: pay && said && pay.min === pay.max && said.per === pay.per && said.min === pay.min ? said : pay ?? said, text }
   }
   return null
 }

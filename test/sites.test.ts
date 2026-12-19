@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { addBoards, boards, pages, readPosting, scan } from '../src/boards.ts'
 import { openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
-import { fromPage, readRobots, siteHost } from '../src/site.ts'
+import { fromPage, readRobots, siteHost, siteLinks } from '../src/site.ts'
 
 const NOW = new Date('2026-03-02T12:00:00Z')
 const markup = (title: string, city: string, more: object = {}) => `<html><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title, description: '<p>Run the floor.</p><ul><li>3 years as a manager</li></ul>', datePosted: '2026-02-20', hiringOrganization: { '@type': 'Organization', name: 'BIGDINER INC' }, jobLocation: { '@type': 'Place', address: { addressLocality: city, addressRegion: 'FL', addressCountry: 'US' } }, ...more })}</script></html>`
@@ -86,4 +87,25 @@ test('one posting on an employer\'s own site can be read by its link', async () 
   const job = `${AT}/job/general-manager/1001`, { get } = site({ [job]: markup('General Manager', 'Tampa') })
   assert.equal((await readPosting(get, job, NOW))?.role, 'General Manager')
   assert.equal(await readPosting(site({ [job]: 500 }).get, job, NOW), null)
+})
+
+test('the older markup, inside the page itself, is read too', () => {
+  const l = fromPage(`<div itemscope itemtype="http://schema.org/JobPosting"><span itemprop="jobLocation" itemscope itemtype="http://schema.org/Place"><meta itemprop="addressLocality" content="Tampa"><meta itemprop="addressRegion" content="FL"></span><meta itemprop="datePosted" content="Fri Feb 20 08:00:00 UTC 2026"><meta itemprop="hiringOrganization" content="Big Diner"><span itemprop="title">Cook &amp; Baker</span><span itemprop="description"><span>Bake</span> bread.<p>Pays $18 to $22 an hour</p></span><span>Not this</span></div>`, `${AT}/job/1`, NOW)!
+  assert.deepEqual([l.company, l.role, l.place, l.posted, l.pay?.max, /bread/.test(l.text!), /Not this/.test(l.text!)], ['Big Diner', 'Cook & Baker', 'Tampa, FL', '2026-02-20T08:00:00.000Z', 22, true, false])
+})
+
+test('a pay markup with only the low end gives way to the range in the words', () => {
+  const l = fromPage(markup('Cook', 'Tampa', { description: 'Pay range: $118,450.00 - $236,900.00', baseSalary: { currency: 'USD', value: { value: 118450, unitText: 'YEAR' } } }), `${AT}/job/1`, NOW)!
+  assert.deepEqual([l.pay!.min, l.pay!.max], [118450, 236900])
+})
+
+test('a job listed once per language counts once, in English, and the newest are read first', async () => {
+  const at = (p: string, day: string) => `<url><loc>${AT}/${p}</loc><lastmod>${day}</lastmod></url>`
+  const { get } = site({ [`${AT}/sitemap.xml`]: `<urlset>${at('de/job/koch/R-92903', '2026-02-01')}${at('en/job/cook/R-92903', '2026-02-01')}${at('en/job/baker/R-92904', '2026-02-20')}</urlset>` })
+  assert.deepEqual((await siteLinks(get, 'jobs.bigdiner.com')).links, [`${AT}/en/job/baker/R-92904`, `${AT}/en/job/cook/R-92903`])
+})
+
+test('a compressed list of jobs is opened', async () => {
+  const get = (async (u: string | URL | Request) => String(u).endsWith('.gz') ? new Response(gzipSync(map(`${AT}/job/cook/1001`))) : String(u).endsWith('robots.txt') ? new Response(`Sitemap: ${AT}/jobs.xml.gz`) : new Response('', { status: 404 })) as typeof fetch
+  assert.deepEqual((await siteLinks(get, 'jobs.bigdiner.com')).links, [`${AT}/job/cook/1001`])
 })

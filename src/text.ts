@@ -129,7 +129,7 @@ export const plain = (html: string): string => {
     .replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/^([-•●])\n+(?=[^\s\-•●])/gm, '$1 ').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-const PAY = /(?:US|CA|A)?([$£€])\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([kK])?(?:\s?(?:USD|CAD|GBP|EUR))?(?:\s?(?:-|–|—|to)\s?(?:(?:US|CA|A)?[$£€])?\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([kK])?)?/
+const PAY = /(?:US|CA|A)?([$£€])\s?(\d{1,3}(?:[,.]\d{3})+(?:\.\d{2}(?!\d))?|\d+(?:\.\d+)?)\s?([kK])?(?:\s?(?:USD|CAD|GBP|EUR))?(?:\s?(?:-|–|—|to)\s?(?:(?:US|CA|A)?[$£€])?\s?(\d{1,3}(?:[,.]\d{3})+(?:\.\d{2}(?!\d))?|\d+(?:\.\d+)?)\s?([kK])?)?/
 
 const SIGN: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR' }
 
@@ -149,7 +149,7 @@ export function readPay(words: string): Pay | null {
     const low = num(m[2]!, m[3] ?? (top !== undefined && num(m[2]!, undefined) < 1000 && m[5] ? 'k' : undefined))
     const high = top ?? low
     const near = text.slice(m.index, m.index + m[0].length + 24), before = text.slice(Math.max(0, m.index - 24), m.index)
-    if (high >= 20_000 && high <= 2_000_000) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'year' }
+    if (high >= 20_000 && high <= 2_000_000) return { min: Math.round(low), max: Math.round(high), currency: SIGN[m[1]!]!, per: 'year' }
     if (high >= 10 && high <= 600 && (/hour|\/\s?hr/i.test(near) || /hourly|per hour/i.test(before))) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'hour' }
   }
   return null
