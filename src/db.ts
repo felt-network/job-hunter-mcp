@@ -90,6 +90,8 @@ alter table tasks add column own text;
 alter table meetings add column own text;
 `, `
 alter table meetings add column by_hand text;
+`, `
+alter table jobs add column told text;
 `]
 
 export type Db = DatabaseSync

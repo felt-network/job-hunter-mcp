@@ -304,3 +304,14 @@ test('an agent given the person\'s own list says what it read, saves it when tol
   const id = hunt.allJobs()[0]!.id, late = (await say('log_event', { events: [{ job_id: id, kind: 'applied', text: 'You sent it in early February', at: '2026-02-05' }] })).text
   assert.doesNotMatch(late, /WITHOUT A YES|SAY IT ARRIVED/); assert.equal(hunt.openAsks().length, 0)
 })
+test('what was said in the person\'s name is kept, shown, and handed to whoever writes the notes', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id, told = [{ question: 'Why us?', answer: 'I like the frames.' }, { question: 'Desired salary', answer: '$60,000' }]
+  await assert.doesNotReject(async () => { assert.match((await say('log_event', { events: [{ job_id: id, kind: 'note', text: 'What you said', told }] })).text, /Nothing has gone to Acme yet/) })
+  hunt.setRules({ agent_applies: 'itself' })
+  assert.match((await say('log_event', { events: [{ job_id: id, kind: 'applied', text: 'Thank you for applying.' }] })).text, /CAN'T SEE WHAT YOU SAID FOR THEM/)
+  await say('log_event', { events: [{ job_id: id, kind: 'note', text: 'What went on the form', told }] })
+  assert.match((await say('find_jobs', { id })).text, /told on the form:\n- Desired salary: \$60,000\n- Why us\?: I like/)
+  const m = hunt.book({ title: 'Acme, call', starts: '2026-03-10T11:00', minutes: 30, who: 'agent', job_id: id })
+  assert.match((await say('book', { id: m.id })).text, /ALREADY BEEN TOLD[^]*Desired salary: \$60,000/)
+  assert.deepEqual(exportJson(hunt).jobs[0]!.told, told)
+})

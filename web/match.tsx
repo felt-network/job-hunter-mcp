@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { toldOf } from '../src/basics.ts'
 import type { Need } from '../src/hunt.ts'
 import { type Job, useAct } from './lib.ts'
 import { formData, Problem } from './ui.tsx'
@@ -23,4 +24,9 @@ export function Match({ j }: { j: Job }) {
       {met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></>}
     </div>
   )
+}
+
+export function Told({ j, open }: { j: Job, open?: boolean }) {
+  const told = toldOf(j)
+  return told.length === 0 ? null : <details class="told" open={open}><summary>What you told them</summary><dl class="right">{told.map(t => <div key={t.question}><dt>{t.question}</dt><dd>{t.answer}</dd></div>)}</dl></details>
 }

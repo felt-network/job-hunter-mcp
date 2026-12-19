@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { zoneDoubt } from './basics.ts'
+import { zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn, partOf } from './text.ts'
@@ -35,7 +35,7 @@ const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the bigg
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null, told: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
@@ -340,12 +340,14 @@ export class Hunt {
     return { verdict, reasons, same_posting: same, at_company: atCompany.filter(j => j.id !== same?.id).slice(0, 10) }
   }
 
-  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string, asked?: string, hear_by?: string }): { event: number, job: Job } {
+  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string, asked?: string, hear_by?: string, told?: Told[] }): { event: number, job: Job } {
     const job = this.job(e.job_id), zone = this.rules().time_zone
     const at = e.at ? parseWhen(e.at, zone).toISOString() : this.stamp()
     if (new Date(at).getTime() > this.clock().getTime() + 5 * 60_000) throw new Refusal(`${sayWhen(at, zone)} hasn't happened yet. log_event is for what has happened; book is for what will.`)
     if (e.text.trim() === '') throw new Refusal('Say what happened.')
     if (e.kind === 'note' && e.asked?.trim()) this.theyAsked(job.id, e.asked)
+    const told = (e.told ?? []).map(t => ({ question: t.question.trim(), answer: t.answer.trim() })).filter(t => t.question && t.answer)
+    if (told.length && e.kind !== 'applied' && !job.applied_at && job.stage !== 'applied') throw new Refusal(`Nothing has gone to ${job.company} yet.`, 'Log applied first, with told.')
     if (e.kind === 'applied') {
       if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
       if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
@@ -360,6 +362,7 @@ export class Hunt {
       if (e.kind === 'interviewed') this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, with_whom, alerts, state, made_at, cal_state, outcome, asked) values (?,?,?,'call',?,?,?,'[]','done',?,'none',?,?)`,
         `${randomUUID()}@job-hunter-mcp`, job.id, `${job.company}, call`, new Date(Date.parse(at) - 30 * 60_000).toISOString(), at, e.person ?? null, this.stamp(), e.text, asked || null)
       if (e.hear_by) this.hearBy(job.id, e.hear_by, at)
+      if (told.length) this.run('update jobs set told = ? where id = ?', JSON.stringify(told), job.id)
       if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
       const settled = e.kind === 'answered' || e.kind === 'interviewed' || (e.kind === 'note' && e.needs_reply === false)
@@ -384,7 +387,7 @@ export class Hunt {
     return inTx(this.db, () => {
       this.run('delete from events where id = ?', id)
       this.run(LAST_WORD, job.id)
-      if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null where id = ?', job.id)
+      if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null, told = null where id = ?', job.id)
       if (e.kind === 'interviewed') this.run(`delete from meetings where job_id = ? and ends = ? and state = 'done' and cal_state = 'none'`, job.id, e.at)
       if (e.kind === 'answered' || e.kind === 'interviewed' || e.kind === 'note') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
       if (STAGE_AFTER[e.kind]) this.run('update jobs set stage = ? where id = ?', this.jobEvents(job.id).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), job.id)

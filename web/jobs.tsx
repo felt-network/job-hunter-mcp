@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
 import { byDay, clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
-import { Match, needsOf } from './match.tsx'
+import { Match, needsOf, Told } from './match.tsx'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -146,6 +146,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       {j.hear_by && <p><b>They said you'd hear by {byDay(j.hear_by, s.now)}.</b></p>}
       <Verdict j={j} />
       <Match j={j} />
+      <Told j={j} open />
       {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
       {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>

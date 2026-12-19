@@ -77,3 +77,7 @@ export function zoneDoubt(zone: string, saved: Saved[], now: Date): { place: str
   return kept.length === 0 || kept.some(z => reads(z) === reads(zone)) ? null : { place, zone: kept[0]! }
 }
 export const STORY = 120
+
+export type Told = { question: string, answer: string }
+const FIRST_ASKED = /salary|compensation|\bpay\b|\brate\b|start date|when (can|could) you start|available to start|notice period|commut|relocat|on ?site|hybrid/i
+export const toldOf = (j: { told: string | null }): Told[] => (j.told === null ? [] : (JSON.parse(j.told) as Told[]).sort((a, b) => Number(FIRST_ASKED.test(b.question)) - Number(FIRST_ASKED.test(a.question))))

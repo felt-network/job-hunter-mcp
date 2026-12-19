@@ -1,7 +1,7 @@
 import { googleLink } from '../src/calendar/link.ts'
 import { useState } from 'preact/hooks'
 import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
-import { Match, needsOf } from './match.tsx'
+import { Match, needsOf, Told } from './match.tsx'
 import { type Bit, type Block, readNotes } from './notes.ts'
 import { Area, Copy, Field, filled, formData, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -25,7 +25,7 @@ export function Notes({ id, act, text }: { id: number, act: 'note_task' | 'chang
 
 export function TheyAsk({ id }: { id: number }) {
   const { data } = useData<{ job: Job }>(`/api/jobs/${id}`), needs = data ? needsOf(data.job) : [], open = needs.filter(n => n.must && !n.have).length
-  return data && needs.length > 0 ? <details><summary>What they ask for{open > 0 && `, ${count(open, 'thing')} you haven't covered`}</summary><Match j={data.job} /></details> : null
+  return data && <><Told j={data.job} />{needs.length > 0 && <details><summary>What they ask for{open > 0 && `, ${count(open, 'thing')} you haven't covered`}</summary><Match j={data.job} /></details>}</>
 }
 
 function ToGoogle({ m }: { m: Meeting }) {

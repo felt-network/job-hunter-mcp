@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { type AnyKind, FITS, LAST_WORD, needsOf, fitFrom, type Hunt, OPEN_STAGES, STAGES, type Stage } from './hunt.ts'
+import type { Told } from './basics.ts'
 import { inTx } from './db.ts'
 import { companyKey, fold, postingKey, readPay } from './text.ts'
 
@@ -9,7 +10,7 @@ const jobShape = z.object({
   company: z.string().min(1), role: z.string().min(1), url: z.url().optional(), source: z.string().optional(), place: z.string().optional(), remote: z.boolean().optional(),
   pay_min: z.number().optional(), pay_max: z.number().optional(), pay_currency: z.string().optional(), pay_per: z.enum(['year', 'hour']).optional(),
   fit: z.union([z.enum(FITS), z.number().transform(fitFrom)]).optional(), fit_why: z.string().optional(), needs: z.array(z.object({ ask: z.string(), have: z.string().nullable(), must: z.boolean(), fresh: z.boolean().optional() })).optional(), description: z.string().optional(), posted: iso.optional(), hear_by: z.iso.date().optional(),
-  added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
+  told: z.array(z.object({ question: z.string(), answer: z.string() })).optional(), added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
   events: z.array(z.object({ at: iso, kind: z.enum(KINDS), text: z.string(), person: z.string().optional(), who: z.string().optional(), needs_reply: z.boolean().optional(), settled: z.boolean().optional(), source_ref: z.string().optional() })).optional(),
 })
 export const fileShape = z.object({ jobs: z.array(jobShape), answers: z.array(z.object({ question: z.string(), answer: z.string(), private: z.boolean().optional(), said_by: z.string().optional() })).optional(), resume: z.object({ text: z.string(), at: iso, by: z.string() }).optional() })
@@ -38,6 +39,7 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import', look = 
       for (const e of events) event.run(id, e.at, e.at, e.kind, e.text, e.who ?? who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null, e.settled ? e.at : null)
       hunt.db.prepare(LAST_WORD).run(id)
       if (j.needs?.length) hunt.db.prepare('update jobs set needs = ? where id = ?').run(JSON.stringify(j.needs), id)
+      if (j.told?.length) hunt.db.prepare('update jobs set told = ? where id = ?').run(JSON.stringify(j.told), id)
       if (j.hear_by) hunt.db.prepare('update jobs set hear_by = ? where id = ?').run(j.hear_by, id)
       out.made++; out.stages[j.stage] = (out.stages[j.stage] ?? 0) + 1
     }
@@ -176,7 +178,7 @@ export function exportJson(hunt: Hunt): ImportFile {
   return {
     jobs: hunt.allJobs().map(j => ({
       company: j.company, role: j.role, url: opt(j.url), source: opt(j.source), place: opt(j.place), remote: j.remote === null ? undefined : j.remote === 1, pay_min: opt(j.pay_min), pay_max: opt(j.pay_max), pay_currency: opt(j.pay_currency), pay_per: opt(j.pay_per) as 'year' | 'hour' | undefined,
-      fit: opt(j.fit), fit_why: opt(j.fit_why), needs: j.needs === null ? undefined : needsOf(j), description: opt(j.description), posted: opt(j.posted), hear_by: opt(j.hear_by), added_at: j.added_at, applied_at: opt(j.applied_at), proof: opt(j.proof), stage: j.stage,
+      fit: opt(j.fit), fit_why: opt(j.fit_why), needs: j.needs === null ? undefined : needsOf(j), description: opt(j.description), posted: opt(j.posted), hear_by: opt(j.hear_by), told: j.told === null ? undefined : JSON.parse(j.told) as Told[], added_at: j.added_at, applied_at: opt(j.applied_at), proof: opt(j.proof), stage: j.stage,
       events: hunt.jobEvents(j.id).map(e => ({ at: e.at, kind: e.kind, text: e.text, person: opt(e.person), who: e.who, needs_reply: e.needs_reply === 1 && e.answered_at === null, settled: e.kind === 'reply' && e.answered_at !== null ? true : undefined, source_ref: opt(e.source_ref) })),
     })),
     answers: hunt.answers().map(a => ({ question: a.question, answer: a.answer, private: a.private === 1, said_by: a.said_by })),

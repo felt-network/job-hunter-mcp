@@ -1,7 +1,7 @@
 import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { missingBasics, basicRank } from './basics.ts'
+import { missingBasics, basicRank, toldOf } from './basics.ts'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
@@ -143,7 +143,7 @@ export function hunterServer(c: Context): McpServer {
   }, { readOnlyHint: true }, (a) => {
     if (a.id !== undefined) {
       const j = hunt.job(a.id), z0 = zone()
-      return [jobLine(j, z0), j.url, j.source ? `Found on ${j.source}` : null, j.fit_why ? `Why it fits: ${j.fit_why}` : null, j.needs ? `What they ask for:\n${list(needsOf(j).map(needLine), '')}` : null, j.proof ? `Proof it was sent: ${j.proof}` : null,
+      return [jobLine(j, z0), j.url, j.source ? `Found on ${j.source}` : null, j.fit_why ? `Why it fits: ${j.fit_why}` : null, j.needs ? `What they ask for:\n${list(needsOf(j).map(needLine), '')}` : null, j.proof ? `Proof it was sent: ${j.proof}` : null, j.told ? `What they were told on the form:\n${list(toldOf(j).map(t => `${t.question}: ${t.answer}`), '')}` : null,
         `History:\n${list(hunt.jobEvents(j.id).map(e => `entry #${e.id}, ${sayWhen(e.at, z0)}, ${e.kind}${e.person ? ` (${e.person})` : ''}: ${e.text}${e.needs_reply && !e.answered_at ? ' [WAITING FOR AN ANSWER]' : ''}`), 'nothing yet')}`,
         hunt.jobMeetings(j.id).length ? `Meetings:\n${list(hunt.jobMeetings(j.id).map(m => `${meetingLine(m, z0)}${m.link ? `, ${m.link}` : ''}${m.outcome ? `. ${m.outcome}` : ''}${m.asked ? `. They asked: ${m.asked}` : ''}`), '')}` : null,
         j.description ? theirs(j.description) : null].filter(Boolean).join('\n\n')
@@ -233,6 +233,7 @@ export function hunterServer(c: Context): McpServer {
       needs_reply: z.boolean().optional().describe('reply: always say. true if they are waiting for an answer, false if it needs none. note: settles the last message from them that today asks about'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
       asked: z.string().optional().describe('interviewed, or note when the interview is already logged: the questions the person was asked, one on each line, and which they found hard. The notes for their next interview are made from these'), hear_by: z.string().optional().describe('The day they said they\'d answer by, like 2026-03-06. Nobody is nudged before it, and today says so if it passes in silence'),
       to_do: z.object({ what: z.string().describe('In a few words: Record the video interview'), due: z.string().optional().describe('2026-03-04T17:00 in the person\'s time zone, or just the day'), minutes: z.number().int().optional().describe('How long it takes, if they said'), link: z.string().url().optional() }).optional().describe('When they want something only the person can do: a recorded interview, a test, a take-home, references. It goes on their dashboard with the deadline. Writing back does not settle it. It is their card for it, so don\'t ask for the same thing again with ask_person'), to_do_done: z.number().int().optional().describe('The task number, once the person has done it'),
+      told: z.array(z.object({ question: z.string(), answer: z.string() })).max(60).optional().describe('applied: what you said in their name, word for word. Every question you answered about them, pay, start date and place included, and any letter as "Cover letter". Leave out name, contact details, and race, sex, disability and veteran questions. They read it when the company phones. With note: the same, for one already logged'),
     })).max(100),
     mailbox_read: z.boolean().optional().describe('true when you have just gone through their mailbox back to the last time, and events is everything in it that was missing. If nothing was, send events empty'),
   }, {}, ({ events, mailbox_read }) => {
@@ -247,7 +248,8 @@ export function hunterServer(c: Context): McpServer {
       if (unasked) hunt.sentUnasked(a.job_id)
       const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : null
       if (to_do_done !== undefined) hunt.settleTask(to_do_done, 'done', who)
-      return `Logged. ${jobLine(r.job, zone())}${a.kind === 'applied' && !before && !saysItArrived(a.text) ? '\nTHAT DOESN\'T SAY IT ARRIVED. Look at the page again. If it says they got the application, log a receipt with its words. If it doesn\'t, the form may not have gone.' : ''}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${a.kind === 'interviewed' && !a.asked ? '\nWhat did they ask? Find out while it is fresh, then use book with the meeting\'s id, went and asked.' : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
+      const silent = a.kind === 'applied' && !before && !a.told?.length && hunt.rules().agent_applies !== 'never'
+      return `Logged. ${jobLine(r.job, zone())}${silent ? `\nTHEY CAN\'T SEE WHAT YOU SAID FOR THEM. If the form asked anything about them, or you wrote a letter, log a note on job #${a.job_id} with told: each question and the words you put.` : ''}${a.kind === 'applied' && !before && !saysItArrived(a.text) ? '\nTHAT DOESN\'T SAY IT ARRIVED. Look at the page again. If it says they got the application, log a receipt with its words. If it doesn\'t, the form may not have gone.' : ''}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${a.kind === 'interviewed' && !a.asked ? '\nWhat did they ask? Find out while it is fresh, then use book with the meeting\'s id, went and asked.' : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
     }
     const out = events.map((e) => { try { return { ok: true, line: one(e) } } catch (x) { if (x instanceof Refusal) return { ok: false, line: `NOT LOGGED, job #${e.job_id}, ${e.kind}: ${[x.message, x.next].filter(Boolean).join(' ')}` }; throw x } })
     if (out.length && !out.some(o => o.ok)) throw new Refusal(out.map(o => o.line.replace(/^NOT LOGGED, /, '')).join('\n'))
@@ -345,6 +347,7 @@ const unkept = (prep: string): string => {
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
+      job?.told ? `WHAT THIS COMPANY HAS ALREADY BEEN TOLD, on the form. They have it in front of them, so the notes must agree with it, and anything that has changed since needs a line:\n${list(toldOf(job).map(t => `${t.question}: ${clip(t.answer, 600)}`), '')}` : null,
       job?.needs ? `WHERE THEY MATCH. Expect questions about the gaps, so give each one an honest line:\n${list(needsOf(job).map(needLine), '')}` : null,
       job?.description ? theirs(job.description) : job ? 'The posting\'s text isn\'t saved and can\'t be read from here. Find it on the company\'s site or in what the recruiter sent, and save it with save_jobs, description.' : null].filter(Boolean).join('\n\n')
   }
@@ -454,4 +457,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.34.0'
+export const VERSION = '0.35.0'
