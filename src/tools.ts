@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { addBoards, boards, dropBoard, matchForm, readForm, scan } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
-import { type Answer, EVENT_KINDS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
+import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { likeness, postingOf } from './text.ts'
@@ -35,7 +35,8 @@ const pay = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>): 
   const range = [...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('-')
   return `${range}${j.pay_currency ? ` ${j.pay_currency}` : ''}${j.pay_per === 'hour' ? ' an hour' : ''}`
 }
-const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.role}`, j.stage, j.applied_at ? `applied ${sayDay(j.applied_at, zone)}` : null, pay(j), j.place, j.fit !== null ? `fit ${j.fit}` : null].filter(Boolean).join(' · ')
+const FIT_NAME: Record<Fit, string> = { strong: 'strong fit', good: 'good fit', stretch: 'a stretch' }
+const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.role}`, j.stage, j.applied_at ? `applied ${sayDay(j.applied_at, zone)}` : null, pay(j), j.place, j.fit !== null ? FIT_NAME[j.fit] : null].filter(Boolean).join(' · ')
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? '' : ` (${m.state})`}`
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
@@ -121,7 +122,7 @@ export function hunterServer(c: Context): McpServer {
   const jobFields = {
     url: z.string().url().optional().describe('The posting itself, not a search page'), source: z.string().optional().describe('Where it was found, in a word or two, the same way each time: LinkedIn, Company site, Referral'), place: z.string().optional(), remote: z.boolean().optional(),
     pay_min: z.number().int().optional(), pay_max: z.number().int().optional(), pay_currency: z.string().length(3).optional().describe('USD, EUR'), pay_per: z.enum(['year', 'hour']).optional(),
-    fit: z.number().int().min(0).max(100).optional().describe('How well it fits this person, 0 to 100, after reading the whole posting'), fit_why: z.string().optional().describe('One plain sentence the person will read: why it fits, and the biggest gap'), description: z.string().optional().describe('The posting\'s text, kept because postings disappear'),
+    fit: z.enum(FITS).optional().describe('After reading the whole posting. strong: they meet every must-have, and it is what they said they want. good: they meet most of them. stretch: a must-have is missing, or it isn\'t quite what they asked for. Needs fit_why'), fit_why: z.string().optional().describe('One plain sentence the person will read: why it fits, and the biggest gap'), description: z.string().optional().describe('The posting\'s text, kept because postings disappear'),
   }
   tool('save_jobs', 'Save jobs', 'Put jobs into the hunt, or change ones that are there. Saving a posting twice keeps the first. This does not record that you applied: use log_event for that.', {
     jobs: z.array(z.object({ id: z.number().int().optional().describe('Only to change a job that is already saved'), company: z.string().optional().describe('Needed for a new job'), role: z.string().optional().describe('Needed for a new job. The title as posted'), ...jobFields })).min(1).max(100),

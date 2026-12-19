@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { clock, count, daysSince, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, useAct, useData, without } from './lib.ts'
+import { clock, count, daysSince, FIT_NAME, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, useAct, useData, without } from './lib.ts'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -31,7 +31,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
     const m = next.get(j.id)
     if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
     if (j.stage === 'applied' && j.applied_at && i && tab !== 'quiet') return <WaitBar sent={j.applied_at} now={s.now} half={i.curve.half} quiet={i.quiet_after} />
-    return <>{asked.has(j.id) ? <span class="tag you">Needs your answer</span> : (text || tab === 'ended' || j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && `${j.fit}% fit` : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
+    return <>{asked.has(j.id) ? <span class="tag you">Needs your answer</span> : (text || tab === 'ended' || j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b> : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
   return (
     <main>
@@ -46,6 +46,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
             <span class="who"><b>{j.company}</b><span>{j.role}</span></span>
             <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}</span>
             <span class="state">{state(j)}</span>
+            {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
           </a></li>))}</ul></section>)
       )}
       {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
@@ -71,17 +72,17 @@ export function JobSheet({ id, now, onClose, onOther }: { id: number, now: strin
   if (!data || data.job.id !== id) return null
   const { job: j, events, others } = data
   if (mode === 'book') return <NewMeeting job={j} onClose={() => setMode('read')} />
-  const facts = [payText(j), j.place, j.source && `found on ${j.source}`, j.fit !== null && `${j.fit}% fit`].filter(Boolean).join(', ')
+  const facts = [payText(j), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
   return (
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}</p>
-      {j.fit_why && <p>{j.fit_why}</p>}
+      {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>
       {mode === 'log' && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('log', { job_id: id, kind: d.kind, text: d.text }).then((r) => { if (r) setMode('read') }) }}>
         <Pick label="What happened" name="kind" options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', 'I applied']] as [string, string][]), ['reply', 'They wrote to me'], ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone'], ...(j.applied_at ? [] : [['skipped', 'I don\'t want this one']] as [string, string][])]} />
         <Area label="In a line or two" name="text" required rows={2} /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
       <h3>The story so far</h3>
-      <ol class="story">{[...events].reverse().map(e => <li class={`k-${e.kind}`}><p><b>{SAY[e.kind]}</b>{e.person && `, ${e.person}`}{e.needs_reply === 1 && !e.answered_at && <span class="tag you">waiting {since(e.at, now)}</span>}</p>{e.text && <p>{without(e.text, j.company)}</p>}<p class="fine">{shortDay(e.at)}, {clock(e.at)}, written down by {BY[e.who] ?? e.who}{LOGGED.has(e.kind) && <> <button class="link" disabled={busy} onClick={() => setSure(sure === e.id ? null : e.id)}>That's wrong</button></>}</p>{sure === e.id && <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('take_back', { id: e.id }).then((r) => { if (r) setSure(null) }) }}>Remove this entry</button><button onClick={() => setSure(null)}>Keep it</button></div>}</li>)}</ol>{mode === 'read' && <Problem>{problem}</Problem>}
+      <ol class="story">{[...events].reverse().map(e => <li class={`k-${e.kind}`}><p><b>{SAY[e.kind]}</b>{e.person && `, ${e.person}`}{e.needs_reply === 1 && !e.answered_at && <span class="tag you">waiting {since(e.at, now)}</span>}</p>{e.text && !(e.kind === 'saved' && (e.text === j.fit_why || e.text === 'Saved')) && <p>{without(e.text, j.company)}</p>}<p class="fine">{shortDay(e.at)}, {clock(e.at)}, written down by {BY[e.who] ?? e.who}{LOGGED.has(e.kind) && <> <button class="link" disabled={busy} onClick={() => setSure(sure === e.id ? null : e.id)}>That's wrong</button></>}</p>{sure === e.id && <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('take_back', { id: e.id }).then((r) => { if (r) setSure(null) }) }}>Remove this entry</button><button onClick={() => setSure(null)}>Keep it</button></div>}</li>)}</ol>{mode === 'read' && <Problem>{problem}</Problem>}
       {others.length > 0 && <><h3>Also at {j.company}</h3><ul class="then">{others.map(o => <li><button class="link" onClick={() => onOther(o.id)}>{o.role}</button><span>{STAGE_NAME[o.stage]}</span></li>)}</ul></>}
       {j.description && <details><summary>The posting, as it was when it was saved</summary><div class="posting">{j.description}</div></details>}
       <p class="fine">{count(events.length, 'entry', 'entries')}. Job #{j.id}, if you want to tell your agent about it.</p>

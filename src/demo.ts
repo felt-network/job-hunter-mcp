@@ -1,4 +1,4 @@
-import type { Hunt } from './hunt.ts'
+import type { Fit, Hunt } from './hunt.ts'
 import { type ImportFile, importData } from './import.ts'
 import { sameHours } from './rules.ts'
 import { addDays, localDate, localTime, wallToUtc, weekday } from './time.ts'
@@ -56,10 +56,10 @@ export function fillDemo(hunt: Hunt): void {
   const ferry = star('Ferrywell', 'Design Lead, Patient Apps', { applied_at: ago(24 * 9), proof: 'The page said "Application sent."', stage: 'interviewing', fit: 94, fit_why: 'You led the same kind of booking redesign at your last job. They want someone in Chicago one week a quarter.', events: [{ at: ago(24 * 5), kind: 'reply', text: 'Priya loved the clinic booking project and wants a portfolio review with the team.', person: 'Priya Raman, Head of Design', who: 'agent' }] })
   const lumen = star('Lumenfield', 'Senior Product Designer', { applied_at: ago(24 * 6), proof: 'The page said "Thanks, Maya. We have your application."', stage: 'talking', fit: 88, source: 'Referral', events: [{ at: ago(5), kind: 'reply', text: '"Are you free for a 45 minute video call next week? Afternoons are best for us."', person: 'Tom Okafor, Recruiter', needs_reply: true, who: 'agent' }] })
   const tern = star('Ternwick', 'Service Designer', { applied_at: ago(24 * 12), proof: 'The page said "Submitted."', stage: 'interviewing', fit: 81, events: [{ at: ago(24 * 8), kind: 'reply', text: 'Invited you to a first call.', person: 'Ines Duarte', who: 'agent' }] })
-  const save = (company: string, role: string, fit: number, fit_why: string, max: number, place = 'Remote, United States') => hunt.saveJob({ company, role, fit, fit_why, pay_min: max - 30_000, pay_max: max, pay_currency: 'USD', pay_per: 'year', place, remote: place.startsWith('Remote'), source: 'Company site' }, 'agent', ago(3)).job.id
-  const moss = save('Mossgate', 'Senior Product Designer, Onboarding', 91, 'Onboarding is what you have done most, and the team is four people. They ask for some motion design, which you have less of.', 165_000)
-  save('Halyard', 'Design Lead', 84, 'A first design lead at a 40-person company. Pay is at the top of your range.', 180_000, 'Chicago, IL')
-  const two = [save('Cloverleaf', 'Senior Product Designer', 79, 'Good match on the work. The form wants a portfolio link that opens without a password.', 150_000), save('Saddleback', 'Service Designer', 76, 'Public transit. You said you would like something civic.', 138_000)]
+  const save = (company: string, role: string, fit: Fit, fit_why: string, max: number, place = 'Remote, United States') => hunt.saveJob({ company, role, fit, fit_why, pay_min: max - 30_000, pay_max: max, pay_currency: 'USD', pay_per: 'year', place, remote: place.startsWith('Remote'), source: 'Company site' }, 'agent', ago(3)).job.id
+  const moss = save('Mossgate', 'Senior Product Designer, Onboarding', 'strong', 'Onboarding is what you have done most, and the team is four people. They ask for some motion design, which you have less of.', 165_000)
+  save('Halyard', 'Design Lead', 'stretch', 'They want a first design lead, and you would be the only designer, which you said you would rather not. Pay is at the top of your range.', 180_000, 'Chicago, IL')
+  const two = [save('Cloverleaf', 'Senior Product Designer', 'good', 'Good match on the work. The form wants a portfolio link that opens without a password.', 150_000), save('Saddleback', 'Service Designer', 'good', 'Public transit. You said you would like something civic.', 138_000)]
   hunt.askApproval(moss)
   hunt.ask({ question: 'Which portfolio link should go on these forms?', why: 'The one you saved, example.com/maya, asks for a password. Both forms want one that opens by itself.', jobs: two })
   hunt.ask({ question: 'Would you travel about one week a quarter?', why: 'Ferrywell asked before the portfolio review.', choices: ['Yes', 'No'], jobs: [ferry] })

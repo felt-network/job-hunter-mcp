@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { Ask, Answer, Busy, Hold, HuntEvent, Job, Meeting, Stage, Tab } from '../src/hunt.ts'
+import type { Ask, Answer, Busy, Fit, Hold, HuntEvent, Job, Meeting, Stage, Tab } from '../src/hunt.ts'
 import type { Insights } from '../src/insights.ts'
 import type { Rules } from '../src/rules.ts'
 
@@ -85,6 +85,7 @@ export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'p
   const n = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}K` : String(x))
   return `${sign}${[...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('–')}${j.pay_per === 'hour' ? ' an hour' : ''}`
 }
+export const FIT_NAME: Record<Fit, string> = { strong: 'Strong fit', good: 'Good fit', stretch: 'A stretch' }
 export const STAGE_NAME: Record<Stage, string> = { saved: 'Saved', applied: 'Waiting', talking: 'Talking', interviewing: 'Interviewing', offer: 'Offer', accepted: 'Accepted', rejected: 'They said no', withdrawn: 'You pulled out', closed: 'Posting closed', skipped: 'Skipped' }
 export const without = (text: string, company: string | null): string => { if (!company || !text.toLowerCase().startsWith(company.toLowerCase())) return text; const rest = text.slice(company.length).replace(/^[\s,:]+/, ''); return rest === '' ? text : rest[0]!.toUpperCase() + rest.slice(1) }
 export const go = (to: string): void => { location.hash = to }

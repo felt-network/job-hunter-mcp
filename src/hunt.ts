@@ -13,9 +13,14 @@ export const EVENT_KINDS = ['applied', 'receipt', 'reply', 'answered', 'follow_u
 export type EventKind = typeof EVENT_KINDS[number]
 export type AnyKind = EventKind | 'saved' | 'booked' | 'moved' | 'cancelled' | 'missed'
 
+export const FITS = ['strong', 'good', 'stretch'] as const
+export type Fit = typeof FITS[number]
+export const fitFrom = (score: number): Fit => (score >= 85 ? 'strong' : score >= 70 ? 'good' : 'stretch')
+const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
+
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
-  remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: number | null,
+  remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
   fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
@@ -34,7 +39,7 @@ export type Tab = typeof TABS[number]
 
 export type NewJob = {
   company: string, role: string, url?: string, source?: string, place?: string, remote?: boolean, pay_min?: number, pay_max?: number, pay_currency?: string, pay_per?: 'year' | 'hour',
-  fit?: number, fit_why?: string, description?: string,
+  fit?: Fit, fit_why?: string, description?: string,
 }
 export type Check = { verdict: 'go' | 'ask' | 'stop', reasons: string[], same_posting: Job | null, at_company: Job[] }
 
@@ -130,12 +135,13 @@ export class Hunt {
     const sql = where.length ? ` where ${where.join(' and ')}` : ''
     const total = this.one<{ n: number }>(`select count(*) n from jobs${sql}`, ...args)!.n
     const nearest = `(select min(m.starts) from meetings m where m.job_id = jobs.id and m.state = 'booked' and m.ends > ?)`, now = this.stamp()
-    const [order, by]: [string, string[]] = q.tab ? [`${nearest} is null, ${nearest}, case stage when 'offer' then 0 when 'interviewing' then 1 when 'talking' then 1 when 'saved' then 2 else 3 end, case when stage = 'saved' then fit end desc, `, [now, now]] : ['', []]
+    const [order, by]: [string, string[]] = q.tab ? [`${nearest} is null, ${nearest}, case stage when 'offer' then 0 when 'interviewing' then 1 when 'talking' then 1 when 'saved' then 2 else 3 end, case when stage = 'saved' then case fit when 'strong' then 0 when 'good' then 1 when 'stretch' then 3 else 2 end end, `, [now, now]] : ['', []]
     return { total, rows: this.all(`select * from jobs${sql} order by ${order}last_at desc, id desc limit ? offset ?`, ...args, ...by, q.limit ?? 50, q.offset ?? 0) }
   }
 
   saveJob(n: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {
     if (n.company.trim() === '' || n.role.trim() === '') throw new Refusal('A job needs a company and a role.')
+    if (n.fit && !n.fit_why?.trim()) throw new Refusal(NO_WHY)
     const key = n.url ? postingKey(n.url) : null
     const known = key ? this.one<Job>('select * from jobs where posting_key = ?', key) : undefined
     if (known) return { job: known, made: false }
@@ -154,7 +160,8 @@ export class Hunt {
   }
 
   changeJob(id: number, change: Partial<NewJob>): Job {
-    this.job(id)
+    const before = this.job(id)
+    if (change.fit && !(change.fit_why ?? before.fit_why)?.trim()) throw new Refusal(NO_WHY)
     const cols: Record<string, string | number | null> = {}
     for (const [k, v] of Object.entries(change)) if (v !== undefined) cols[k] = typeof v === 'boolean' ? Number(v) : v as string | number
     if (change.company) cols.company_key = companyKey(change.company)

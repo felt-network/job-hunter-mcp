@@ -15,7 +15,7 @@ function First({ title, titles }: { title: string, titles: string[] }) {
 function finding(i: Insights): [string, string | null, string | null] {
   const calls = i.rates.groups.flatMap(g => g.rates.map(r => ({ ...r, by: g.by }))), all = i.rates.overall
   const best = calls.filter(r => r.call === 'better').sort((a, b) => b.low - a.low)[0], worst = calls.filter(r => r.call === 'worse').sort((a, b) => a.high - b.high)[0]
-  const name = (r: typeof calls[number]) => (r.by === 'Title' ? (r.label === 'Other titles' ? 'Titles outside your list' : `${r.label} roles`) : r.by === 'Where you found it' ? `Jobs from ${/^linkedin/i.test(r.label) ? 'LinkedIn' : r.label.toLowerCase()}` : r.by === 'Pay' ? `Jobs where pay ${r.label.toLowerCase()}` : `${r.label} jobs`)
+  const name = (r: typeof calls[number]) => (r.by === 'Title' ? (r.label === 'Other titles' ? 'Titles outside your list' : `${r.label} roles`) : r.by === 'Where you found it' ? `Jobs from ${/^linkedin/i.test(r.label) ? 'LinkedIn' : r.label.toLowerCase()}` : r.by === 'Pay' ? `Jobs where pay ${r.label.toLowerCase()}` : r.by.startsWith('Your agent') ? `Jobs your agent called ${r.label === 'A stretch' ? 'a stretch' : `a ${r.label.toLowerCase()}`}` : `${r.label} jobs`)
   const against = (r: typeof calls[number]) => `A person wrote back on ${r.hits} of ${r.n.toLocaleString()}, against ${(all.hits - r.hits).toLocaleString()} of ${(all.n - r.n).toLocaleString()} for everything else.`
   if (best) return [`${name(best)} are working best.`, `${against(best)} Send more of those.`, best.by === 'Title' && best.label !== 'Other titles' ? best.label : null]
   if (worst) return [`${name(worst)} aren't working.`, `${against(worst)} Put the time somewhere else.`, null]

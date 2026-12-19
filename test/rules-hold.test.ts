@@ -131,7 +131,7 @@ test('taking back an answer makes the person owed one again, and what the app wr
 })
 test('open jobs come nearest interview first, then talking, then the best fit, then the ones still waiting', () => {
   const { hunt } = aHunt()
-  for (const [company, fit] of [['Best', 91], ['Worst', 60]] as const) hunt.saveJob({ company, role: 'Engineer', fit }, 'agent')
+  for (const [company, fit] of [['Best', 'strong'], ['Worst', 'stretch']] as const) hunt.saveJob({ company, role: 'Engineer', fit, fit_why: 'Because.' }, 'agent')
   sent(hunt, 'Waiting', 'Engineer')
   const later = sent(hunt, 'Later', 'Engineer'), sooner = sent(hunt, 'Sooner', 'Engineer'), talking = sent(hunt, 'Talking', 'Engineer')
   hunt.book({ title: 'Sooner', starts: '2026-03-06T11:00', minutes: 30, who: 'agent', job_id: sooner.id })

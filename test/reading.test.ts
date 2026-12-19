@@ -81,11 +81,19 @@ test('a career-ops table comes in with its scores and links', () => {
 })
 test('everything exported comes back the same', () => {
   const { hunt } = aHunt(), other = aHunt().hunt
-  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY, fit: 80 }, 'agent')
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY, fit: 'good', fit_why: 'They want your kind of work.' }, 'agent')
   hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
   hunt.log({ job_id: job.id, kind: 'reply', text: 'Hello', who: 'agent', person: 'Ana', needs_reply: true })
   hunt.saveAnswer({ question: 'Phone', answer: '555', said_by: 'you', private: true })
   importData(other, JSON.parse(JSON.stringify(exportJson(hunt))))
   assert.deepEqual(exportJson(other), exportJson(hunt))
   assert.equal(other.owedReplies().length, 1)
+})
+test('a fit has to come with its reason, and old scores become words', () => {
+  const { hunt } = aHunt()
+  assert.throws(() => hunt.saveJob({ company: 'Acme', role: 'Engineer', fit: 'strong' }, 'agent'), /needs fit_why/)
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
+  assert.throws(() => hunt.changeJob(job.id, { fit: 'good' }), /needs fit_why/)
+  importData(hunt, { jobs: [['A', 91], ['B', 84], ['C', 40]].map(([company, fit]) => ({ company: company as string, role: 'X', stage: 'saved' as const, fit: fit as number })) })
+  assert.deepEqual(['A', 'B', 'C'].map(c => hunt.jobs({ text: c }).rows.find(j => j.company === c)!.fit), ['strong', 'good', 'stretch'])
 })

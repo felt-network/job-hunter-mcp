@@ -52,7 +52,12 @@ update asks set kind = 'sent_unasked' where choices = '["That''s fine","Always a
   if (!row) return
   const { meet_from, meet_until, meet_days, ...rules } = JSON.parse(row.value)
   db.prepare('update settings set value = ? where key = ?').run(JSON.stringify({ ...rules, hours: sameHours(meet_days, meet_from, meet_until) }), 'rules')
-}]
+}, `
+alter table jobs rename column fit to score;
+alter table jobs add column fit text;
+update jobs set fit = case when score >= 85 then 'strong' when score >= 70 then 'good' else 'stretch' end where score is not null;
+alter table jobs drop column score;
+`]
 
 export type Db = DatabaseSync
 

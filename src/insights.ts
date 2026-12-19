@@ -1,4 +1,4 @@
-import type { Hunt, HuntEvent, Job } from './hunt.ts'
+import type { Fit, Hunt, HuntEvent, Job } from './hunt.ts'
 import { fold, titleAt } from './text.ts'
 import { addDays, localDate, weekday } from './time.ts'
 
@@ -6,6 +6,7 @@ export type Outcome = { job: Job, sent: string, heard: string | null, forward: s
 export type Rate = { label: string, n: number, hits: number, rate: number, low: number, high: number, call: 'better' | 'worse' | 'same' | 'few' }
 export type Curve = { points: { day: number, share: number }[], half: number | null, three_quarters: number | null, most: number | null, replies: number, sent: number, reach: number }
 
+const FIT_NAME: Record<Fit, string> = { strong: 'Strong fit', good: 'Good fit', stretch: 'A stretch' }
 const HEARD = new Set(['reply', 'rejected', 'booked', 'interviewed', 'offer', 'accepted'])
 const FORWARD = new Set(['reply', 'booked', 'interviewed', 'offer', 'accepted'])
 const MEET = new Set(['booked', 'interviewed'])
@@ -77,17 +78,18 @@ export function ratesBy(rows: Outcome[], now: Date, titles: string[], window: nu
     return { label, n: list.length, hits, rate: list.length ? hits / list.length : 0, low, high, call: list.length < FEW || base === undefined ? 'few' : sureLow > base ? 'better' : sureHigh < base ? 'worse' : 'same' }
   }
   const overall = rate('All applications', old), base = overall.rate
-  const group = (by: string, of: (j: Job) => string | null) => {
+  const group = (by: string, of: (j: Job) => string | null, order?: string[]) => {
     const sets = new Map<string, Outcome[]>()
     for (const o of old) { const k = of(o.job); if (k === null) continue; const l = sets.get(k); if (l) l.push(o); else sets.set(k, [o]) }
     const all = [...sets].map(([label, list]) => rate(label, list, base)).sort((a, b) => b.n - a.n)
-    const rates = all.slice(0, 8).sort((a, b) => Number(a.call === 'few') - Number(b.call === 'few') || b.rate - a.rate)
+    const rates = order ? all.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label)) : all.slice(0, 8).sort((a, b) => Number(a.call === 'few') - Number(b.call === 'few') || b.rate - a.rate)
     return { by, rates }
   }
   const groups = [
     ...(titles.length ? [group('Title', j => titleGroup(j.role, titles))] : []),
     group('Where you found it', j => j.source),
     group('Pay', payBand),
+    group('Your agent\'s own judgment', j => (j.fit === null ? null : FIT_NAME[j.fit]), Object.values(FIT_NAME)),
     group('Remote', j => (j.remote === null ? null : j.remote ? 'Remote' : 'Not remote')),
   ].filter(g => g.rates.length > 1)
   return { window, old: old.length, overall: { ...overall, call: old.length < FEW ? 'few' : 'same' }, groups }
