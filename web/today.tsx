@@ -13,7 +13,7 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
     <li class="ask reply">
       <h3>{a.question}</h3>
       {owed && <><p class="fine">{a.to_whom} wrote {since(owed.at, s.now) === 'just now' ? 'just now' : `${since(owed.at, s.now)} ago`}</p><blockquote>{owed.text}</blockquote></>}
-      <form onSubmit={(e) => { e.preventDefault(); void run('answer_ask', { id: a.id, answer: words }).then((r) => { if (r) onDone({ id: a.id, question: `Your reply to ${a.to_whom} is approved.`, answer: 'Your agent sends it next time it runs.' }) }) }}>
+      <form onSubmit={(e) => { e.preventDefault(); void run('answer_ask', { id: a.id, answer: words }).then((r) => { if (r) onDone({ id: a.id, question: `Your reply to ${a.to_whom} is approved.`, answer: `Your agent sends it when you next talk to it.${owed ? ' If it hasn\'t gone in a day, it comes back here.' : ''}` }) }) }}>
         <label for={`r${a.id}`}>Your reply. Change anything you like.</label>
         <textarea ref={box} id={`r${a.id}`} rows={3} value={words} onInput={e => setWords(e.currentTarget.value)} required />
         <div class="row"><button class="ink" disabled={busy}>Send it</button><button type="button" disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>Don't send</button><a class="button plain" href={`#/jobs/${job.id}`}>See the job</a></div>
@@ -93,6 +93,21 @@ function Late({ o, s }: { o: State['owed'][number], s: State }) {
   )
 }
 
+const zoneName = (zone: string): string => new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName')!.value.toLowerCase().replace(/^./, c => c.toUpperCase())
+function ZoneDoubt({ place, zone, s }: { place: string, zone: string, s: State }) {
+  const { run, busy, problem } = useAct(), say = (time_zone: string) => { void run('rules', { time_zone }) }
+  return <li class="ask"><h3>Which time do you keep?</h3><p>You live in {place}, but your times are set to {zoneName(s.rules.time_zone)}. Every time here, and every time offered to someone, goes by this.</p><div class="row"><button disabled={busy} onClick={() => say(zone)}>{zoneName(zone)}</button><button disabled={busy} onClick={() => say(s.rules.time_zone)}>{zoneName(s.rules.time_zone)}</button><a class="button plain" href="#/setup/rules">Another</a></div><Problem>{problem}</Problem></li>
+}
+
+function Unsettled({ s }: { s: State }) {
+  const { run, busy, problem } = useAct(), say = (id: number, how: string) => { void run('settle_reply', { id, how }) }, one = s.unsettled.length === 1
+  return (
+    <li class="ask"><h3>{one ? `Did you answer ${s.unsettled[0]!.job.company}?` : 'Did you answer these people?'}</h3><p>They wrote last, and nothing here says anyone wrote back.</p>
+      <ul class="unsettled">{s.unsettled.slice(0, 3).map(e => <li key={e.id}><p><a href={`#/jobs/${e.job.id}`}>{e.job.company}</a> <span class="mute">{since(e.at, s.now)} ago</span></p><p>{e.person && `${e.person}: `}{e.text}</p><div class="row"><button disabled={busy} onClick={() => say(e.id, 'answered')}>I answered</button><button disabled={busy} onClick={() => say(e.id, 'waiting')}>Not yet</button><button class="plain" disabled={busy} onClick={() => say(e.id, 'nothing')}>No need</button></div></li>)}</ul>
+      {s.unsettled.length > 3 && <p class="fine">Then {s.unsettled.length - 3} more.</p>}<Problem>{problem}</Problem></li>
+  )
+}
+
 const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'Receipt', reply: 'Reply', answered: 'Answered', follow_up: 'Nudged', interviewed: 'Interviewed', offer: 'Offer', accepted: 'Accepted', rejected: 'No', withdrawn: 'Pulled out', closed: 'Closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
 
 function Feed({ s }: { s: State }) {
@@ -113,17 +128,18 @@ const SILENT = 10
 function InPlay({ s }: { s: State }) {
   const talking = useData<{ rows: Job[], total: number }>('/api/jobs?tab=talking'), meeting = useData<{ rows: Job[], total: number }>('/api/jobs?tab=interviewing'), offer = useData<{ rows: Job[], total: number }>('/api/jobs?tab=offer')
   if (!talking.data || !meeting.data || !offer.data) return null
-  const owed = new Map(s.owed.map(o => [o.job.id, o])), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m])), task = new Map([...s.tasks].reverse().map(t => [t.job.id, t]))
+  const owed = new Map(s.owed.map(o => [o.job.id, o])), asked = new Set(s.unsettled.map(e => e.job.id)), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m])), task = new Map([...s.tasks].reverse().map(t => [t.job.id, t]))
   const turn = (j: Job) => (owed.has(j.id) || task.has(j.id) ? 0 : next.has(j.id) ? 1 : 2), soonest = (j: Job) => owed.get(j.id)?.at ?? task.get(j.id)?.due ?? next.get(j.id)?.starts ?? ''
   const all = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => turn(a) - turn(b) || soonest(a).localeCompare(soonest(b)) || b.last_at.localeCompare(a.last_at))
-  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && daysSince(j.last_at, s.now) >= SILENT), rows = all.filter(j => !silent.includes(j))
+  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && !asked.has(j.id) && daysSince(j.last_at, s.now) >= SILENT), rows = all.filter(j => !silent.includes(j))
   if (all.length === 0) return null
   const where = (j: Job) => {
     const o = owed.get(j.id), m = next.get(j.id), t = task.get(j.id)
-    if (going.has(j.id)) return <span class="mute">Your reply is about to go out</span>
+    if (going.has(j.id)) return <span class="mute">Approved, not sent yet</span>
     if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
     if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${dayWord(t.due, s.now)}` : 'Yours to do'}</b>
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
+    if (asked.has(j.id)) return <b>They wrote last, {since(j.last_at, s.now)} ago</b>
     return <span class="mute">Their turn, {since(j.last_at, s.now)}</span>
   }
   return (
@@ -195,7 +211,7 @@ export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
   return (!sending && s.rules.agent_replies === 'asks') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
-const cards = (s: State): number => s.asks.filter(a => a.kind !== 'apply').length + s.unfinished.length + overdue(s).length + s.tasks.length
+const cards = (s: State): number => s.asks.filter(a => a.kind !== 'apply').length + s.unfinished.length + overdue(s).length + s.tasks.length + Number(s.unsettled.length > 0) + Number(s.zone_doubt !== null)
 export const yoursNow = (s: State): number => cards(s) + Number(s.to_decide.total > 0)
 
 export function Today({ s }: { s: State }) {
@@ -211,7 +227,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.tasks.map(t => <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} />)}{settled.filter(x => !s.tasks.some(t => t.id === x.id)).map(t => <Settled key={`x${t.id}`} t={t} onUndo={() => setSettled(settled.filter(x => x.id !== t.id))} />)}{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{s.tasks.map(t => <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} />)}{settled.filter(x => !s.tasks.some(t => t.id === x.id)).map(t => <Settled key={`x${t.id}`} t={t} onUndo={() => setSettled(settled.filter(x => x.id !== t.id))} />)}{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

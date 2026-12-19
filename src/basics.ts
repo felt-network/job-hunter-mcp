@@ -1,4 +1,5 @@
 import { fold } from './text.ts'
+import { localDate, localTime } from './time.ts'
 
 type Basic = { key: string, ask: string, quiet?: true, hint?: string, private?: boolean, is: RegExp, like?: RegExp }
 const BASICS: Basic[] = [
@@ -8,12 +9,12 @@ const BASICS: Basic[] = [
   { key: 'linkedin', ask: 'LinkedIn profile', hint: 'The whole link', is: /^(your )?linked ?in( profile)?( url| link)?( page)?$/, like: /\blinked ?in\b/ },
   { key: 'sponsor', ask: 'Will you now or in the future require visa sponsorship?', hint: 'Yes or no', is: /^((if hired .{0,30})?(will|do|would) you (now|require|need).{0,70}\bsponsor\w*( .{0,80})?)$/, like: /\bsponsor/ },
   { key: 'work', ask: 'Are you legally authorized to work in the United States?', hint: 'Or the country you\'re applying in', is: /^are you (currently |legally )*(authorized|eligible|able|permitted|entitled) (currently |legally )*to work (lawfully )?(in|within) .{0,90}$/, like: /\b(authorized|eligible|permitted|right|legally able) to (legally )?work\b|\bwork (authorization|permit|eligibility)\b/ },
-  { key: 'place', ask: 'City and state', hint: 'Columbus, OH', is: /^(current |your )?(location|city (and )?state( of residence)?|city state (province|zip|country).*)( of residence)?$|^(where|what city( and state)?) (are|do) you (currently )?(live|located|based|reside)( in)?$/, like: /\b(where|which|what)\b.{0,50}\b(do|are|will) you\b.{0,30}\b(live|located|based|reside|residing|work|working)\b/ },
+  { key: 'place', ask: 'City and state', hint: 'Written like Columbus, OH', is: /^(current |your )?(location|city (and )?state( of residence)?|city state (province|zip|country).*)( of residence)?$|^(where|what city( and state)?) (are|do) you (currently )?(live|located|based|reside)( in)?$/, like: /\b(where|which|what)\b.{0,50}\b(do|are|will) you\b.{0,30}\b(live|located|based|reside|residing|work|working)\b/ },
   { key: 'street', ask: 'Street address', private: true, is: /^(current |home |mailing |street |residential )*address( line 1)?$|^what is your (current |home |mailing |street )*address$/, like: /\b(home|mailing|street|residen\w+|current) (street )?address\b/ },
   { key: 'zip', ask: 'Zip code', is: /^(zip|postal)( postal| zip)?( code)?$/ },
   { key: 'country', ask: 'Country', is: /^(current )?country( of residence| region)?$/, like: /\b(what|which) country\b|\bcountry (of residence|do you)\b/ },
   { key: 'pay', ask: 'Desired salary', is: /^(what (is|are) (your )?)?(your )?(desired|expected|target|minimum)( annual| base)* (salary|compensation|pay|wage|rate)( .{0,30})?$|^(what (is|are) )?(your )?(annual |base )?(salary|compensation|pay) (expectation|requirement|range|target)s?( .{0,40})?$/, like: /\b(salary|compensation|pay)\b.{0,30}\b(expect\w*|desire\w*|require\w*|target|range|looking)|\b(expect\w*|desire\w*|target)\b.{0,20}\b(salary|compensation|pay)\b/ },
-  { key: 'start', ask: 'When can you start?', hint: 'Two weeks after an offer', is: /^(when|how soon) (can|could|would|are) you (be )?(able to |available to )?(start|begin)( .{0,30})?$|^(earliest |available |desired |preferred |possible |your )*(start date|date available)( .{0,20})?$|^what is your (earliest |available |desired |preferred |possible )*start date$/, like: /\b(start date|available to start|able to start|notice period|earliest)\b/ },
+  { key: 'start', ask: 'When can you start?', hint: 'For example, two weeks after an offer', is: /^(when|how soon) (can|could|would|are) you (be )?(able to |available to )?(start|begin)( .{0,30})?$|^(earliest |available |desired |preferred |possible |your )*(start date|date available)( .{0,20})?$|^what is your (earliest |available |desired |preferred |possible )*start date$/, like: /\b(start date|available to start|able to start|notice period|earliest)\b/ },
   { key: 'adult', quiet: true, ask: 'Are you at least 18 years old?', is: /^are you (at least |over )?18( years)?( of age| old)?( or (older|over))?$/ },
   { key: 'kin', quiet: true, ask: 'Do any of your relatives work here?', is: /^do any of your relatives work here$/, like: /\b(relatives?|family members?|first degree)\b.{0,80}\b(work|employed|employee)/ },
 ]
@@ -61,4 +62,16 @@ export function boxFor(answer: string, boxes: string[], sure: boolean): string |
   const state = fold(answer.split(',')[1] ?? answer), name = STATES.get(state) ?? state, inStates = folded.filter(x => x.f === name || STATES.get(x.f) === name)
   if (inStates.length === 1 && [...STATES.values()].includes(name)) return inStates[0]!.b
   return rest.length < 3 ? null : only(folded.filter(x => x.f.length > 2 && (holds(x.f, rest) || holds(rest, x.f))))
+}
+
+const KEEPS: [string, string][] = [
+  ['America/New_York', 'CT DE DC FL GA IN KY ME MD MA MI NH NJ NY NC OH PA RI SC TN VT VA WV'], ['America/Chicago', 'AL AR FL IL IN IA KS KY LA MI MN MS MO NE ND OK SD TN TX WI'],
+  ['America/Denver', 'AZ CO ID KS MT NE NV NM ND OR SD TX UT WY'], ['America/Phoenix', 'AZ'], ['America/Los_Angeles', 'CA ID NV OR WA'], ['America/Anchorage', 'AK'], ['Pacific/Honolulu', 'HI'],
+]
+export function zoneDoubt(zone: string, saved: Saved[], now: Date): { place: string, zone: string } | null {
+  const place = basicAnswer('City and state', saved)?.answer, after = place?.split(',')[1]?.replace(/[\d-]+\s*$/, '')
+  if (!place || !after) return null
+  const state = fold(after), code = STATES.has(state) ? state : [...STATES].find(([, name]) => name === state)?.[0]
+  const kept = KEEPS.filter(([, states]) => code && states.toLowerCase().split(' ').includes(code)).map(([z]) => z), reads = (z: string) => `${localDate(now, z)} ${localTime(now, z)}`
+  return kept.length === 0 || kept.some(z => reads(z) === reads(zone)) ? null : { place, zone: kept[0]! }
 }

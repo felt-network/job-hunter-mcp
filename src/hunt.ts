@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { zoneDoubt } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { companyKey, likeness, postingKey } from './text.ts'
@@ -94,6 +95,10 @@ export class Hunt {
     return saved === null ? firstRules(this.systemZone) : rulesSchema.parse({ ...firstRules(this.systemZone), ...JSON.parse(saved) })
   }
   hoursGuessed(): boolean { return !this.isSetUp() || this.setting('hours_guessed') !== null }
+  zoneDoubt(): { place: string, zone: string } | null {
+    const zone = this.rules().time_zone, doubt = zoneDoubt(zone, this.answers(), this.clock())
+    return doubt && this.setting('zone_sure') !== `${zone} ${doubt.place}` ? doubt : null
+  }
   isSetUp(): boolean { return this.setting('rules') !== null }
   agentSeen(): boolean { return this.setting('agent_seen') !== null }
   sawAgent(): void { if (!this.agentSeen()) this.set('agent_seen', this.now().toISOString()) }
@@ -105,6 +110,8 @@ export class Hunt {
     const whole = given.length > 0 && given.every(([, h]) => h === null || (h.from !== undefined && h.until !== undefined))
     if (whole) this.set('hours_guessed', null)
     else if (!this.isSetUp()) this.set('hours_guessed', '1')
+    const doubt = change.time_zone === now.time_zone ? zoneDoubt(now.time_zone, this.answers(), this.clock()) : null
+    if (doubt) this.set('zone_sure', `${now.time_zone} ${doubt.place}`)
     this.set('rules', JSON.stringify(next))
     return next
   }
@@ -247,6 +254,7 @@ export class Hunt {
     }
     return inTx(this.db, () => {
       const event = this.addEvent({ ...e, at, needs_reply: e.kind === 'reply' && (e.needs_reply ?? false) })
+      if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
       if (e.kind === 'answered') this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
       if (ENDS.has(e.kind)) {
@@ -335,6 +343,7 @@ export class Hunt {
   nudge(jobId: number, on: boolean): number[] {
     const job = this.job(jobId)
     if (!['talking', 'interviewing', 'offer'].includes(job.stage)) throw new Refusal(`Nobody at ${job.company} has written back, so there is nobody to nudge.`)
+    if (on && [...this.owedReplies(), ...this.unsettled()].some(e => e.job_id === jobId)) throw new Refusal(`${job.company} wrote last, so it's your turn, not theirs. Answer them, or say that you did.`)
     this.run(`delete from ask_jobs where job_id = ? and ask_id in (select id from asks where kind = 'nudge')`, jobId)
     this.run(`delete from asks where kind = 'nudge' and id not in (select ask_id from ask_jobs)`)
     if (on) { const a = this.ask({ kind: 'nudge', question: `Nudge ${job.company}?`, why: '', jobs: [jobId] }); this.run(`update asks set answer = 'Yes', answered_at = ? where id = ?`, this.stamp(), a.id) }
@@ -580,6 +589,19 @@ export class Hunt {
 
   owedReplies(): (HuntEvent & { job: Job })[] {
     return this.all<HuntEvent>('select * from events where needs_reply = 1 and answered_at is null and job_id is not null order by at').map(e => ({ ...e, job: this.job(e.job_id!) }))
+  }
+  unsettled(): (HuntEvent & { job: Job })[] {
+    const ours = `('answered', 'follow_up', 'interviewed', 'booked', 'moved', 'cancelled', 'missed')`
+    const sending = new Set([...this.repliesToSend().map(r => r.job.id), ...this.openTasks().map(t => t.job.id)])
+    return this.all<HuntEvent>(`select e.* from events e join jobs j on j.id = e.job_id where e.kind = 'reply' and e.needs_reply = 0 and e.answered_at is null and j.stage in ('talking', 'interviewing', 'offer')
+      and not exists (select 1 from events x where x.job_id = e.job_id and x.id <> e.id and ((x.kind in ${ours} and x.at >= e.at) or (x.kind = 'reply' and (x.at > e.at or (x.at = e.at and x.id > e.id))))) order by e.at desc`).filter(e => !sending.has(e.job_id!)).map(e => ({ ...e, job: this.job(e.job_id!) }))
+  }
+  settleReply(id: number, how: 'answered' | 'waiting' | 'nothing', who: string): void {
+    const e = this.unsettled().find(x => x.id === id)
+    if (!e) throw new Refusal('That message is already settled.')
+    if (how === 'answered') this.addEvent({ job_id: e.job_id, at: e.at, kind: 'answered', text: 'Answered. The day wasn\'t written down', who })
+    else if (how === 'waiting') this.run('update events set needs_reply = 1 where id = ?', id)
+    else this.run('update events set answered_at = at where id = ?', id)
   }
   noReceipt(): Job[] {
     const dayAgo = new Date(this.clock().getTime() - 86_400_000).toISOString(), monthAgo = new Date(this.clock().getTime() - 14 * 86_400_000).toISOString()

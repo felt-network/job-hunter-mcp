@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basicAnswer, basicOf, boxFor, missingBasics } from '../src/basics.ts'
+import { basicAnswer, basicOf, boxFor, missingBasics, zoneDoubt } from '../src/basics.ts'
+import { aHunt } from './helpers.ts'
 
 const saved = [['Full name', 'Dana Reyes'], ['City and state', 'Columbus, OH'], ['Are you legally authorized to work in the United States?', 'Yes'], ['Will you now or in the future require visa sponsorship?', 'No'], ['Desired salary', '95,000'], ['Are you at least 18 years old?', 'Yes']].map(([question, answer]) => ({ question: question!, answer: answer! }))
 const said = (q: string) => { const a = basicAnswer(q, saved); return a && [a.answer, a.sure] }
@@ -40,4 +41,26 @@ test('the box to tick is named when it is certain, and never guessed', () => {
   assert.equal(boxFor('she/her', ['He/him/his', 'She/her/hers'], true), 'She/her/hers')
   assert.equal(boxFor('Referral', ['Employee Referral', 'Customer Referral'], true), null)
   assert.equal(boxFor('LinkedIn', ['Indeed', 'Other'], true), null)
+})
+
+test('a city and a time zone that disagree are noticed, and a state with two zones is not', () => {
+  const at = (zone: string, place: string) => zoneDoubt(zone, [{ question: 'City and state', answer: place }], new Date('2026-12-18T12:00:00Z'))?.zone ?? null
+  assert.equal(at('America/Chicago', 'Columbus, OH'), 'America/New_York')
+  assert.equal(at('America/Chicago', 'Columbus, Ohio 43004'), 'America/New_York')
+  assert.deepEqual([at('America/Detroit', 'Columbus, OH'), at('America/Chicago', 'Nashville, TN'), at('America/New_York', 'Knoxville, TN'), at('America/Boise', 'Ogden, Utah')], [null, null, null, null])
+  assert.deepEqual([at('America/Chicago', 'Columbus'), at('America/Chicago', 'Leeds, England')], [null, null])
+})
+test('once the person says which time they keep, they are not asked again until they move', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ time_zone: 'America/Chicago' })
+  hunt.saveAnswer({ question: 'City and state', answer: 'Columbus, OH', said_by: 'you' })
+  assert.deepEqual(hunt.zoneDoubt(), { place: 'Columbus, OH', zone: 'America/New_York' })
+  hunt.setRules({ pay_floor: 90_000 })
+  assert.ok(hunt.zoneDoubt())
+  hunt.setRules({ time_zone: 'America/Chicago' })
+  assert.equal(hunt.zoneDoubt(), null)
+  hunt.saveAnswer({ question: 'City and state', answer: 'Salem, OR', said_by: 'you' })
+  assert.equal(hunt.zoneDoubt()?.place, 'Salem, OR')
+  hunt.setRules({ time_zone: 'America/Los_Angeles' })
+  assert.equal(hunt.zoneDoubt(), null)
 })

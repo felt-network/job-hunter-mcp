@@ -48,8 +48,8 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), hours_guessed: hunt.hoursGuessed(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
-      owed: hunt.owedReplies(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
+      owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
   }
@@ -82,6 +82,7 @@ export function webServer(o: WebOptions): Server {
       return { read: true, company: l.company, role: l.role, place: [l.place, l.remote ? 'remote' : null].filter(Boolean).join(', '), description: l.text ?? '', url: l.url }
     },
     add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); return hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you') },
+    settle_reply: (b) => { const r = z.object({ id: z.number().int(), how: z.enum(['answered', 'waiting', 'nothing']) }).parse(b); hunt.settleReply(r.id, r.how, 'you') },
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
     take_back: b => hunt.takeBack(id.parse(b).id, 'you'),
     book: async (b) => { const m = hunt.book({ ...z.object({ title: z.string(), starts: z.string(), minutes: z.number().int().min(5).max(600), job_id: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b), who: 'you' }); await push(); return hunt.meeting(m.id) },

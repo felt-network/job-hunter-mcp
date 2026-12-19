@@ -71,6 +71,9 @@ export function todayText(c: Context): string {
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
   if (rules.agent_applies !== 'never') part('APPROVED, NOT SENT YET:', hunt.approvedNotSent().map(j => jobLine(j, zone)))
+  part('THEY WROTE LAST, AND NOTHING SAYS ANYONE ANSWERED. Look in the mailbox for each one today. If it was answered, log_event answered with the date. If not, log_event note with needs_reply true, and answer it now, with an apology if it is old. If it needed no answer, note with needs_reply false:', hunt.unsettled().slice(0, 12).map(e => `#${e.job.id} ${e.job.company}: ${e.person ?? 'someone'} wrote ${sayWhen(e.at, zone)}: "${clip(e.text, 160)}"`))
+  const doubt = hunt.zoneDoubt()
+  part('THE TIME ZONE LOOKS WRONG. Ask the person before you offer or book any time, then save it with rules, time_zone. If the one that\'s set is right, save that same one again:', doubt ? [`They live in ${doubt.place}, and their times are kept in ${zone}. ${doubt.zone} would fit`] : [])
   const theirsToRead = hunt.addedByPerson()
   part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per))}`))
   part('NO RECEIPT after a day. Look for a confirmation email and log it, or check it really went:', hunt.noReceipt().slice(0, 8).map(j => jobLine(j, zone)))
@@ -190,11 +193,13 @@ export function hunterServer(c: Context): McpServer {
     return [verdict === 'go' ? 'GO.' : verdict === 'ask' ? 'ASK. The person decides this one.' : 'STOP. Don\'t apply.', list(r.reasons, ''), ...extra].filter(Boolean).join('\n\n')
   })
 
-  tool('log_event', 'Log what happened', 'Write down something that happened to a job, the moment it happens. kind decides where the job moves:\napplied: it was sent. text must be the proof, the words the page showed after Submit\nreceipt: an automatic "we got it" email\nreply: a person wrote about it. Set needs_reply if they are waiting for an answer\nanswered: you or the person wrote back\nfollow_up: you nudged them\ninterviewed: an interview took place (for a booked one, use book with went)\noffer, accepted, rejected\nwithdrawn: the person pulled out. closed: the posting is gone. skipped: decided against applying\nnote: anything else worth keeping', {
+  tool('log_event', 'Log what happened', 'Write down something that happened to a job, the moment it happens. kind decides where the job moves:\napplied: it was sent. text must be the proof, the words the page showed after Submit\nreceipt: an automatic "we got it" email\nreply: a person wrote about it. Always say needs_reply, true or false\nanswered: you or the person wrote back\nfollow_up: you nudged them\ninterviewed: an interview took place (for a booked one, use book with went)\noffer, accepted, rejected\nwithdrawn: the person pulled out. closed: the posting is gone. skipped: decided against applying\nnote: anything else worth keeping', {
     job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string().describe('What happened, in their words where you can quote them'), at: z.string().optional().describe('When it happened, if not now: 2026-03-04T15:00 in the person\'s time zone'), person: z.string().optional().describe('Who wrote or spoke, with their email if you have it'),
-    needs_reply: z.boolean().optional().describe('reply only: they are waiting for an answer'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
+    needs_reply: z.boolean().optional().describe('reply: always say. true if they are waiting for an answer, false if it needs none. note: settles the last message from them that today asks about'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
     to_do: z.object({ what: z.string().describe('In a few words: Record the video interview'), due: z.string().optional().describe('2026-03-04T17:00 in the person\'s time zone, or just the day'), minutes: z.number().int().optional().describe('How long it takes, if they said'), link: z.string().url().optional() }).optional().describe('When they want something only the person can do: a recorded interview, a test, a take-home, references. It goes on their dashboard with the deadline. Writing back does not settle it'), to_do_done: z.number().int().optional().describe('The task number, once the person has done it'),
   }, {}, ({ to_do, to_do_done, ...a }) => {
+    if (a.kind === 'reply' && a.needs_reply === undefined && !to_do) throw new Refusal('Are they waiting for an answer? Log it again with needs_reply true, or false if it needs none.', 'If it asks anything, offers times or invites them to something, it is true.')
+    if (a.kind === 'note' && a.needs_reply !== undefined) { const last = hunt.unsettled().find(e => e.job_id === a.job_id); if (last) hunt.settleReply(last.id, a.needs_reply ? 'waiting' : 'nothing', who) }
     const unasked = a.kind === 'applied' && hunt.rules().agent_applies === 'asks' && hunt.approval(a.job_id) !== 'Apply'
     const unread = a.kind === 'answered' && hunt.rules().agent_replies === 'asks' && !hunt.repliesToSend().some(r => r.job.id === a.job_id), r = hunt.log({ ...a, who })
     if (unasked) hunt.sentUnasked(a.job_id)
@@ -356,4 +361,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.12.0'
+export const VERSION = '0.13.0'

@@ -130,3 +130,15 @@ test('a form is read back with the box to tick, and an unsure one is left to be 
   assert.match(text, /Canada\? \[Yes \| No\] → CLOSE, check it fits: .* is No\. Pick the box that is true, or ask/)
   assert.match(text, /Resume\/CV → a file you attach/)
 })
+test('an agent can\'t file a message without saying whether it needs an answer', async () => {
+  const { hunt, say } = await anAgent(), { job } = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent')
+  const wrote = { job_id: job.id, kind: 'reply', text: 'Are you free Tuesday?' }
+  assert.match((await say('log_event', wrote)).text, /waiting for an answer\? Log it again with needs_reply/)
+  assert.equal(hunt.jobEvents(job.id).filter(e => e.kind === 'reply').length, 0)
+  await say('log_event', { ...wrote, needs_reply: false })
+  assert.deepEqual([hunt.unsettled(), hunt.owedReplies()], [[], []])
+  hunt.log({ job_id: job.id, kind: 'reply', text: 'One more thing?', who: 'import' })
+  assert.match((await say('today')).text, /THEY WROTE LAST[\s\S]*One more thing\?/)
+  await say('log_event', { job_id: job.id, kind: 'note', text: 'Nobody answered this', needs_reply: true })
+  assert.match((await say('today')).text, /PEOPLE WAITING FOR AN ANSWER[\s\S]*One more thing\?/)
+})

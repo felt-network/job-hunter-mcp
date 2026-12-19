@@ -1,7 +1,7 @@
 import type { Fit, Hunt } from './hunt.ts'
 import { type ImportFile, importData } from './import.ts'
 import { sameHours } from './rules.ts'
-import { addDays, localDate, localTime, wallToUtc, weekday } from './time.ts'
+import { addDays, daysBetween, localDate, localTime, wallToUtc, weekday } from './time.ts'
 
 function dice(seed: number): () => number {
   let s = seed
@@ -10,7 +10,7 @@ function dice(seed: number): () => number {
 
 const COMPANIES = ['Fernhill Health', 'Parcelwise', 'Northlight Energy', 'Quillby', 'Saltmarsh Bank', 'Tidewater Mutual', 'Copperline', 'Juniper & Vale', 'Brightloom', 'Harborstone', 'Kestrel Maps', 'Oakmere Learning', 'Pinwheel Travel', 'Redfern Foods', 'Sablewood', 'Thistledown', 'Umberfield', 'Windrow Farms', 'Yarrow Clinic', 'Zephyr Cycles',
   'Alderbrook', 'Birchgate', 'Cinderpath', 'Dovetail Homes', 'Emberly', 'Foxglove Insurance', 'Greywater Labs', 'Hollyhock', 'Inkwell Press', 'Jetty Payments', 'Kilnworks', 'Larkspur Legal', 'Millrace', 'Nettleton', 'Orchard Street', 'Plumline', 'Quarryside', 'Rookery', 'Stonefruit', 'Tallgrass', 'Underhill', 'Verdigris', 'Wrenfield', 'Amberjack', 'Bluestem', 'Coldbrook', 'Driftwood Studio', 'Evenfall', 'Fairlead', 'Gatehouse',
-  'Hazelmere', 'Ironbark', 'Juniper Post', 'Kingfisher', 'Lanternworks', 'Marlowe', 'Newhaven', 'Oatfield', 'Pebblebrook', 'Quince', 'Ravenscar', 'Seabright', 'Timberline', 'Upland', 'Vellum', 'Westerly', 'Yewtree', 'Ashgrove', 'Bellweather', 'Cedar & Pine', 'Dunmore', 'Eastlake', 'Firth', 'Goldcrest', 'Heron Street', 'Islay', 'Jasper Row', 'Kelpie', 'Linden', 'Moorland', 'Northbank', 'Osprey', 'Partridge', 'Quayside', 'Rosewood', 'Starling', 'Thornbury', 'Union Mill', 'Violet Hour', 'Whitby', 'Arbor', 'Blackthorn', 'Corriedale', 'Dapple', 'Elderflower', 'Finch', 'Grayling', 'Hawthorn', 'Inverness', 'Joinery', 'Knapsack', 'Lodestar', 'Meadowlark', 'Nightjar', 'Overstory', 'Primrose', 'Quickstep', 'Rillwater', 'Sorrel', 'Tamarack', 'Umbra', 'Vireo', 'Willowbrook', 'Yardarm', 'Applegate', 'Barrow', 'Clementine', 'Dogwood', 'Everglade', 'Foxtail', 'Glasshouse', 'Highwater', 'Ivory Coast Tea', 'Juneberry', 'Kettleby', 'Longacre', 'Mistral', 'Nutmeg', 'Oxbow', 'Pemberley', 'Quail Run', 'Riverstone', 'Saltbox', 'Tidepool', 'Undertow', 'Vantage Row', 'Wildrye', 'Zinnia', 'Acorn Street', 'Beacon Hill Books', 'Cobbler', 'Dayspring', 'Elmhurst', 'Farrier', 'Greenhithe', 'Hopscotch']
+  'Hazelmere', 'Ironbark', 'Juniper Post', 'Kingfisher', 'Lanternworks', 'Marlowe', 'Newhaven', 'Oatfield', 'Pebblebrook', 'Quince', 'Ravenscar', 'Seabright', 'Timberline', 'Upland', 'Vellum', 'Westerly', 'Yewtree', 'Ashgrove', 'Bellweather', 'Cedar & Pine', 'Dunmore', 'Eastlake', 'Firth', 'Goldcrest', 'Heron Street', 'Islay', 'Jasper Row', 'Kelpie', 'Linden', 'Moorland', 'Northbank', 'Osprey', 'Partridge', 'Quayside', 'Rosewood', 'Starling', 'Thornbury', 'Union Mill', 'Violet Hour', 'Whitby', 'Arbor', 'Blackthorn', 'Corriedale', 'Dapple', 'Elderflower', 'Finch', 'Grayling', 'Hawthorn', 'Inverness', 'Joinery', 'Knapsack', 'Lodestar', 'Meadowlark', 'Nightjar', 'Overstory', 'Primrose', 'Quickstep', 'Rillwater', 'Sorrel', 'Tamarack', 'Umbra', 'Vireo', 'Willowbrook', 'Yardarm', 'Applegate', 'Barrow', 'Clementine', 'Dogwood', 'Everglade', 'Foxtail', 'Glasshouse', 'Highwater', 'Ivory Coast Tea', 'Juneberry', 'Kettleby', 'Longacre', 'Mistral', 'Nutmeg', 'Otterburn', 'Pemberley', 'Quail Run', 'Riverstone', 'Saltbox', 'Tidepool', 'Undertow', 'Vantage Row', 'Wildrye', 'Zinnia', 'Acorn Street', 'Beacon Hill Books', 'Cobbler', 'Dayspring', 'Elmhurst', 'Farrier', 'Greenhithe', 'Hopscotch']
 const ROLES: [string, number, number][] = [['Senior Product Designer', 0.12, 5], ['Product Designer', 0.05, 5], ['Design Lead', 0.12, 2], ['Service Designer', 0.4, 5], ['UX Researcher', 0.03, 2], ['Design Systems Designer', 0.08, 2]]
 const SOURCES: [string, number, number][] = [['Company site', 1.1, 6], ['LinkedIn', 0.55, 7], ['Referral', 4.2, 1], ['Design job board', 1.2, 3]]
 const PLACES: [string, boolean][] = [['Remote, United States', true], ['Chicago, IL', false], ['Remote, North America', true], ['Chicago, IL (2 days in)', false]]
@@ -37,7 +37,7 @@ export function fillDemo(hunt: Hunt): void {
       let stage: ImportFile['jobs'][number]['stage'] = 'applied'
       if (roll() < Math.min(0.75, chance * lift) && open) {
         stage = 'talking'
-        events.push({ at: heardAt.toISOString(), kind: 'reply', text: 'Asked for 30 minutes to talk about the role.', person: 'Recruiter', who: 'agent' })
+        events.push({ at: heardAt.toISOString(), kind: 'reply', text: 'Asked for 30 minutes to talk about the role.', person: 'Recruiter', who: 'agent' }, { at: new Date(heardAt.getTime() + 3 * 3_600_000).toISOString(), kind: 'answered', text: 'Sent three times that work.', who: 'agent' })
         const next = new Date(heardAt.getTime() + 4 * day)
         if (roll() < 0.62 && next < now) {
           stage = 'interviewing'; events.push({ at: next.toISOString(), kind: 'interviewed', text: 'First call. They walked through the team and asked about a shipped project.', who: 'you' })
@@ -60,14 +60,14 @@ export function fillDemo(hunt: Hunt): void {
   hunt.addTask({ job_id: oxbow, what: 'Design exercise: make returning a book easier', due: `${addDays(today, 4)}T17:00`, minutes: 120, link: 'https://example.com/oxbow-exercise' })
   const save = (company: string, role: string, fit: Fit, fit_why: string, max: number, up: number, place = 'Remote, United States') => hunt.saveJob({ company, role, fit, fit_why, pay_min: max - 30_000, pay_max: max, pay_currency: 'USD', pay_per: 'year', place, remote: place.startsWith('Remote'), source: 'Company site', posted: ago(24 * up) }, 'agent', ago(3)).job.id
   const moss = save('Mossgate', 'Senior Product Designer, Onboarding', 'strong', 'Onboarding is what you have done most, and the team is four people. They ask for some motion design, which you have less of.', 165_000, 4)
-  save('Halyard', 'Design Lead', 'stretch', 'They want a first design lead, and you would be the only designer, which you said you would rather not. Pay is at the top of your range.', 180_000, 214, 'Chicago, IL')
+  save('Halyard', 'Design Lead', 'stretch', 'They want a first design lead, and you would be the only designer, which you said you would rather not.', 180_000, 214, 'Chicago, IL')
   const two = [save('Cloverleaf', 'Senior Product Designer', 'good', 'Good match on the work. The form wants a portfolio link that opens without a password.', 150_000, 9), save('Saddleback', 'Service Designer', 'good', 'Public transit. You said you would like something civic.', 138_000, 23)]
   const page = hunt.db.prepare('insert into pages (company, url, added_at, looked_at) values (?,?,?,?)')
   for (const [company, url] of [['Lakeshore University Hospital', 'https://example.com/lakeshore/careers'], ['City of Chicago', 'https://example.com/city/jobs']] as const) page.run(company, url, ago(24 * 9), ago(24 * 4))
   hunt.askApproval(moss)
   hunt.ask({ question: 'Which portfolio link should go on these forms?', why: 'The one you saved, example.com/maya, asks for a password. Both forms want one that opens by itself.', jobs: two })
   hunt.ask({ question: 'Would you travel about one week a quarter?', why: 'Ferrywell asked before the portfolio review.', choices: ['Yes', 'No'], jobs: [ferry] })
-  for (const [question, answer, hide] of [['Full name', 'Maya Torres', false], ['Email', 'maya@example.com', false], ['Phone', '555-0142', true], ['Are you authorized to work in the United States?', 'Yes', false], ['Will you need visa sponsorship?', 'No', false], ['What is your notice period?', 'Two weeks', false], ['What salary are you looking for?', 'Within the posted range. Where nothing is posted, $140,000.', false], ['Portfolio link', 'https://example.com/maya', false]] as const) hunt.saveAnswer({ question, answer, private: hide, said_by: 'you' })
+  for (const [question, answer, hide] of [['Full name', 'Maya Torres', false], ['Email', 'maya@example.com', false], ['Phone', '555-0142', true], ['Are you authorized to work in the United States?', 'Yes', false], ['Will you need visa sponsorship?', 'No', false], ['What is your notice period?', 'Two weeks', false], ['What salary are you looking for?', 'Within the posted range. Where nothing is posted, $140,000.', false], ['Portfolio link', 'https://example.com/maya', false], ['LinkedIn profile', 'https://linkedin.com/in/example-maya', false], ['City and state', 'Chicago, IL', false], ['Street address', '18 Example Street', true], ['Zip code', '60614', false], ['Country', 'United States', false]] as const) hunt.saveAnswer({ question, answer, private: hide, said_by: 'you' })
 
   const ahead = Array.from({ length: 16 }, (_, i) => addDays(today, i + 1)), off = ahead.filter(d => /-(12-24|12-25|12-31|01-01|07-04)$/.test(d)), work = ahead.filter(d => ![0, 6].includes(weekday(d)) && !off.includes(d))
   hunt.setRules({ days_off: off })
@@ -79,5 +79,5 @@ export function fillDemo(hunt: Hunt): void {
   const first = free(work[1]!, 45, '13:30', '16:00'), second = free(addDays(localDate(new Date(first), zone), 1), 45, '13:00', '16:00')
   hunt.holdTimes({ person: 'Tom Okafor', job_id: lumen, slots: [first, second].map(starts => ({ starts, minutes: 45 })) })
   const named = (iso: string) => `${new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: zone })} at ${new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }).replace(/\u202f/g, ' ')}`
-  hunt.askReply({ job_id: lumen, draft: `Hi Tom,\n\nYes, I'd love to. I could do ${named(first)} or ${named(second)}, Central time. Does either work for you?\n\nMaya` })
+  hunt.askReply({ job_id: lumen, draft: `Hi Tom,\n\nYes, I'd love to. I could do ${named(first)} or ${named(second)}, Central time.${daysBetween(first, new Date(second)) > 2 ? ' The second is later because of the holidays.' : ''} Does either work for you?\n\nMaya` })
 }
