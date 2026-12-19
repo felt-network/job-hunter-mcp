@@ -52,15 +52,15 @@ function Settled({ t, onUndo }: { t: State['tasks'][number], onUndo: () => void 
 }
 
 function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
-  const { run, busy, problem } = useAct()
+  const { run, busy, problem } = useAct(), [talked, setTalked] = useState(false)
   return (
     <li class="ask">
-      <h3>How did {m.title} go?</h3>
-      <p>{shortDay(m.starts)} at {clock(m.starts)}. Write down what they asked while you remember it. Your notes for the next interview are made from it.</p>
-      <form class="went" onSubmit={(e) => { const d = formData(e); void run('finish_meeting', { id: m.id, how: 'done', text: d.text, asked: d.asked, hear_by: d.hear_by }) }}>
+      <h3>{talked ? `How did ${m.title} go?` : `Did ${m.title} happen?`}</h3>
+      <p>{shortDay(m.starts)} at {clock(m.starts)}.{talked && ' Write down what they asked while you remember it. Your notes for the next interview are made from it.'}</p>
+      {talked ? <form class="went" onSubmit={(e) => { const d = formData(e); void run('finish_meeting', { id: m.id, how: 'done', text: d.text, asked: d.asked, hear_by: d.hear_by }) }}>
         <Area label="What did they ask?" name="asked" rows={4} hint="One on each line. Say if one was hard." /><Field label="How did it go?" name="text" autocomplete="off" /><Field label="When did they say you'd hear?" name="hear_by" type="date" hint="If they said. Nobody is nudged before then." />
-        <div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('finish_meeting', { id: m.id, how: 'missed', text: '' }) }}>It didn't happen</button></div>
-      </form>
+        <div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" disabled={busy} onClick={() => setTalked(false)}>Back</button></div>
+      </form> : <div class="row"><button disabled={busy} onClick={() => setTalked(true)}>Yes, it did</button><button disabled={busy} onClick={() => { void run('finish_meeting', { id: m.id, how: 'missed', text: '' }) }}>It didn't happen</button></div>}
       <Problem>{problem}</Problem>
     </li>
   )
