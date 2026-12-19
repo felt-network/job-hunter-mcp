@@ -36,7 +36,7 @@ const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the bigg
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null, told: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
@@ -456,7 +456,7 @@ export class Hunt {
       for (const t of ['meetings', 'holds', 'tasks']) this.run(`update ${t} set job_id = ? where job_id = ?`, k.id, d.id)
       this.run('insert or ignore into ask_jobs (ask_id, job_id) select ask_id, ? from ask_jobs where job_id = ?', k.id, d.id)
       this.run('delete from jobs where id = ?', d.id)
-      const fill = ['url', 'posting_key', 'source', 'place', 'remote', 'pay_min', 'pay_max', 'pay_currency', 'pay_per', 'fit', 'fit_why', 'needs', 'description', 'posted', 'hear_by', 'applied_at', 'proof', 'told'] as const
+      const fill = ['url', 'posting_key', 'source', 'place', 'remote', 'pay_min', 'pay_max', 'pay_currency', 'pay_per', 'fit', 'fit_why', 'needs', 'description', 'posted', 'hear_by', 'applied_at', 'proof', 'told', 'notes', 'own'] as const
       for (const c of fill) if (k[c] === null && d[c] !== null) this.run(`update jobs set ${c} = ? where id = ?`, d[c] as string | number, k.id)
       this.addEvent({ job_id: k.id, at: this.stamp(), kind: 'note', text: `It was here twice, the second time as ${d.company}, ${d.role}. Now it's one.`, who })
       this.stageNow(k.id)
@@ -621,6 +621,15 @@ export class Hunt {
     this.run('update tasks set notes = ?, own = ? where id = ?', notes.trim() || null, this.ownAfter({ text: t.notes, own: t.own }, notes, who), id)
     return this.task(id)
   }
+  noteJob(id: number, notes: string, who: string): Job {
+    const j = this.job(id)
+    if (notes.trim() === '' && who !== 'you') throw new Refusal('The notes are empty.')
+    this.run('update jobs set notes = ?, own = ? where id = ?', notes.trim() || null, this.ownAfter({ text: j.notes, own: j.own }, notes, who), id)
+    return this.job(id)
+  }
+  private notesBack(m: Meeting): void {
+    if (m.job_id !== null && m.prep !== null && this.job(m.job_id).notes === null) this.run('update jobs set notes = ?, own = ? where id = ?', m.prep, m.own, m.job_id)
+  }
   openTasks(): (Task & { job: Job })[] {
     return this.all<Task>('select * from tasks where done_at is null and dropped_at is null order by due is null, due, id').map(t => ({ ...t, job: this.job(t.job_id) })).filter(t => isOpen(t.job.stage))
   }
@@ -743,10 +752,12 @@ export class Hunt {
     if (at <= this.clock()) throw new Refusal(`${sayWhen(starts, zone)} has already passed.`)
     const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { job: b.job_id ?? null })]
     if (why.length && !b.anyway) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. Nothing was booked.`, 'If the person says yes to it anyway, book again with said set to their words.')
+    const job = b.job_id === undefined ? null : this.job(b.job_id), prep = b.prep?.trim() || job?.notes || null, own = b.prep?.trim() ? this.ownAfter({ text: job?.notes ?? null, own: job?.own ?? null }, b.prep, b.who) : job?.own ?? null
     return inTx(this.db, () => {
-      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, alerts, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,'booked',?,'pending')`,
-        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, b.prep ?? null, JSON.stringify(rules.alerts), this.stamp())
+      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, own, alerts, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,?,'booked',?,'pending')`,
+        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, prep, own, JSON.stringify(rules.alerts), this.stamp())
       if (b.job_id !== undefined) {
+        this.run('update jobs set notes = null, own = null where id = ?', b.job_id)
         this.addEvent({ job_id: b.job_id, at: this.stamp(), kind: 'booked', text: `${b.title.trim()}, ${sayWhen(starts, zone)}${b.anyway ? `. Booked anyway: ${b.anyway}` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
         for (const h of this.holds()) if (h.job_id === b.job_id) this.run('update holds set state = ? where id = ?', overlaps(h, starts, ends) ? 'taken' : 'released', h.id)
         this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null', this.stamp(), b.job_id)
@@ -781,6 +792,7 @@ export class Hunt {
     if (m.state === 'cancelled') return m
     return inTx(this.db, () => {
       this.run(`update meetings set state = 'cancelled', cal_state = 'pending', outcome = ? where id = ?`, why, id)
+      this.notesBack(m)
       if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'cancelled', text: `${m.title} cancelled: ${why}`, who })
       return this.meeting(id)
     })
@@ -811,6 +823,7 @@ export class Hunt {
     }
     return inTx(this.db, () => {
       this.run('update meetings set state = ?, outcome = ?, asked = ? where id = ?', how, text, asked.trim() || null, id)
+      if (how === 'missed') this.notesBack(m)
       if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: how === 'done' ? m.ends < this.stamp() ? m.ends : this.stamp() : this.stamp(), kind: how === 'done' ? 'interviewed' : 'missed', text: asked.trim() ? `${text}\nThey asked:\n${asked.trim()}` : text, who })
       if (hearBy && m.job_id !== null) this.hearBy(m.job_id, hearBy, m.ends)
       return this.meeting(id)
@@ -827,6 +840,7 @@ export class Hunt {
   calendarRemoved(id: number): void {
     const m = this.meeting(id)
     this.run(`update meetings set state = 'cancelled', cal_state = 'synced', outcome = 'Deleted from the calendar' where id = ?`, id)
+    this.notesBack(m)
     if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'cancelled', text: `${m.title} was deleted from the calendar`, who: 'calendar' })
   }
 

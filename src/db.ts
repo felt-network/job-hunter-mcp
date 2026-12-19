@@ -96,6 +96,9 @@ alter table jobs add column told text;
 alter table seen add column open integer not null default 0;
 `, `
 alter table answers add column about text;
+`, `
+alter table jobs add column notes text;
+alter table jobs add column own text;
 `]
 
 export type Db = DatabaseSync

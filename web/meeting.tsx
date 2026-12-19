@@ -12,7 +12,7 @@ export function Prep({ text }: { text: string }) {
   return <div class="prep"><Blocks of={first} />{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
 }
 
-export function Notes({ id, act, text }: { id: number, act: 'note_task' | 'change_meeting', text: string | null }) {
+export function Notes({ id, act, text }: { id: number, act: 'note_task' | 'note_job' | 'change_meeting', text: string | null }) {
   const { run, busy, problem } = useAct(), [writing, setWriting] = useState(false)
   if (!writing) return <div class="notes">{text ? <Prep text={text} /> : <p class="mute">No notes for this one yet.</p>}<p class="fine"><button class="link" onClick={() => setWriting(true)}>Write in these notes</button></p></div>
   return (

@@ -55,7 +55,7 @@ export function webServer(o: WebOptions): Server {
       holds: held(), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
   }
-  const held = () => hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null }))
+  const held = () => hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
     return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), starter: JSON.parse(readFileSync(o.starter, 'utf8')).boards.length as number, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
@@ -74,6 +74,7 @@ export function webServer(o: WebOptions): Server {
     add_task: (b) => { const t = z.object({ job_id: z.number().int(), what: z.string(), due: z.string().optional(), link: z.string().optional() }).parse(b); if (t.link && !URL.canParse(t.link)) throw new Refusal('That link isn\'t a web address.'); return hunt.addTask(t) },
     settle_task: (b) => { const t = id.extend({ how: z.enum(['done', 'dropped', 'open']) }).parse(b); return hunt.settleTask(t.id, t.how, 'you') },
     note_task: (b) => { const t = id.extend({ prep: z.string() }).parse(b); return hunt.noteTask(t.id, t.prep, 'you') },
+    note_job: (b) => { const j = id.extend({ prep: z.string() }).parse(b); return hunt.noteJob(j.id, j.prep, 'you') },
     nudge: (b) => { const n = z.object({ job_id: z.number().int(), on: z.boolean() }).parse(b); return hunt.nudge(n.job_id, n.on) },
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_resume: b => hunt.saveResume(z.object({ text: z.string() }).parse(b).text, 'you'),

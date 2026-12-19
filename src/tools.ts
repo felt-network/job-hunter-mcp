@@ -77,6 +77,7 @@ export function todayText(c: Context): string {
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
   part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${m.prep ? '' : '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep'}`))
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
+  part('THEY COULD PICK A TIME ANY MOMENT, AND THE PERSON HAS NOTHING TO PREPARE FROM. Write the notes now: call book with job_id alone to get what to write them from, then save them the same way with prep:', [...new Set(hunt.holds().map(h => h.job_id))].filter(n => n !== null).map(n => hunt.job(n)).filter(j => j.notes === null).map(j => `#${j.id} ${j.company}, ${j.role}`))
   const cal = c.sync.status()
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
@@ -375,7 +376,7 @@ const unkept = (prep: string): string => {
       job?.needs ? `WHERE THEY MATCH. Expect questions about the gaps, so give each one an honest line:\n${list(needsOf(job).map(needLine), '')}` : null,
       job?.description ? theirs(job.description) : job ? 'The posting\'s text isn\'t saved and can\'t be read from here. Find it on the company\'s site or in what the recruiter sent, and save it with save_jobs, description.' : null].filter(Boolean).join('\n\n')
   }
-  tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. With id alone: everything to write the person\'s notes from. A recorded interview, a test or a take-home is a task, not a meeting: task alone gives you the same material, and task with prep puts the notes on their card. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
+  tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. With id alone: everything to write the person\'s notes from. With job_id alone, the same before anything is booked, so they can get ready days ahead: job_id with prep saves them, and they move onto the meeting when there is one. A recorded interview, a test or a take-home is a task, not a meeting: task alone gives you the same material, and task with prep puts the notes on their card. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
     id: z.number().int().optional().describe('An existing meeting'), task: z.number().int().optional().describe('An open task from today, for its notes'), job_id: z.number().int().optional(), title: z.string().optional().describe('Needed for a new one. Company first: "Acme, technical interview"'), starts: z.string().optional().describe('Needed for a new one. 2026-03-04T15:00 in the person\'s time zone, or with an offset if the other side named another zone'), minutes: z.number().int().min(5).max(600).optional().describe('30 if left out'),
     kind: z.enum(['interview', 'call', 'assessment', 'task']).optional(), link: z.string().optional().describe('How they join: the meeting link, "They call your phone", or an address'), with_whom: z.string().optional().describe('Name and role'),
     prep: z.string().optional().describe('The notes the person reads ten minutes before. Short lines under headings, each heading ending in a colon: What they do, in one sentence: / Who they are: / They will likely ask: / Your stories: / Ask them:. Start a point with "- " and write links out whole. Then a line that only says More: and under it what helps if they have time, read from the company\'s own pages and the news, never from memory: who pays and why, how big they are, what changed lately, what the team builds with. It is folded away until they open it. Fit them to who it is: a recruiter checks pay, dates and why you are looking, a hiring manager asks about the work and past results, a peer or engineer asks how you did it, an executive asks why you. Stories only from what the person has said or their resume. Where you have none, write the question and "yours to fill in"'), said: z.string().optional().describe('The person\'s own words agreeing to this, when the rules need their yes. Never your own reason'),
@@ -387,6 +388,12 @@ const unkept = (prep: string): string => {
       if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
       if (a.prep) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".${unkept(a.prep)}` }
       return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, own: t.own, with_whom: 'nobody live, as far as is known', line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
+    }
+    if (a.id === undefined && a.job_id !== undefined && !a.title && !a.starts) {
+      const j = hunt.job(a.job_id), next = hunt.jobMeetings(j.id).find(m => m.state === 'booked' && m.ends > hunt.now().toISOString())
+      if (next) throw new Refusal(`${meetingLine(next, zone())} is booked there, so the notes go on it.`, `Call book with id ${next.id}.`)
+      if (a.prep) { hunt.noteJob(j.id, a.prep, who); return `Saved with the job. They can read them now, and they go on the meeting by themselves when you book one.${unkept(a.prep)}` }
+      return notesFrom({ id: -1, job_id: j.id, prep: j.notes, own: j.own, with_whom: hunt.holds().find(h => h.job_id === j.id)?.person ?? null, line: `#${j.id} ${j.company}, ${j.role}, BEFORE ANYTHING IS BOOKED,`, save: `job_id ${j.id}` })
     }
     if (a.id === undefined) {
       if (!a.title || !a.starts) throw new Refusal('A new meeting needs title and starts.')
@@ -488,4 +495,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.47.0'
+export const VERSION = '0.48.0'
