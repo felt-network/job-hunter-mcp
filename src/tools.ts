@@ -10,7 +10,7 @@ import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
-import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
+import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
 
@@ -111,7 +111,7 @@ export function todayText(c: Context): string {
   return out.join('\n\n')
 }
 
-const sayHours = (r: Rules): string => DAY_KEYS.map(k => `${k} ${r.hours[k] ? `${r.hours[k].from} to ${r.hours[k].until}` : 'none'}`).join(', ')
+const sayHours = (r: Rules): string => DAY_KEYS.map(k => `${k} ${stretches(r.hours[k]).map(h => `${h.from} to ${h.until}`).join(' and ') || 'none'}`).join(', ')
 const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(m => m.state === 'booked' || m.cal_ref).map((m) => {
   if (m.state === 'cancelled') return `meeting #${m.id}: delete event ${m.cal_ref}`
   return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${m.prep}` : ''}`
@@ -271,6 +271,8 @@ export function hunterServer(c: Context): McpServer {
       if (a.source_ref && hunt.jobEvents(a.job_id).some(e => e.source_ref === a.source_ref && e.kind === a.kind)) return `Already logged. ${jobLine(hunt.job(a.job_id), zone())}`
       if (a.kind === 'reply' && a.needs_reply === undefined && !to_do) throw new Refusal('Are they waiting for an answer? Log it again with needs_reply true, or false if it needs none.', 'If it asks anything, offers times or invites them to something, it is true.')
       if (a.kind === 'note' && a.needs_reply !== undefined) { const last = hunt.unsettled().find(e => e.job_id === a.job_id); if (last) hunt.settleReply(last.id, a.needs_reply ? 'waiting' : 'nothing', who) }
+      const ago = a.at === undefined && (a.kind === 'applied' || a.kind === 'interviewed') ? /\b(yesterday|last (week|month|night|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|(\d+|a|two|three|few|couple( of)?) (days|weeks?|months?) ago)\b/i.exec(a.text)?.[0] : undefined
+      if (ago) throw new Refusal(`You wrote "${ago}" but gave no date, so it would be saved as now.`, 'Log it again with at: the day, or your nearest guess. If it is a guess, say so in text.')
       const before = a.kind === 'applied' && a.at !== undefined && parseWhen(a.at, zone()).toISOString() < hunt.job(a.job_id).added_at
       const unasked = a.kind === 'applied' && !before && hunt.rules().agent_applies === 'asks' && hunt.approval(a.job_id) !== 'Apply'
       const unread = a.kind === 'answered' && hunt.rules().agent_replies === 'asks' && !hunt.repliesToSend().some(r => r.job.id === a.job_id), r = hunt.log({ ...a, who })

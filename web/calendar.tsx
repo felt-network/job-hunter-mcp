@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { addDays, DAY_KEYS, hoursOn, localTime, sideBySide, type Span, wallToUtc, weekday } from '../src/time.ts'
+import { addDays, DAY_KEYS, hoursOn, localTime, sideBySide, type Span, stretches, wallToUtc, weekday } from '../src/time.ts'
 import { type Busy, clock, dateKey, type Hold, type Meeting, monthDay, type State, useAct, useData } from './lib.ts'
 import { type Kept, KeptFree, MeetingSheet, NewMeeting } from './meeting.tsx'
 import { Loading, Problem } from './ui.tsx'
@@ -16,7 +16,7 @@ export function Calendar({ s }: { s: State }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
   const all = data ? [...data.meetings, ...data.holds, ...data.busy.filter(b => !b.all_day)] : []
   const local = all.filter(x => Date.parse(x.ends) > from.getTime() && Date.parse(x.starts) < to.getTime())
-  const usual = DAY_KEYS.flatMap(k => r.hours[k] ?? [])
+  const usual = DAY_KEYS.flatMap(k => stretches(r.hours[k]))
   const first = Math.floor(Math.max(0, Math.min(...usual.map(h => hours(h.from) - 1), ...local.map(x => hours(localTime(new Date(x.starts), zone)))))), last = Math.ceil(Math.min(24, Math.max(...usual.map(h => hours(h.until) + 1), ...local.map(x => { const e = hours(localTime(new Date(x.ends), zone)); return e <= hours(localTime(new Date(x.starts), zone)) ? 24 : e }))))
   const dues = (d: string) => s.tasks.filter(t => t.due !== null && dateKey(t.due) === d)
   const PX = 52, top = (h: number) => (h - first) * PX
@@ -41,7 +41,7 @@ export function Calendar({ s }: { s: State }) {
               <h2>{NAMES[weekday(d)]} <b>{Number(d.slice(8))}</b>{r.hours[DAY_KEYS[weekday(d)]!] && d >= today && <button class="link off-toggle" disabled={busy} aria-pressed={r.days_off.includes(d)} onClick={() => { void run('rules', { days_off: r.days_off.includes(d) ? r.days_off.filter(x => x !== d) : [...r.days_off, d].sort() }) }}>{r.days_off.includes(d) ? 'Off. Undo' : 'Take off'}</button>}</h2>
               <div class="tops">{dues(d).map(t => <a class="due" href={`#/jobs/${t.job.id}`} title={t.what}><b>{t.job.company}</b> due {clock(t.due!)}</a>)}{data.busy.filter(b => b.all_day && on(b, d)).map(b => <p class="allday">{b.title}</p>)}</div>
               <div class="lane" style={{ backgroundSize: `100% ${PX}px` }}>
-                {(() => { const h = hoursOn(r, d); return h ? <><i class="off" style={{ top: 0, height: `${top(hours(h.from))}px` }} /><i class="off" style={{ top: `${top(hours(h.until))}px`, bottom: 0 }} /></> : <i class="off" style={{ top: 0, bottom: 0 }} /> })()}
+                {(() => { const open = stretches(hoursOn(r, d)); return [...open, null].map((h, i) => { const at = i === 0 ? 0 : top(hours(open[i - 1]!.until)); return <i class="off" style={{ top: `${at}px`, ...(h ? { height: `${top(hours(h.from)) - at}px` } : { bottom: 0 }) }} /> }) })()}
                 {d === today && (() => { const n = hours(localTime(new Date(s.now), zone)); return n > first && n < last ? <i class="line-now" style={{ top: `${top(n)}px` }} /> : null })()}
                 {[
                   ...data.busy.filter(b => !b.all_day && on(b, d)).map(b => ({ at: b.starts, el: <div class={`box busy${short(b)}`} title={b.title} style={place(b, d)}><b>{b.title}</b><span>{clock(b.starts)}</span></div> })),

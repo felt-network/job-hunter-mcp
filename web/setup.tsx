@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Stage } from '../src/hunt.ts'
 import { sayRead } from '../src/text.ts'
-import type { DayKey } from '../src/time.ts'
+import { type DayKey, type Stretch, stretches } from '../src/time.ts'
 import { act, count, type Rules, type Setup as SetupData, since, STAGE_NAME, type State, useAct, useData } from './lib.ts'
 import { Area, Code, Copy, Field, filled, formData, Loading, Pick, Problem } from './ui.tsx'
 
@@ -98,15 +98,16 @@ function CalendarPart({ s, now }: { s: SetupData, now: string }) {
 
 const DAYS: [DayKey, string][] = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']]
 function WeekHours({ r }: { r: Rules }) {
-  const [week, setWeek] = useState(() => DAYS.map(([k, name]) => ({ k, name, on: r.hours[k] !== null, ...(r.hours[k] ?? { from: '09:00', until: '17:00' }) })))
+  const [week, setWeek] = useState(() => DAYS.map(([k, name]) => ({ k, name, on: r.hours[k] !== null, also: null as Stretch | null | undefined, ...(r.hours[k] ?? { from: '09:00', until: '17:00' }) })))
   const put = (k: DayKey, x: Partial<typeof week[number]>) => setWeek(week.map(d => (d.k === k ? { ...d, ...x } : d)))
-  const on = week.filter(d => d.on), lead = on[0], uneven = on.some(d => d.from !== lead!.from || d.until !== lead!.until)
+  const on = week.filter(d => d.on), lead = on[0], same = (d: typeof week[number]) => stretches(d).map(h => `${h.from}-${h.until}`).join(), uneven = on.some(d => same(d) !== same(lead!))
+  const times = (d: typeof week[number], key: string, h: Stretch, change: (x: Partial<Stretch>) => void, which: string) => <span class="from-to"><input type="time" name={`${d.k}${key}_from`} aria-label={`${d.name}${which}, not before`} value={h.from} onInput={e => change({ from: e.currentTarget.value })} required /><span>to</span><input type="time" name={`${d.k}${key}_until`} aria-label={`${d.name}${which}, over by`} value={h.until} onInput={e => change({ until: e.currentTarget.value })} required /></span>
   return (
     <div class="week-hours">
       <ul>{week.map(d => (
         <li><label class="daybox"><input type="checkbox" name={`${d.k}_on`} checked={d.on} onChange={e => put(d.k, { on: e.currentTarget.checked })} /><span>{d.name}</span></label>
-          {d.on ? <span class="from-to"><input type="time" name={`${d.k}_from`} aria-label={`${d.name}, not before`} value={d.from} onInput={e => put(d.k, { from: e.currentTarget.value })} required /><span>to</span><input type="time" name={`${d.k}_until`} aria-label={`${d.name}, over by`} value={d.until} onInput={e => put(d.k, { until: e.currentTarget.value })} required /></span> : <span class="mute">No interviews</span>}</li>))}</ul>
-      {uneven && lead && <button type="button" class="link" onClick={() => setWeek(week.map(d => (d.on ? { ...d, from: lead.from, until: lead.until } : d)))}>Make them all the same as {lead.name}</button>}
+          {d.on ? <span class="stretches">{times(d, '', d, x => put(d.k, x), '')}{d.also && times(d, '_also', d.also, x => put(d.k, { also: { ...d.also!, ...x } }), ', second time')}<button type="button" class="link" aria-label={`${d.also ? 'Take away the second time on' : 'Add a second time on'} ${d.name}`} onClick={() => put(d.k, { also: d.also ? null : d.from > '13:00' ? { from: '12:00', until: '13:00' } : { from: '', until: '' } })}>{d.also ? 'Take that away' : 'And another time'}</button></span> : <span class="mute">No interviews</span>}</li>))}</ul>
+      {uneven && lead && <button type="button" class="link" onClick={() => setWeek(week.map(d => (d.on ? { ...d, from: lead.from, until: lead.until, also: lead.also } : d)))}>Make them all the same as {lead.name}</button>}
     </div>
   )
 }
@@ -118,7 +119,7 @@ const money = (s: string | undefined) => (s ? Number(s.replace(/[^\d.]/g, '')) :
 function sayHours(r: Rules): string {
   const runs: { days: string[], at: string }[] = []
   for (const [k, name] of DAYS) {
-    const h = r.hours[k], at = h ? `${atClock(h.from)} to ${atClock(h.until)}` : '', last = runs.at(-1)
+    const h = r.hours[k], at = stretches(h).map(x => `${atClock(x.from)} to ${atClock(x.until)}`).join(' and '), last = runs.at(-1)
     if (last && last.at === at) last.days.push(name); else runs.push({ days: [name], at })
   }
   return runs.filter(x => x.at).map(x => `${x.days.length > 2 ? `${x.days[0]} to ${x.days.at(-1)}` : x.days.join(' and ')}, ${x.at}`).join('. ') || 'No days chosen'
@@ -157,7 +158,7 @@ function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
       <h3>What your agent may do</h3>
       {may('agent_applies', 'Send applications', [['never', 'I send them myself']])}{may('agent_replies', 'Answer people', [['never', 'It writes, I send']])}{may('agent_books', 'Book interviews')}
       <h3>When you can talk</h3>
-      <Rule label="Hours" now={`${sayHours(r)}${guessed ? '\nThat\'s a guess. Nobody is offered a time until you or your agent sets it.' : ''}`} save={d => ({ hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])) })}><WeekHours r={r} /></Rule>
+      <Rule label="Hours" now={`${sayHours(r)}${guessed ? '\nThat\'s a guess. Nobody is offered a time until you or your agent sets it.' : ''}`} save={d => ({ hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`], also: d[`${k}_also_from`] ? { from: d[`${k}_also_from`], until: d[`${k}_also_until`] } : null } : null])) })}><WeekHours r={r} /></Rule>
       <Rule label="Days off" now={said(r.days_off.map(dayName), 'None')} save={d => ({ days_off: lines(d.days_off!) })}><DaysOff days={r.days_off} /></Rule>
       <Rule label="Around each one" now={`Start on ${named(START, String(r.start_on)).toLowerCase()}, ${count(r.gap_minutes, 'minute')} free before and after`} save={d => ({ start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes) })}><div class="pair"><Pick label="Start on" name="start_on" value={String(r.start_on)} options={START} /><Field label="Minutes free before and after" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /></div></Rule>
       <Rule label="Pop-ups" now={r.alerts.length ? `${r.alerts.join(' and ')} minutes before` : 'None'} save={d => ({ alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number) })}><Field label="Minutes before" name="alerts" defaultValue={r.alerts.join(', ')} hint="More than one is fine: 30, 10" /></Rule>

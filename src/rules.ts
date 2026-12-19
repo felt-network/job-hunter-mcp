@@ -4,15 +4,16 @@ import { DAY_KEYS, isZone } from './time.ts'
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time like 10:00')
 const zone = z.string().refine(isZone, 'Use a time zone name like America/Denver')
 
-const open = z.object({ from: clock, until: clock }).nullable()
+const also = z.object({ from: clock, until: clock }).nullable().optional()
+const open = z.object({ from: clock, until: clock, also }).nullable()
 const hours = z.object({ sun: open, mon: open, tue: open, wed: open, thu: open, fri: open, sat: open })
-const part = z.object({ from: clock.optional(), until: clock.optional() }).nullable().optional()
+const part = z.object({ from: clock.optional(), until: clock.optional(), also }).nullable().optional()
 const someHours = z.object({ sun: part, mon: part, tue: part, wed: part, thu: part, fri: part, sat: part })
 
 export const rulesShape = {
   name: z.string().describe('What to call the person'),
   time_zone: zone.describe('The person\'s time zone, like America/Denver'),
-  hours: hours.describe('When they can do interviews each day, in their time zone: { wed: { from: "13:00", until: "15:30" } }. null means none that day. Give only the days that change. If they want a day kept light or an afternoon free, shorten it here, because a note isn\'t enforced. Write only what they said: for "before 11" give until and leave from out, and then ask how early'),
+  hours: hours.describe('When they can do interviews each day, in their time zone: { wed: { from: "13:00", until: "15:30" } }. null means none that day. A day can have two stretches, like a lunch break and after work: { from: "15:30", until: "18:00", also: { from: "11:30", until: "12:00" } }. also: null takes the second away. Give only the days that change. If they want a day kept light or an afternoon free, shorten it here, because a note isn\'t enforced. Write only what they said: for "before 11" give until and leave from out, and then ask how early'),
   days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-12-25')).describe('Dates with no interviews: holidays, travel, appointments that take the day'),
   start_on: z.union([z.literal(15), z.literal(30), z.literal(60)]).describe('Interviews start on these minute marks: 30 means :00 or :30'),
   gap_minutes: z.number().int().min(0).max(240).describe('Empty minutes kept before and after every interview'),

@@ -50,7 +50,9 @@ export const weekday = (date: string): number => new Date(`${date}T12:00:00Z`).g
 
 export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 export type DayKey = typeof DAY_KEYS[number]
-export type DayHours = { from: string, until: string } | null
+export type Stretch = { from: string, until: string }
+export type DayHours = Stretch & { also?: Stretch | null | undefined } | null
+export const stretches = (h: DayHours): Stretch[] => (h ? [{ from: h.from, until: h.until }, ...(h.also ? [h.also] : [])].sort((a, b) => a.from.localeCompare(b.from)) : [])
 export const hoursOn = (r: { hours: Record<DayKey, DayHours>, days_off: string[] }, date: string): DayHours => (r.days_off.includes(date) ? null : r.hours[DAY_KEYS[weekday(date)]!])
 
 const LOCAL = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2})(?::\d{2})?$/

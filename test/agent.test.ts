@@ -146,6 +146,7 @@ test('an agent can\'t file a message without saying whether it needs an answer',
   assert.match((await say('log_event', { events: [wrote] })).text, /waiting for an answer\? Log it again with needs_reply/)
   assert.equal(hunt.jobEvents(job.id).filter(e => e.kind === 'reply').length, 0)
   await say('log_event', { events: [{ ...wrote, needs_reply: false }] })
+  assert.match((await say('log_event', { events: [{ job_id: job.id, kind: 'applied', text: 'You applied last week. The page said: thank you' }] })).text, /You wrote "last week" but gave no date/)
   assert.deepEqual([hunt.unsettled(), hunt.owedReplies()], [[], []])
   hunt.log({ job_id: job.id, kind: 'reply', text: 'One more thing?', who: 'import' })
   assert.match((await say('today')).text, /THEY WROTE LAST[\s\S]*One more thing\?/)

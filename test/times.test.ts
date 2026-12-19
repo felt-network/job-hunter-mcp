@@ -107,3 +107,23 @@ test('a call that was due and that nobody has reported on is written down as a q
   assert.throws(() => hunt.book({ title: 'Harbor', starts: '2026-12-18T13:30', minutes: 30, who: 'agent', job_id: job.id }), /already logged/)
   assert.throws(() => hunt.book({ title: 'Harbor', starts: '2026-09-18T13:30', minutes: 30, who: 'agent', job_id: job.id }), /two months/)
 })
+
+test('a lunch break and after work are both offered, and nothing between them', () => {
+  const { hunt } = aHunt(), thu = (xs: { starts: string }[]) => xs.map(x => localTime(new Date(x.starts), ZONE))
+  hunt.setRules({ hours: { thu: { from: '15:30', until: '17:00', also: { from: '11:30', until: '12:00' } } } })
+  const day = '2026-03-05'
+  assert.deepEqual(thu(hunt.freeTimes({ minutes: 30, from: day, to: day })), ['11:30', '15:30', '16:00', '16:30'])
+  assert.deepEqual(thu(hunt.freeTimes({ minutes: 45, from: day, to: day })), ['15:30', '16:00'])
+  assert.throws(() => hunt.book({ title: 'x', starts: `${day}T13:00`, minutes: 30, who: 'agent' }), /doesn't fit in 11:30 to 12:00 or 15:30 to 17:00/)
+  assert.equal(hunt.setRules({ hours: { thu: { until: '18:00' } } }).hours.thu!.also!.from, '11:30')
+  assert.throws(() => hunt.setRules({ hours: { thu: { from: '11:45' } } }), /overlap/)
+  assert.equal(hunt.setRules({ hours: { thu: { also: null } } }).hours.thu!.also, null)
+})
+test('a lunch break somebody named is offered while the end of the day is still a guess', () => {
+  const { hunt } = { hunt: new Hunt(openDb(':memory:'), () => new Date(NOW), ZONE) }
+  hunt.setRules({ time_zone: ZONE, hours: { thu: { from: '15:30', also: { from: '11:30', until: '12:00' } } } })
+  const free = hunt.freeTimes({ minutes: 30 }).map(x => localTime(new Date(x.starts), ZONE))
+  assert.ok(free.length > 0 && free.every(t => t === '11:30'), free.join())
+  assert.match(hunt.hoursUnsaid()!, /how late on thu/)
+  assert.equal(hunt.holdTimes({ person: 'Ann', slots: [{ starts: hunt.freeTimes({ minutes: 30 })[0]!.starts, minutes: 30 }] }).length, 1)
+})
