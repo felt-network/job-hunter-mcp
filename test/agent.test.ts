@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
+import { needsOf } from '../src/hunt.ts'
 import { hunterServer } from '../src/tools.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
 
@@ -196,4 +197,16 @@ test('a fit rests on what they ask for, and strong is refused while a must-have 
   assert.equal(hunt.findAnswers('Forklift license')[0]?.answer, 'Yes, until 2028')
   assert.ok(!(await say('save_jobs', { jobs: [{ id, fit: 'strong' }] })).refused)
   assert.throws(() => hunt.haveIt(id, 'Plumbing', 'Yes'), /isn't one of the things/)
+})
+test('saying you have something reopens the verdict on every saved job that asks for it', async () => {
+  const { hunt, say } = await anAgent(), gap = (ask: string) => [{ ask, have: null, must: true }], job = { role: 'Welder', fit: 'stretch', fit_why: 'No license on your resume.' }
+  await say('save_jobs', { jobs: [{ ...job, company: 'Acme', needs: gap('Forklift license') }, { ...job, company: 'Bolt', needs: gap('forklift license.') }, { ...job, company: 'Crane', needs: gap('Spanish') }] })
+  assert.doesNotMatch((await say('today')).text, /THEY DO HAVE THIS/)
+  const [a, b] = ['Acme', 'Bolt'].map(c => hunt.allJobs().find(j => j.company === c)!)
+  hunt.haveIt(a!.id, 'Forklift license', 'Yes, until 2028')
+  assert.deepEqual(hunt.toRethink().map(j => j.company).sort(), ['Acme', 'Bolt'])
+  assert.match((await say('today')).text, /Acme, Welder, called stretch: "Forklift license" → Yes, until 2028\. Still missing: nothing/)
+  await say('save_jobs', { jobs: [{ id: a!.id, fit: 'strong', fit_why: 'You have the license.' }, { id: b!.id, fit: 'stretch' }] })
+  assert.equal(hunt.toRethink().length, 0)
+  assert.equal(needsOf(hunt.job(a!.id))[0]?.have, 'Yes, until 2028')
 })

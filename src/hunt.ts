@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { zoneDoubt } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
-import { companyKey, likeness, postingKey } from './text.ts'
+import { companyKey, fold, likeness, postingKey } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -17,7 +17,7 @@ export type AnyKind = EventKind | 'saved' | 'booked' | 'moved' | 'cancelled' | '
 export const FITS = ['strong', 'good', 'stretch'] as const
 export type Fit = typeof FITS[number]
 export const fitFrom = (score: number): Fit => (score >= 85 ? 'strong' : score >= 70 ? 'good' : 'stretch')
-export type Need = { ask: string, have: string | null, must: boolean }
+export type Need = { ask: string, have: string | null, must: boolean, fresh?: boolean }
 export const needsOf = (j: { needs: string | null }): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
 const holdsUp = (fit: Fit | null | undefined, needs: Need[]): void => {
   const gap = needs.filter(n => n.must && !n.have)
@@ -196,6 +196,7 @@ export class Hunt {
     const cols: Record<string, string | number | null> = {}
     for (const [k, v] of Object.entries(change)) if (v !== undefined) cols[k] = typeof v === 'boolean' ? Number(v) : v as string | number
     if (change.needs) cols.needs = JSON.stringify(change.needs)
+    else if (change.fit && before.needs) cols.needs = JSON.stringify(needsOf(before).map(({ ask, have, must }) => ({ ask, have, must })))
     if (change.posted) cols.posted = asMoment(change.posted)
     if (change.company) cols.company_key = companyKey(change.company)
     if (change.url) {
@@ -208,11 +209,16 @@ export class Hunt {
     return this.job(id)
   }
 
+  toRethink(): Job[] { return this.all<Job>("select * from jobs where needs is not null and fit is not null and stage = 'saved' order by id").filter(j => needsOf(j).some(n => n.fresh)) }
   haveIt(jobId: number, ask: string, have: string): Job {
     const needs = needsOf(this.job(jobId))
     if (!needs.some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
     if (have.trim() === '') throw new Refusal('Say what you have, in a few words.')
-    this.run('update jobs set needs = ? where id = ?', JSON.stringify(needs.map(n => (n.ask === ask ? { ...n, have: have.trim() } : n))), jobId)
+    const same = fold(ask), others = this.all<Job>("select * from jobs where needs is not null and stage = 'saved' and id <> ?", jobId)
+    for (const j of [this.job(jobId), ...others]) {
+      const was = needsOf(j)
+      if (was.some(n => !n.have && fold(n.ask) === same)) this.run('update jobs set needs = ? where id = ?', JSON.stringify(was.map(n => (!n.have && fold(n.ask) === same ? { ...n, have: have.trim(), fresh: true } : n))), j.id)
+    }
     this.saveAnswer({ question: ask, answer: have.trim(), said_by: 'you' })
     return this.job(jobId)
   }

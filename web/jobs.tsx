@@ -75,7 +75,13 @@ function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
   return <>{low && <p class="low"><b>Under your pay floor.</b> {low}</p>}<div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
 }
 
-type Need = { ask: string, have: string | null, must: boolean }
+type Need = { ask: string, have: string | null, must: boolean, fresh?: boolean }
+const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
+function Verdict({ j }: { j: Job }) {
+  if (!j.fit && !j.fit_why) return null
+  if (j.fit && needsOf(j).some(n => n.fresh)) return <><p><b>{FIT_NAME[j.fit]}, before you added to it.</b> {j.fit_why}</p><p class="fine">Your agent judges it again next time it runs.</p></>
+  return <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>
+}
 function Gap({ j, n }: { j: Job, n: Need }) {
   const { run, busy, problem } = useAct(), [open, setOpen] = useState(false)
   return (
@@ -85,7 +91,7 @@ function Gap({ j, n }: { j: Job, n: Need }) {
   )
 }
 function Match({ j, whole }: { j: Job, whole?: boolean }) {
-  const needs = j.needs === null ? [] : JSON.parse(j.needs) as Need[], gaps = needs.filter(n => !n.have).sort((a, b) => Number(b.must) - Number(a.must)), met = needs.filter(n => n.have)
+  const needs = needsOf(j), gaps = needs.filter(n => !n.have).sort((a, b) => Number(b.must) - Number(a.must)), met = needs.filter(n => n.have)
   if (needs.length === 0) return null
   return (
     <div class="match">
@@ -101,7 +107,7 @@ export function ToDecide({ s }: { s: State }) {
   return (
     <section class="to-decide" aria-labelledby="decide"><h2 id="decide">{s.rules.agent_applies === 'never' ? 'Jobs to apply to' : 'Jobs to decide on'}</h2>
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p>{(j.fit || j.fit_why) && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}<Match j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} /><Match j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
       {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
   )
 }
@@ -131,7 +137,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
   return (
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
-      {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
+      <Verdict j={j} />
       <Match j={j} whole />
       {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
       {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}

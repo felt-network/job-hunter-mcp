@@ -8,7 +8,7 @@ const iso = z.iso.datetime({ offset: true }).transform(s => new Date(s).toISOStr
 const jobShape = z.object({
   company: z.string().min(1), role: z.string().min(1), url: z.url().optional(), source: z.string().optional(), place: z.string().optional(), remote: z.boolean().optional(),
   pay_min: z.number().optional(), pay_max: z.number().optional(), pay_currency: z.string().optional(), pay_per: z.enum(['year', 'hour']).optional(),
-  fit: z.union([z.enum(FITS), z.number().transform(fitFrom)]).optional(), fit_why: z.string().optional(), needs: z.array(z.object({ ask: z.string(), have: z.string().nullable(), must: z.boolean() })).optional(), description: z.string().optional(), posted: iso.optional(),
+  fit: z.union([z.enum(FITS), z.number().transform(fitFrom)]).optional(), fit_why: z.string().optional(), needs: z.array(z.object({ ask: z.string(), have: z.string().nullable(), must: z.boolean(), fresh: z.boolean().optional() })).optional(), description: z.string().optional(), posted: iso.optional(),
   added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
   events: z.array(z.object({ at: iso, kind: z.enum(KINDS), text: z.string(), person: z.string().optional(), who: z.string().optional(), needs_reply: z.boolean().optional(), settled: z.boolean().optional(), source_ref: z.string().optional() })).optional(),
 })
