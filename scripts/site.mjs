@@ -14,7 +14,7 @@ const inBrowser = { name: 'in-browser', setup(b) {
 const HOME = 'https://felt-network.github.io/job-hunter-mcp', ABOUT = 'Your AI agent looks for the jobs, keeps the records and gets you ready to talk. You decide what goes out. Press anything: this hunt is made up.'
 const CARD = `<meta name="description" content="${ABOUT}">
 <meta property="og:title" content="Try job-hunter"><meta property="og:description" content="${ABOUT}"><meta property="og:image" content="${HOME}/card.png"><meta property="og:url" content="${HOME}/try/"><meta name="twitter:card" content="summary_large_image">
-<meta name="get-it" content="https://github.com/felt-network/job-hunter-mcp#set-it-up">`
+<meta name="get-it" content="../#yours">`
 const shared = { bundle: true, logLevel: 'warning', legalComments: 'eof', platform: 'browser', target: 'es2022', format: 'esm', minify: true }
 await build({ ...shared, entryPoints: { try: 'site/try.js' }, outdir: out, splitting: true, jsx: 'automatic', jsxImportSource: 'preact', plugins: [inBrowser], define: { 'process.env.JOB_HUNTER_HOME': 'undefined', global: 'globalThis' } })
 await build({ ...shared, entryPoints: { app: 'web/app.css' }, outdir: out, loader: { '.woff2': 'copy' }, assetNames: '[name]' })
@@ -25,4 +25,8 @@ writeFileSync(`${out}/index.html`, readFileSync('web/index.html', 'utf8')
   .replace('href="/icon.svg"', 'href="icon.svg"').replace('href="/app.css"', 'href="app.css"').replace('src="/app.js"', 'src="try.js"')
   .replace('<title>Job hunt</title>', `<title>Try job-hunter</title>\n${CARD}`))
 copyFileSync('docs/today.png', 'dist-site/card.png')
-writeFileSync('dist-site/index.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=try/"><title>job-hunter</title>\n${CARD}</head><body><a href="try/">Try job-hunter</a></body></html>`)
+copyFileSync('node_modules/@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2', 'dist-site/overpass.woff2')
+copyFileSync('web/icon.svg', 'dist-site/icon.svg')
+const front = readFileSync('site/front/index.html', 'utf8')
+if (!front.includes('id="yours"')) throw new Error('The front page needs id="yours": the made-up hunt sends people there.')
+writeFileSync('dist-site/index.html', front.replace('</title>', `</title>\n<link rel="icon" href="icon.svg" type="image/svg+xml">\n<meta property="og:title" content="Job Hunter: get help with the hard parts of finding work"><meta property="og:description" content="An AI finds jobs that fit you, writes the replies and helps you get ready for interviews. You decide what gets sent."><meta property="og:image" content="${HOME}/card.png"><meta property="og:url" content="${HOME}/"><meta name="twitter:card" content="summary_large_image">`))

@@ -11,7 +11,7 @@ writeFileSync('server.json', `${JSON.stringify({
   title: 'Job Hunter',
   description,
   version,
-  websiteUrl: 'https://felt-network.github.io/job-hunter-mcp/try/',
+  websiteUrl: 'https://felt-network.github.io/job-hunter-mcp/',
   repository: { url: repo, source: 'github' },
   icons: [{ src: 'https://raw.githubusercontent.com/felt-network/job-hunter-mcp/main/docs/icon.png', mimeType: 'image/png' }],
   packages: [{

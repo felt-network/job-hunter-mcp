@@ -85,8 +85,8 @@ function Age({ j, now }: { j: Job, now: string }) {
   return <span class={old ? 'age old' : 'age'}>{old ? 'First posted' : 'Posted'} {words} ago</span>
 }
 
-function Decide({ j, s, onSkip, sheet }: { j: Job, s: State, onSkip?: () => void, sheet?: boolean }) {
-  const { run, busy, problem } = useAct(), say = (d: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: d }).then((r) => { if (r && d === 'Skip') onSkip?.() }) }
+function Decide({ j, s, onSkip, onApply, sheet }: { j: Job, s: State, onSkip?: () => void, onApply?: () => void, sheet?: boolean }) {
+  const { run, busy, problem } = useAct(), say = (d: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: d }).then((r) => { if (r && d === 'Skip') onSkip?.(); if (r && d === 'Apply') onApply?.() }) }
   const sent = () => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }, self = s.rules.agent_applies === 'never'
   const form = (cls: string) => j.url && /^https?:/.test(j.url) && <a class={cls} href={j.url} target="_blank" rel="noreferrer">Open the form</a>
   const low = underFloor(j, s.rules), full = s.full.find(f => f.job_id === j.id)
@@ -129,8 +129,19 @@ function Missing({ j }: { j: Job }) {
   return j.needs ? <p class={gaps.length ? 'missing' : 'fine'}>{gaps.length ? <><b>Missing:</b> {gaps.join('; ')}. <a href={`#/jobs/${j.id}`} aria-label={`I do have ${gaps.length === 1 ? 'this' : 'some of these'}, for ${j.company}`}>I do have {gaps.length === 1 ? 'this' : 'some of these'}</a></> : 'You have everything they require.'}</p> : null
 }
 
+/** What became of a job she said yes to, kept where she pressed. */
+function Said({ j, s, onUndo }: { j: Job, s: State, onUndo: () => void }) {
+  const { run, busy, problem } = useAct(), went = s.recent.find(e => e.job_id === j.id && e.kind === 'applied'), going = s.to_apply.includes(j.id)
+  return (
+    <><p class="decide" role="status">{went ? <><b>Applied, {clock(went.at)}.</b> Their page said: "{went.text}"</> : !going ? <><b>This one has changed.</b> <a href={`#/jobs/${j.id}`}>See what happened</a></> : s.listening ? <><b>Applying.</b> This changes to Applied once their page says it went in.</> : <><b>Approved.</b> Your agent applies the next time it runs.</>}
+      {going && <> <button class="link" disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: null }).then((r) => { if (r) onUndo() }) }}>Undo</button></>}</p><Problem>{problem}</Problem></>
+  )
+}
+
 export function ToDecide({ s }: { s: State }) {
-  const { rows, total } = s.to_decide, [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
+  const { rows: all, total } = s.to_decide, [skipped, setSkipped] = useState<Job | null>(null), [said, setSaid] = useState<{ j: Job, at: number }[]>([]), undo = useAct()
+  const rows = all.filter(j => !said.some(x => x.j.id === j.id))
+  for (const { j, at } of said) rows.splice(Math.min(at, rows.length), 0, j)
   if (rows.length === 0 && !skipped) return null
   return (<>
     <Gaps s={s} />
@@ -138,8 +149,8 @@ export function ToDecide({ s }: { s: State }) {
       {s.rules.agent_applies === 'never' && s.has_resume && s.hand.length === 0 && <YourFile />}
       {rows.some(changed) && <p class="fine">You've said something new about yourself, so your agent judges these again next time it runs.</p>}
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payFor(j, s.rules), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Visa j={j} s={s} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
-      {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
+      <ul>{rows.map((j, at) => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payFor(j, s.rules), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p>{said.some(x => x.j.id === j.id) ? <Said j={j} s={s} onUndo={() => setSaid(said.filter(x => x.j.id !== j.id))} /> : <><Verdict j={j} brief /><Visa j={j} s={s} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} onApply={() => setSaid([...said, { j, at }].sort((a, b) => a.at - b.at))} /></>}</li>)}</ul>
+      {total > all.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
   </>)
 }
 

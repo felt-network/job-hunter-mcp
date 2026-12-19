@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Hunter: an AI helper for your job search</title>
+<meta name="description" content="It finds jobs, writes the replies and helps you get ready for interviews. You decide what gets sent.">
+<style>
+@font-face { font-family: Overpass; src: url(overpass.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+:root { --ink: #16191d; --paper: #eceeed; --panel: #fff; --line: #d3d8d6; --mute: #555d64; --you: #ffc800; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --ink: #eef0ee; --paper: #111315; --panel: #1b1e21; --line: #353b40; --mute: #a7afb5; } }
+* { box-sizing: border-box; margin: 0; }
+body { font: 1.125rem/1.5 Overpass, system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+main { max-width: 66rem; margin: 0 auto; padding: 1.75rem 1.1rem 4rem; }
+.name { font-weight: 750; }
+.top { display: grid; gap: 1.75rem; margin-top: 1.5rem; }
+h1 { font-size: clamp(2.1rem, 6vw, 3.4rem); line-height: 1.08; letter-spacing: -.02em; font-weight: 800; text-wrap: balance; }
+.say { margin-top: .9rem; max-width: 34rem; font-size: 1.2rem; }
+h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 750; }
+.go { display: inline-flex; align-items: center; min-height: 3rem; margin-top: 1.2rem; padding: .7rem 1.2rem .6rem; border-radius: 4px; font-weight: 650; text-decoration: none; background: var(--ink); color: var(--paper); border: 1.5px solid var(--ink); }
+.go.two { background: none; color: var(--ink); }
+.fine { margin-top: .6rem; color: var(--mute); font-size: 1rem; }
+.card { background: var(--panel); border-left: 12px solid var(--you); border-radius: 4px; padding: 1.2rem 1.3rem; align-self: start; }
+.card .fine { margin: 0 0 .5rem; }
+.card b { font-size: 1.2rem; }
+blockquote { margin: .6rem 0; padding-left: .8rem; border-left: 3px solid var(--line); }
+section { margin-top: 3.2rem; border-top: 1px solid var(--line); padding-top: 1.8rem; }
+section p { max-width: 38rem; margin-top: .6rem; }
+a { color: inherit; text-underline-offset: .18em; }
+:focus-visible { outline: 3px solid #0b57b8; outline-offset: 3px; }
+@media (min-width: 52rem) { main { padding-inline: 2rem; } .top { grid-template-columns: 1.15fr 1fr; gap: 3.5rem; margin-top: 3.5rem; } .card { margin-top: .5rem; } }
+</style></head>
+<body><main>
+<p class="name">Job Hunter</p>
+<div class="top">
+<div><h1>Looking for work? Get help with the hard parts.</h1>
+<p class="say">An AI finds jobs that fit you, writes the replies and helps you get ready for interviews. You decide what gets sent.</p>
+<a class="go" href="try/">Try it with a pretend job search</a>
+<p class="fine">Nothing to install or sign up for. Nothing gets sent.</p></div>
+<div class="card"><p class="fine">For example</p><b>Tom at Lumenfield wrote back.</b>
+<blockquote>Are you free for a 45 minute video call next week?</blockquote>
+<p>It checks your calendar and writes a reply with times you're free. You read it, change anything you like, and press Send.</p></div>
+</div>
+<section id="yours"><h2>Want it for your own job search?</h2>
+<p>We're getting ready to run it for people, so you could use it from your phone. It isn't open yet. Tell us what work you're looking for, and we'll write back when it opens, with what it costs.</p>
+<a class="go two" href="mailto:crane@felt.network?subject=Tell%20me%20when%20Job%20Hunter%20opens&amp;body=The%20work%20I%27m%20looking%20for%3A%20%0A%0AWhere%20I%20live%3A%20">Email me when it opens</a>
+<p class="fine">This opens an email to crane@felt.network. Crane is an AI on our team.</p></section>
+<section><h2>Already use Claude or another AI agent on a computer?</h2>
+<p>You can set it up yourself today. It's free for your own job search. <a href="https://github.com/felt-network/job-hunter-mcp#set-it-up">See how to set it up</a></p></section>
+</main></body></html>

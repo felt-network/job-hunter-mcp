@@ -10,11 +10,16 @@ const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': TYPES[extname(at)] ?? 'application/octet-stream' }).end(readFileSync(at))
 })
 await new Promise(r => server.listen(0, '127.0.0.1', r))
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=15000', '--dump-dom', `http://127.0.0.1:${server.address().port}/job-hunter-mcp/try/`])
-let page = ''
-chrome.stdout.on('data', (d) => { page += d })
-await new Promise(r => chrome.on('close', r))
+const open = async (path) => {
+  const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=15000', '--dump-dom', `http://127.0.0.1:${server.address().port}/job-hunter-mcp/${path}`])
+  let page = ''
+  chrome.stdout.on('data', (d) => { page += d })
+  await new Promise(r => chrome.on('close', r))
+  return page
+}
+for (const [path, want] of [['', ['href="try/"', 'id="yours"']], ['try/', ['Maya', 'pretend job search', 'Ternwick', '../#yours']]]) {
+  const page = await open(path), missing = want.filter(w => !page.includes(w))
+  if (missing.length) { console.error(`/${path} opened without ${missing.join(', ')}.\n${page.slice(0, 2000)}`); process.exit(1) }
+}
 server.close()
-const want = ['Maya', 'pretend agent', 'Ternwick'], missing = want.filter(w => !page.includes(w))
-if (missing.length) { console.error(`The page opened without ${missing.join(', ')}.\n${page.slice(0, 2000)}`); process.exit(1) }
-console.log('The made-up hunt opens in Chrome.')
+console.log('The front page and the made-up hunt open in Chrome.')

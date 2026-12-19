@@ -2,7 +2,7 @@
 
 **Your AI agent looks for the jobs, keeps the records and gets you ready to talk. You decide what goes out.**
 
-**[Try it now, on your phone or computer](https://felt-network.github.io/job-hunter-mcp/try/).** It opens a made-up hunt with a pretend agent. There's nothing to install, and nothing you press is sent or kept.
+**[Try it now, on your phone or computer](https://felt-network.github.io/job-hunter-mcp/try/).** It opens a pretend job search for someone called Maya. There's nothing to install, and nothing you press is sent or kept.
 
 It works with the agent you already have: Claude, Claude Code, Codex, Cursor or your own. It gives your agent a memory of the whole hunt, checks it can't argue with and your calendar, and gives you one page that says what needs you today. It runs on your own computer, so set it up there, not on a phone. Free for your own job hunt.
 
