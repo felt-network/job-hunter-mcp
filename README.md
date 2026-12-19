@@ -24,7 +24,7 @@ Your agent reads the posting and puts what they ask for beside what you have, ga
 
 ## Walk in ready
 
-After each interview it asks what they asked you. The notes for your next one start from that, along with the earlier rounds, the posting and your own stories. Where it has no story of yours, it says so instead of making one up. Say **"practice my interview with me"** and it plays the interviewer, one question at a time.
+After each interview it asks whether it happened and what they asked you. The notes for your next one start from that, along with the earlier rounds, the posting and your own stories. Where it has no story of yours, it says so instead of making one up. Say **"practice my interview with me"** and it plays the interviewer, one question at a time.
 
 <img src="docs/notes.png" width="520" alt="Notes for a portfolio review: who they are, what they will likely ask, your stories, what to ask them, and what you have been asked before">
 
@@ -71,12 +71,12 @@ Already tracking your hunt? Paste your spreadsheet into the chat, or drop it on 
 
 They forget, repeat themselves and sound sure. So:
 
-- **Nothing goes out twice.** The same job through two links is one job. There's a limit per company too.
+- **Nothing goes out twice.** The same job through two links is one job. You set a limit per company, and if an employer has its own, like two in 60 days, that counts too.
 - **You can see what was said for you.** When a recruiter phones, the job's page has the pay, the start date and every answer your agent put on the form. Your interview notes are made from it too.
 - **"Sent" needs proof.** An application only counts with the words the page showed. If those don't say it arrived, and no email does either, it's flagged.
 - **People come first.** Anyone waiting for an answer is at the top, every session, with a reply drafted for you to change and send.
 - **One time, one person.** A time you've offered is held until they pick. Nothing lands outside your hours or on top of the dentist.
-- **Your answers are yours.** Each one is kept with where it came from. A missing one becomes a question for you, not a guess.
+- **Your answers are yours.** Each one is kept with where it came from. A missing one becomes a question for you, not a guess. If a form wants you to swear the words are your own, or to agree to be recorded, you're asked.
 - **You decide.** Applying, replying and booking each start as "ask me". Only your words change that.
 
 The duplicate check, the limits, your hours and the held times are code, so your agent can't talk its way past them. The rest it's told to do and shown when it slips. What it does in your browser and inbox is between the two of you, so start with "ask me" and see how it goes.
