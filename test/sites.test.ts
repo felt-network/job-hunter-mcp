@@ -66,6 +66,14 @@ test('a posting\'s own markup gives its pay, whether it is remote, and whether i
   assert.equal(fromPage(markup('Cook', 'Tampa', { validThrough: '2026-02-28' }), `${AT}/job/1`, NOW), null)
 })
 
+test('a job that says remote only in its title, or work at home as its place, counts as remote', async () => {
+  const hunt = hunter({ titles: ['Deployed Engineer'], places: ['United States', 'Utah'], remote: 'prefer' }), page = (n: number, title: string, at: object) => [`${AT}/job/${n}/deployed-engineer`, markup(title, '', { jobLocation: { address: at } })] as const
+  const jobs = [page(1, 'Deployed Engineer (FDE) - Remote', {}), page(2, 'Deployed Engineer', { addressLocality: 'Work At Home' }), page(3, 'Deployed Engineer, Remote Sensing', { addressLocality: 'Reno', addressRegion: 'NV' }), page(4, 'Deployed Engineer', { addressLocality: 'Boston', addressRegion: 'MA' })]
+  const { get } = site({ [`${AT}/sitemap.xml`]: map(...jobs.map(j => j[0])), ...Object.fromEntries(jobs) })
+  await addBoards(hunt, [`Big Diner ${AT}/`], get)
+  assert.deepEqual((await scan(hunt, { limit: 10 }, get)).found.map(f => `${f.role} ${f.remote}`).sort(), ['Deployed Engineer (FDE) - Remote true', 'Deployed Engineer true'])
+})
+
 test('with a town and the whole country in their places, the town comes first and only what is near is opened', async () => {
   const hunt = hunter({ places: ['Tampa, FL', 'United States'] }), far = Array.from({ length: 30 }, (_, i) => `${AT}/job/boise/general-manager/282/${2000 + i}`), near = `${AT}/job/tampa/general-manager/282/1001`
   const { get, asked } = site({ [`${AT}/sitemap.xml`]: map(...far, near), ...Object.fromEntries(far.map(u => [u, markup('General Manager', 'Boise')])), [near]: markup('General Manager', 'Tampa') })

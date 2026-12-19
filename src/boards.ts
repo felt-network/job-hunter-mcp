@@ -146,7 +146,9 @@ const WIDER: Record<string, string[]> = {
   'united states': ['usa', 'us', 'u s', ...AMERICAS], usa: ['united states', 'us', 'u s', ...AMERICAS], us: ['united states', 'usa', 'u s', ...AMERICAS], canada: AMERICAS,
   'united kingdom': ['uk', ...EUROPE], uk: ['united kingdom', ...EUROPE], germany: EUROPE, france: EUROPE, spain: EUROPE, netherlands: EUROPE, ireland: EUROPE, poland: EUROPE, portugal: EUROPE, italy: EUROPE, sweden: EUROPE,
 }
-const NOT_ENGLISH_REMOTE = /\bremote\b|anywhere|worldwide|distributed/i
+const NOT_ENGLISH_REMOTE = /\bremote\b|anywhere|worldwide|distributed|\bwork (at|from) home\b|\btelecommut/i
+const TITLED_REMOTE = /[-–—(,|/:]\s*(100% |fully |us |usa )?(remote|work (at|from) home|telecommute)\b(?! (sens|support|monitor|patient|access|desk|control|work))|\bremote\s*[)\]]?\s*$/i
+export const saysRemote = (l: Listing): boolean => l.remote === true || NOT_ENGLISH_REMOTE.test(l.place) || (l.remote === null && TITLED_REMOTE.test(l.role))
 const COUNTRIES = new Set([...Object.keys(WIDER), ...Object.values(WIDER).flat(), 'australia', 'new zealand', 'india', 'japan', 'singapore', 'brazil', 'mexico', 'austria', 'belgium', 'denmark', 'finland', 'norway', 'switzerland'])
 const broadPlace = (p: string): boolean => COUNTRIES.has(fold(p)) || NOT_ENGLISH_REMOTE.test(p)
 function theirPlace(places: string[], at: string, remote: boolean): boolean {
@@ -160,9 +162,9 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   const rank = titleAt(l.role, titles, false)
   if (titles.length > 0 && rank < 0) return { ok: false, why: 'title' }
   if (rules.skip_words.some(w => folded.includes(` ${fold(w)} `))) return { ok: false, why: 'skip word' }
-  const remote = l.remote === true || NOT_ENGLISH_REMOTE.test(l.place)
+  const remote = saysRemote(l)
   const near = theirPlace(rules.places, l.place, remote)
-  const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global)$/i.test(l.place.trim())
+  const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global|work (at|from) home)$/i.test(l.place.trim())
   if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
   if (l.pay && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
   return { ok: true, rank: Math.max(rank, 0) + (rules.remote === 'prefer' && !remote ? 100 : 0) }
@@ -226,7 +228,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     }
     hunt.db.prepare('update boards set read_at = ?, jobs_seen = ?, error = null where ats = ? and board = ?').run(stamp, open, b.ats, b.board)
     list = list.filter(l => !met.has(l.key) && met.add(l.key))
-    if (b.company) for (const l of list) l.company = b.company
+    for (const l of list) { if (b.company) l.company = b.company; if (l.remote === null && saysRemote(l)) l.remote = true }
     every.push(...list)
     out.read++; out.open += open
     for (const l of list) {
