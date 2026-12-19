@@ -105,6 +105,8 @@ create table site_posts (url text primary key, host text not null, listing text 
 alter table answers add column note text;
 `, `
 alter table meetings add column not_confirmed text;
+`, `
+alter table holds add column loose integer not null default 0;
 `]
 
 export type Db = DatabaseSync

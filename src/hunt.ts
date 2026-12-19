@@ -52,7 +52,7 @@ export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
   alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null, not_confirmed: string | null,
 }
-export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released' }
+export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released', loose: number }
 export type Busy = { cal: string, uid: string, starts: string, ends: string, title: string, all_day: number }
 
 export const TABS = ['open', 'saved', 'waiting', 'talking', 'interviewing', 'offer', 'quiet', 'rejected', 'ended'] as const
@@ -698,7 +698,9 @@ export class Hunt {
     if (!m) throw new Refusal(`There is no meeting #${id}.`)
     return m
   }
-  holds(): Hold[] { return this.all(`select * from holds where state = 'offered' and ends > ? order by starts`, this.stamp()) }
+  private offered(loose: 0 | 1): Hold[] { return this.all(`select * from holds where state = 'offered' and loose = ? and ends > ? order by starts`, loose, this.stamp()) }
+  holds(): Hold[] { return this.offered(0) }
+  looseOffers(): Hold[] { return this.offered(1) }
   busy(from: string, to: string): Busy[] {
     const copies = new Set(this.all<Meeting>("select * from meetings where state = 'booked'").map(m => `${fold(m.title)} ${m.starts}`))
     return this.all<Busy>('select * from busy where ends > ? and starts < ? order by starts', from, to).filter(b => !copies.has(`${fold(b.title)} ${b.starts}`))
@@ -758,8 +760,19 @@ export class Hunt {
       return this.one<Hold>('select * from holds where id = ?', id)!
     }))
   }
+  offerLoosely(h: { person: string, job_id?: number, between: { from: string, until: string }[] }): { offers: Hold[], taken: string[] } {
+    if (h.job_id !== undefined) this.job(h.job_id)
+    const zone = this.rules().time_zone, rows = h.between.map(b => ({ starts: parseWhen(b.from, zone).toISOString(), ends: parseWhen(b.until, zone).toISOString() }))
+    for (const r of rows) {
+      if (r.ends <= r.starts || localDate(new Date(r.starts), zone) !== localDate(new Date(r.ends), zone)) throw new Refusal(`${sayWhen(r.starts, zone)} to ${sayWhen(r.ends, zone)} isn't one stretch of one day.`, 'Give each day its own from and until.')
+      const why = this.outsideHours(r.starts, r.ends)
+      if (why.length) throw new Refusal(`${sayWhen(r.starts, zone)} to ${sayWhen(r.ends, zone)} can't be offered: ${why.join('; ')}. Nothing was written down.`)
+    }
+    const offers = inTx(this.db, () => rows.map(r => this.one<Hold>('select * from holds where id = ?', this.run(`insert into holds (job_id, person, starts, ends, made_at, state, loose) values (?,?,?,?,?,'offered',1)`, h.job_id ?? null, h.person, r.starts, r.ends, this.stamp()))!))
+    return { offers, taken: rows.flatMap(r => this.clashes(r.starts, r.ends, { job: h.job_id ?? null })) }
+  }
   releaseHolds(q: { ids?: number[], job_id?: number, person?: string }): number {
-    const gone = this.holds().filter(h => q.ids?.includes(h.id) || (q.job_id !== undefined && h.job_id === q.job_id) || (q.person !== undefined && h.person.toLowerCase() === q.person.toLowerCase()))
+    const gone = [...this.holds(), ...this.looseOffers()].filter(h => q.ids?.includes(h.id) || (q.job_id !== undefined && h.job_id === q.job_id) || (q.person !== undefined && h.person.toLowerCase() === q.person.toLowerCase()))
     for (const h of gone) this.run(`update holds set state = 'released' where id = ?`, h.id)
     return gone.length
   }
@@ -793,7 +806,7 @@ export class Hunt {
       if (b.job_id !== undefined) {
         if (!past) this.run('update jobs set notes = null, own = null where id = ?', b.job_id)
         this.addEvent({ job_id: b.job_id, at: past ? starts : this.stamp(), kind: past ? 'note' : 'booked', text: `${b.title.trim()}, ${past ? `was due ${sayWhen(starts, zone)}. Nobody has said whether it happened` : sayWhen(starts, zone)}${!past && b.not_confirmed?.trim() ? `. They haven't confirmed that time: ${b.not_confirmed.trim()}` : ''}${b.anyway && why.length ? `. You were asked first, and said: "${b.anyway}"` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
-        if (!past) for (const h of this.holds()) if (h.job_id === b.job_id) this.run('update holds set state = ? where id = ?', overlaps(h, starts, ends) ? 'taken' : 'released', h.id)
+        if (!past) for (const h of [...this.holds(), ...this.looseOffers()]) if (h.job_id === b.job_id) this.run('update holds set state = ? where id = ?', overlaps(h, starts, ends) ? 'taken' : 'released', h.id)
         this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', this.stamp(), b.job_id, past ? starts : this.stamp())
         const job = this.job(b.job_id)
         if (past) { if (DEPTH[job.stage] < DEPTH.talking) this.run(`update jobs set stage = 'talking' where id = ?`, b.job_id) }

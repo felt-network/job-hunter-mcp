@@ -56,6 +56,22 @@ test('when bookings need a yes, booking, moving and cancelling are all refused w
   clock.now = '2026-03-05T20:00:00.000Z'
   assert.ok(!(await say('book', { id: 1, went: 'Well' })).refused)
 })
+test('a stretch offered to somebody is written down and shown, holds nothing, and goes when they are booked', async () => {
+  const { hunt, say } = await anAgent()
+  const id = (company: string) => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id, acme = id('Acme'), oak = id('Oakline')
+  await say('times', { op: 'hold', person: 'Ann', job_id: acme, starts: ['2026-03-05T11:00'] })
+  const r = await say('times', { op: 'hold', person: 'Bo', job_id: oak, between: [{ from: '2026-03-05T10:30', until: '2026-03-05T15:00' }] })
+  assert.match(r.text, /not held/); assert.match(r.text, /PART OF THAT IS TAKEN[\s\S]*Ann/)
+  assert.match((await say('today')).text, /AS A STRETCH OF TIME[\s\S]*any time from 10:30 to 15:00 to Bo/)
+  const free = await say('times', { op: 'find', from: '2026-03-05', to: '2026-03-05' })
+  assert.match(free.text, /10:00, any start from 12:00/); assert.match(free.text, /ALSO OFFERED TO SOMEBODY AS A STRETCH[\s\S]*to Bo/)
+  assert.ok(!(await say('book', { job_id: acme, title: 'Acme, call', starts: '2026-03-05T11:00', said: 'yes' })).refused)
+  assert.equal(hunt.looseOffers().length, 1)
+  assert.ok((await say('times', { op: 'hold', person: 'Bo', between: [{ from: '2026-03-05T06:00', until: '2026-03-05T15:00' }] })).refused)
+  assert.ok((await say('times', { op: 'hold', person: 'Bo', between: [{ from: '2026-03-05T12:00', until: '2026-03-06T12:00' }] })).refused)
+  await say('book', { job_id: oak, title: 'Oakline, call', starts: '2026-03-05T13:00', said: 'yes' })
+  assert.deepEqual([hunt.looseOffers(), hunt.holds()], [[], []])
+})
 test('an answer the agent decided itself is put to the person, and never replaces one they gave', async () => {
   const { hunt, say } = await anAgent()
   assert.ok(!(await say('answers', { op: 'save', question: 'Can you travel?', answer: 'Yes', from: 'my_call' })).refused)

@@ -55,7 +55,7 @@ export function Calendar({ s }: { s: State }) {
         {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">This only shows what's booked here. <a href="#/setup/calendar">Connect your calendar</a> to see the rest of your week and keep both in step.</p>}
       </>}
       {open !== null && data && <MeetingSheet id={open} meetings={data.meetings} asked={s.asked} now={s.now} loose={s.calendar.kind === 'none'} onClose={() => setOpen(null)} />}
-      {held && <KeptFree h={held} onClose={() => setHeld(null)} />}
+      {held && <KeptFree of={[held]} onClose={() => setHeld(null)} />}
       {adding && <NewMeeting onClose={() => setAdding(false)} />}
     </main>
   )

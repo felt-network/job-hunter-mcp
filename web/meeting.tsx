@@ -91,11 +91,11 @@ function WhichJob() {
 export function NewMeeting({ onClose, job, kept }: { onClose: () => void, job?: { id: number, company: string }, kept?: Kept }) {
   const { run, busy, problem } = useAct(), about = job?.id ?? kept?.job_id ?? null
   return (
-    <Sheet title={kept ? `${kept.person} picked this` : 'Book a meeting'} {...(kept ? { sub: `${weekdayName(kept.starts)}, ${shortDay(kept.starts).split(', ').at(-1)} at ${clock(kept.starts)}` } : {})} onClose={onClose}>
+    <Sheet title={kept ? kept.loose ? `When did ${kept.person} pick?` : `${kept.person} picked this` : 'Book a meeting'} {...(kept && !kept.loose ? { sub: `${weekdayName(kept.starts)}, ${shortDay(kept.starts).split(', ').at(-1)} at ${clock(kept.starts)}` } : {})} onClose={onClose}>
       <form onSubmit={(e) => { const { minutes, job_id, ...d } = filled(formData(e)), id = about ?? (job_id ? Number(job_id) : null); void run('book', { ...d, minutes: Number(minutes), ...(id === null ? {} : { job_id: id }) }).then((r) => { if (r) onClose() }) }}>
         {about === null && <WhichJob />}
         <Field label="What it's called" name="title" defaultValue={kept ? [kept.company, kept.person].filter(Boolean).join(', ') : job ? `${job.company}, ` : ''} required hint="Company first, so it reads well on a phone." />
-        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={kept && localInput(kept.starts)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={kept ? String(Math.round((Date.parse(kept.ends) - Date.parse(kept.starts)) / 60_000)) : '30'} required /></div>
+        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={kept && localInput(kept.starts)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={kept && !kept.loose ? String(Math.round((Date.parse(kept.ends) - Date.parse(kept.starts)) / 60_000)) : '30'} required /></div>
         <Field label="Link, address or phone" name="link" /><Field label="Who with" name="with_whom" defaultValue={kept?.person} />{!kept && <Area label="Notes" name="prep" />}
         {problem && /doesn't work/.test(problem) && <Field label="Book it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
         <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Book it</button></div>
@@ -103,8 +103,15 @@ export function NewMeeting({ onClose, job, kept }: { onClose: () => void, job?: 
     </Sheet>
   )
 }
-export function KeptFree({ h, onClose }: { h: Kept, onClose: () => void }) {
-  const { run, busy, problem } = useAct(), [picked, setPicked] = useState(false)
+export function KeptFree({ of, onClose }: { of: Kept[], onClose: () => void }) {
+  const { run, busy, problem } = useAct(), [picked, setPicked] = useState(false), h = of[0]!, loose = h.loose === 1
   if (picked) return <NewMeeting kept={h} onClose={onClose} />
-  return <Sheet title={`Kept free for ${h.person}`} sub={`${weekdayName(h.starts)}, ${shortDay(h.starts).split(', ').at(-1)} at ${clock(h.starts)}`} onClose={onClose}><p>Nobody else is offered this time until {h.person} picks one or you let it go.</p><div class="row"><button class="ink" onClick={() => setPicked(true)}>They picked this one</button><button disabled={busy} onClick={() => { void run('release_hold', { id: h.id }).then((x) => { if (x) onClose() }) }}>Let it go</button></div><Problem>{problem}</Problem><p class="fine">Letting it go doesn't tell them. If they've been offered it, someone should.</p></Sheet>
+  const drop = () => { void Promise.all(of.map(x => run('release_hold', { id: x.id }))).then((r) => { if (r.every(Boolean)) onClose() }) }
+  return (
+    <Sheet title={loose ? `Offered to ${h.person}` : `Kept free for ${h.person}`} sub={loose ? `${of.map(x => `${weekdayName(x.starts)}, ${shortDay(x.starts).split(', ').at(-1)}`).join(' or ')}, any time from ${clock(h.starts)} to ${clock(h.ends)}` : `${weekdayName(h.starts)}, ${shortDay(h.starts).split(', ').at(-1)} at ${clock(h.starts)}`} onClose={onClose}>
+      <p>{loose ? 'That\'s too much time to keep free, so someone else could still be booked in it.' : `Nobody else is offered this time until ${h.person} picks one or you let it go.`}</p>
+      <div class="row"><button class="ink" onClick={() => setPicked(true)}>{loose ? 'They picked a time' : 'They picked this one'}</button><button disabled={busy} onClick={drop}>{loose ? 'Take it off this list' : 'Let it go'}</button></div><Problem>{problem}</Problem>
+      <p class="fine">{loose ? 'Taking it off' : 'Letting it go'} doesn't tell them. If they've been offered it, someone should.</p>
+    </Sheet>
+  )
 }

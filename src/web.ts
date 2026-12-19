@@ -11,7 +11,7 @@ import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
 import { calendarFile } from './calendar/ics.ts'
 import type { CalendarSync, Vault } from './calendar/sync.ts'
-import { EVENT_KINDS, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
+import { EVENT_KINDS, type Hold, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
@@ -54,10 +54,11 @@ export function webServer(o: WebOptions): Server {
       now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
-      holds: held(), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
+      holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
   }
-  const held = () => hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
+  const held = () => named(hunt.holds())
+  const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
     return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }

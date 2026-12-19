@@ -192,12 +192,25 @@ function Silent({ rows, s }: { rows: Job[], s: State }) {
   )
 }
 
+const stretches = (of: Kept[], now: string): [Kept[], string][] => {
+  const by = new Map<string, Kept[]>()
+  for (const h of of) { const k = `${clock(h.starts)} to ${clock(h.ends)}`; by.set(k, [...by.get(k) ?? [], h]) }
+  return [...by].map(([hours, l]) => { const days = l.map(h => dayWord(h.starts, now)); return [l, `any time ${days.length > 1 ? `${days.slice(0, -1).join(', ')} or ${days.at(-1)}` : days[0]}, ${hours}`] })
+}
 function Held({ s }: { s: State }) {
-  const [open, setOpen] = useState<Kept | null>(null)
-  const who = new Map<string, State['holds']>()
-  for (const h of s.holds) { const k = [h.person, h.company && h.person.includes(h.company) ? null : h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
+  const [open, setOpen] = useState<Kept[] | null>(null)
+  const who = new Map<string, Kept[]>()
+  for (const h of [...s.holds, ...s.offers]) { const k = [h.person, h.company && h.person.includes(h.company) ? null : h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
   if (who.size === 0) return null
-  return <section aria-labelledby="held"><h2 id="held">Times held, not booked yet</h2><p class="fine">When they tell you which, press it.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}{[...s.to_send, ...s.owed].some(a => a.job.id === times[0]!.job_id) && <span class="mute">, not sent yet</span>}{times.some(h => h.notes) && <><br /><a href={`#/jobs/${times[0]!.job_id}`}>Your notes</a></>}</span><span>{times.map(h => <button class="link" key={h.id} onClick={() => setOpen(h)}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span></li>)}</ul>{open && <KeptFree h={open} onClose={() => setOpen(null)} />}</section>
+  return (
+    <section aria-labelledby="held"><h2 id="held">Times offered, not booked yet</h2><p class="fine">When they tell you which, press it.</p>
+      <ul class="then held">{[...who].map(([k, all]) => { const exact = all.filter(h => !h.loose), loose = stretches(all.filter(h => h.loose), s.now); return (
+        <li key={k}><span>{k}{[...s.to_send, ...s.owed].some(a => a.job.id === all[0]!.job_id) && <span class="mute">, not sent yet</span>}{loose.map(([l, words]) => <button class="link loose" key={l[0]!.id} onClick={() => setOpen(l)}>{exact.length ? `or ${words}` : `A${words.slice(1)}`}</button>)}{all.some(h => h.notes) && <a class="notes-link" href={`#/jobs/${all[0]!.job_id}`}>Your notes</a>}</span>
+          {exact.length > 0 && <span>{exact.map(h => <button class="link" key={h.id} onClick={() => setOpen([h])}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span>}
+        </li>) })}</ul>
+      {open && <KeptFree of={open} onClose={() => setOpen(null)} />}
+    </section>
+  )
 }
 
 function Waiting({ s }: { s: State }) {

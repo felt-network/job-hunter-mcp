@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
 import { addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
-import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
+import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { endsAt, insights, insightsText, quietBefore, talks } from './insights.ts'
 import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
@@ -46,6 +46,7 @@ const pay = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>): 
 const FIT_NAME: Record<Fit, string> = { strong: 'strong fit', good: 'good fit', stretch: 'a stretch' }
 const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.role}`, j.stage, j.applied_at ? `applied ${sayDay(j.applied_at, zone)}` : null, pay(j), j.place, j.posted ? `posted ${j.posted.slice(0, 10)}` : null, j.fit !== null ? FIT_NAME[j.fit] : null, j.hear_by ? `they said they'd answer by ${sayDay(wallToUtc(j.hear_by, '12:00', zone), zone)}` : null].filter(Boolean).join(' · ')
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? m.not_confirmed ? ` (THEY HAVEN'T CONFIRMED THIS TIME: ${m.not_confirmed})` : '' : ` (${m.state})`}`
+const stretchLine = (h: Hold, zone: string): string => `${sayDay(h.starts, zone)}, any time from ${localTime(new Date(h.starts), zone)} to ${localTime(new Date(h.ends), zone)}`
 const forYou = (a: Pick<Answer, 'question' | 'answer' | 'note'>): string => `${a.note ? ` (FOR YOU ONLY, never on a form: ${a.note})` : ''}${tellsFloor(a.question, a.answer) ? ' (DON\'T SEND THIS AS IT IS. It tells an employer the least they\'d take. Send what they\'d like, and save it again with the rest in note)' : ''}`
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id}${a.about ? `, ONLY FOR ${a.about},` : ''} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer}${forYou(a)} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
@@ -81,7 +82,8 @@ export function todayText(c: Context): string {
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
   part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${!m.prep ? '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep' : firstTalk(hunt, m.job_id, m.with_whom) && !OPENER.test(m.prep) ? '. THE NOTES HAVE NO ANSWER TO "TELL ME ABOUT YOURSELF", and it is their first talk there: call book with this id alone' : ''}`))
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
-  part('THEY COULD PICK A TIME ANY MOMENT, AND THE PERSON HAS NOTHING TO PREPARE FROM. Write the notes now: call book with job_id alone to get what to write them from, then save them the same way with prep:', [...new Set(hunt.holds().map(h => h.job_id))].filter(n => n !== null).map(n => hunt.job(n)).filter(j => j.notes === null).map(j => `#${j.id} ${j.company}, ${j.role}`))
+  part('OFFERED AS A STRETCH OF TIME, so nothing is held for them. When they pick, book it if it\'s still free, and answer the same hour if it isn\'t:', hunt.looseOffers().map(h => `${stretchLine(h, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
+  part('THEY COULD PICK A TIME ANY MOMENT, AND THE PERSON HAS NOTHING TO PREPARE FROM. Write the notes now: call book with job_id alone to get what to write them from, then save them the same way with prep:', [...new Set([...hunt.holds(), ...hunt.looseOffers()].map(h => h.job_id))].filter(n => n !== null).map(n => hunt.job(n)).filter(j => j.notes === null).map(j => `#${j.id} ${j.company}, ${j.role}`))
   const cal = c.sync.status()
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
@@ -341,20 +343,25 @@ export function hunterServer(c: Context): McpServer {
     return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, note: a.note, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : a.from === 'my_call' ? MY_CALL : APPROVED_DRAFT, about: a.job === undefined ? null : hunt.job(a.job).company, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
   })
 
-  tool('times', 'Free times', 'For arranging to talk to someone. op find: free slots inside the person\'s interview hours, clear of their calendar and of times already promised. op hold: keep the times you are offering someone, so nothing else lands on them. op release: let them go. op list: what is promised now. Hold before you send the offer. Sending it is a reply: if agent_replies is asks, show it with ask_person, approve_reply, first.', {
+  tool('times', 'Free times', 'For arranging to talk to someone. op find: free slots inside the person\'s interview hours, clear of their calendar and of times already promised. op hold: keep the times you are offering someone, so nothing else lands on them. Offer two or three exact times where you can. If it was a whole stretch, like "any time Tuesday after 10", use between: it is written down, not held. op release: let them go. op list: what is promised now. Hold before you send the offer. Sending it is a reply: if agent_replies is asks, show it with ask_person, approve_reply, first.', {
     op: z.enum(['find', 'hold', 'release', 'list']), minutes: z.number().int().min(5).max(480).optional().describe('find and hold: how long the talk is. 30 if left out'), from: z.string().optional().describe('find: earliest, like 2026-03-04 or 2026-03-04T13:00'), to: z.string().optional().describe('find: latest. The day is included'),
-    person: z.string().optional().describe('hold and release: who it is for'), job_id: z.number().int().optional(), starts: z.array(z.string()).max(12).optional().describe('hold: start times, in the person\'s time zone'), ids: z.array(z.number().int()).optional().describe('release'),
+    person: z.string().optional().describe('hold and release: who it is for'), job_id: z.number().int().optional(), starts: z.array(z.string()).max(12).optional().describe('hold: start times, in the person\'s time zone'), between: z.array(z.strictObject({ from: z.string(), until: z.string() })).max(10).optional().describe('hold: stretches offered instead of exact times, one for each day, like 2026-03-04T10:30 until 2026-03-04T15:00'), ids: z.array(z.number().int()).optional().describe('release'),
   }, {}, async (a) => {
     const minutes = a.minutes ?? 30, z0 = zone(), cal = sync.status()
-    if (a.op === 'list') return list(hunt.holds().map(h => `hold #${h.id} ${sayWhen(h.starts, z0)} for ${h.person}`), 'No times are promised to anyone.')
+    if (a.op === 'list') return list([...hunt.holds().map(h => `hold #${h.id} ${sayWhen(h.starts, z0)} for ${h.person}`), ...hunt.looseOffers().map(h => `offer #${h.id} ${stretchLine(h, z0)} to ${h.person}, not held`)], 'No times are promised to anyone.')
     if (a.op === 'release') return `${hunt.releaseHolds({ ...(a.ids ? { ids: a.ids } : {}), ...(a.job_id !== undefined ? { job_id: a.job_id } : {}), ...(a.person ? { person: a.person } : {}) })} let go.`
     if (cal.kind === 'google' || cal.kind === 'caldav' || cal.read_only.length) await sync.sync()
     const after = sync.status()
     const basis = after.error ? `WARNING: the calendar could not be read (${after.error}), so check these against it.` : after.kind === 'none' && !after.read_only.length ? 'No calendar is connected, so these only avoid what is booked here. Check them against the person\'s calendar.'
       : after.kind === 'agent' && !after.read_only.length ? `These avoid what you last told me about their calendar${hunt.setting('agent_busy_at') ? ` (${sayWhen(hunt.setting('agent_busy_at')!, z0)})` : ', which is nothing yet'}. Use calendar with op busy to refresh it first.` : 'Checked against their calendar just now.'
     if (a.op === 'hold') {
-      if (!a.person || !a.starts?.length) throw new Refusal('op hold needs person and starts.')
-      const held = hunt.holdTimes({ person: a.person, slots: a.starts.map(starts => ({ starts, minutes })), ...(a.job_id !== undefined ? { job_id: a.job_id } : {}) })
+      if (!a.person || !(a.starts?.length || a.between?.length)) throw new Refusal('op hold needs person, and starts or between.')
+      if (a.between?.length) {
+        if (a.starts?.length) throw new Refusal('Hold exact times and stretches one call at a time.')
+        const { offers, taken } = hunt.offerLoosely({ person: a.person, between: a.between, ...(a.job_id !== undefined ? { job_id: a.job_id } : {}) })
+        return `Written down for ${a.person}, not held:\n${list(offers.map(h => stretchLine(h, z0)), '')}${taken.length ? `\nPART OF THAT IS TAKEN, so leave it out of the offer if it hasn't gone yet:\n${list(taken, '')}` : ''}\nSomeone else can still be booked in it. When they pick, use book.\n${basis}`
+      }
+      const held = hunt.holdTimes({ person: a.person, slots: a.starts!.map(starts => ({ starts, minutes })), ...(a.job_id !== undefined ? { job_id: a.job_id } : {}) })
       return `Held for ${a.person}, ${minutes} minutes each:\n${list(held.map(h => sayWhen(h.starts, z0)), '')}\nWhen they pick one, use book: the others are let go.${hunt.rules().agent_replies === 'asks' ? '\nThe person approves replies: show them this offer with ask_person, approve_reply, before you send it.' : hunt.rules().agent_replies === 'never' ? '\nThe person sends replies: write this offer out for them with ask_person, approve_reply.' : ''}\n${basis}`
     }
     const free = hunt.freeTimes({ minutes, limit: 2000, ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}) })
@@ -362,7 +369,7 @@ export function hunterServer(c: Context): McpServer {
     for (const f of free) { const last = runs.at(-1), day = sayDay(f.starts, z0); if (last?.day === day && Date.parse(f.starts) - Date.parse(last.to) === step * 60_000) last.to = f.starts; else runs.push({ day, from: f.starts, to: f.starts }) }
     const days = new Map<string, string[]>()
     for (const r of runs) { const t = r.from === r.to ? at(r.from) : `any start from ${at(r.from)} to ${at(r.to)}`; const l = days.get(r.day); if (l) l.push(t); else days.set(r.day, [t]) }
-    return `${hunt.hoursUnsaid() ? `NOBODY HAS SAID ${hunt.hoursUnsaid()}. Those days are left out. Ask, and save it with rules.\n\n` : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
+    return `${hunt.hoursUnsaid() ? `NOBODY HAS SAID ${hunt.hoursUnsaid()}. Those days are left out. Ask, and save it with rules.\n\n` : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}${hunt.looseOffers().length ? `\nALSO OFFERED TO SOMEBODY AS A STRETCH, so choose other times if you can:\n${list(hunt.looseOffers().map(h => `${stretchLine(h, z0)} to ${h.person}`), '')}` : ''}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
 const unkept = (prep: string): string => {
@@ -530,4 +537,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.64.0'
+export const VERSION = '0.65.0'
