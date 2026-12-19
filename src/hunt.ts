@@ -24,7 +24,7 @@ export type Job = {
   fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
-export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked'
+export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
@@ -313,7 +313,7 @@ export class Hunt {
     return this.all(`select * from jobs where stage = 'saved' and id in (select k.job_id from ask_jobs k join asks a on a.id = k.ask_id where a.kind = 'apply' and a.answer = 'Apply')`)
   }
   askReply(a: { job_id: number, draft: string, to?: string }): Ask {
-    const job = this.job(a.job_id), owed = this.owedReplies().find(e => e.job_id === job.id), whom = (a.to ?? owed?.person ?? '').split(/[,(<]/)[0]!.trim()
+    const job = this.job(a.job_id), owed = this.owedReplies().find(e => e.job_id === job.id), whom = (a.to ?? owed?.person ?? this.toNudge().find(n => n.job.id === job.id)?.person ?? '').split(/[,(<]/)[0]!.trim()
     if (!whom) throw new Refusal('Say who the reply goes to.')
     if (a.draft.trim() === '') throw new Refusal('The reply is empty.')
     const ready = this.repliesToSend().find(r => r.job.id === job.id)
@@ -321,6 +321,19 @@ export class Hunt {
     const open = this.openAsks().find(o => o.kind === 'reply' && o.jobs.some(j => j.id === job.id))
     if (open) { this.run('update asks set draft = ?, to_whom = ?, asked_at = ? where id = ?', a.draft.trim(), whom, this.stamp(), open.id); return this.one<Ask>('select * from asks where id = ?', open.id)! }
     return this.ask({ kind: 'reply', question: `Send this to ${whom} at ${job.company}?`, why: '', to_whom: whom, draft: a.draft.trim(), jobs: [job.id] })
+  }
+  nudge(jobId: number, on: boolean): number[] {
+    const job = this.job(jobId)
+    if (!['talking', 'interviewing', 'offer'].includes(job.stage)) throw new Refusal(`Nobody at ${job.company} has written back, so there is nobody to nudge.`)
+    this.run(`delete from ask_jobs where job_id = ? and ask_id in (select id from asks where kind = 'nudge')`, jobId)
+    this.run(`delete from asks where kind = 'nudge' and id not in (select ask_id from ask_jobs)`)
+    if (on) { const a = this.ask({ kind: 'nudge', question: `Nudge ${job.company}?`, why: '', jobs: [jobId] }); this.run(`update asks set answer = 'Yes', answered_at = ? where id = ?`, this.stamp(), a.id) }
+    return this.toNudge().map(n => n.job.id)
+  }
+  toNudge(): { job: Job, person: string | null }[] {
+    const drafted = new Set([...this.openAsks().filter(a => a.kind === 'reply').flatMap(a => a.jobs.map(j => j.id)), ...this.repliesToSend().map(r => r.job.id)])
+    return this.all<{ job_id: number }>(`select k.job_id from asks a join ask_jobs k on k.ask_id = a.id where a.kind = 'nudge' and not exists (select 1 from events e where e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('reply', 'answered', 'follow_up', ${[...ENDS].map(k => `'${k}'`).join(', ')})) order by a.answered_at`)
+      .filter(r => !drafted.has(r.job_id)).map(r => ({ job: this.job(r.job_id), person: this.jobEvents(r.job_id).findLast(e => e.person)?.person ?? null }))
   }
   repliesToSend(): (Ask & { job: Job })[] {
     return this.all<Ask & { job_id: number }>(`select a.*, k.job_id from asks a join ask_jobs k on k.ask_id = a.id where a.kind = 'reply' and a.answer is not null and not exists (select 1 from events e where e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('answered', 'follow_up', ${[...ENDS].map(k => `'${k}'`).join(', ')})) order by a.answered_at`).map(a => ({ ...a, job: this.job(a.job_id) }))

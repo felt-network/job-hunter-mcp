@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard, dropPage, lookedAt, pages, pagesDue, searches } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, lookedAt, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
 import { calendarFile } from './calendar/ics.ts'
@@ -46,7 +46,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
       owed: hunt.owedReplies(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
@@ -65,9 +65,18 @@ export function webServer(o: WebOptions): Server {
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
     reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
     decide: (b) => { const d = z.object({ job_id: z.number().int(), say: z.enum(['Apply', 'Skip']).nullable() }).parse(b); return hunt.decide(d.job_id, d.say) },
+    nudge: (b) => { const n = z.object({ job_id: z.number().int(), on: z.boolean() }).parse(b); return hunt.nudge(n.job_id, n.on) },
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean() }).parse(b); return hunt.saveAnswer({ ...a, said_by: 'you' }) },
     forget_answer: b => hunt.forgetAnswer(id.parse(b).id),
+    read_link: async (b) => {
+      const { url } = z.object({ url: z.string() }).parse(b)
+      if (!URL.canParse(url)) throw new Refusal('That link isn\'t a web address.')
+      const l = await readPosting(get, url)
+      if (!l) return { read: false }
+      rememberPosted(hunt, l)
+      return { read: true, company: l.company, role: l.role, place: [l.place, l.remote ? 'remote' : null].filter(Boolean).join(', '), description: l.text ?? '', url: l.url }
+    },
     add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); return hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you') },
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
     take_back: b => hunt.takeBack(id.parse(b).id, 'you'),

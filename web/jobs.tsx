@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
-import { clock, count, daysSince, FIT_NAME, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, useAct, useData, without } from './lib.ts'
+import { clock, count, daysSince, FIT_NAME, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, useAct, useData, without, underFloor } from './lib.ts'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -69,9 +69,10 @@ function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
   const { run, busy, problem } = useAct(), say = (d: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: d }).then((r) => { if (r && d === 'Skip') onSkip?.() }) }
   const sent = () => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }, self = s.rules.agent_applies === 'never'
   const form = (cls: string) => j.url && /^https?:/.test(j.url) && <a class={cls} href={j.url} target="_blank" rel="noreferrer">Open the form</a>
+  const low = underFloor(j, s.rules)
   if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
   if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">You said apply. Your agent sends it next time it runs. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
-  return <><div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
+  return <>{low && <p class="low"><b>Under your pay floor.</b> {low}</p>}<div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
 }
 
 export function ToDecide({ s }: { s: State }) {
@@ -85,9 +86,14 @@ export function ToDecide({ s }: { s: State }) {
   )
 }
 
+type Read = { read: boolean, company?: string, role?: string, place?: string, description?: string, url?: string }
 function AddJob({ onClose }: { onClose: () => void }) {
-  const { run, busy, problem } = useAct()
-  return <Sheet title="Add a job" sub="Your agent reads it next time it runs and says how well it fits." onClose={onClose}><form onSubmit={(e) => { void run('add_job', filled(formData(e))).then((r) => { if (r) { onClose(); go(`/jobs/${(r as { job: Job }).job.id}`) } }) }}><Field label="Company" name="company" required /><Field label="Role" name="role" required /><Area label="The posting" name="description" rows={8} hint="Copy all of it and paste it here. The pay is picked out for you" /><Field label="Link to it" name="url" type="url" /><div class="pair"><Field label="Where the job is" name="place" /><Field label="Where you found it" name="source" /></div><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Add it</button></div></form></Sheet>
+  const { run, busy, problem } = useAct(), look = useAct(), [got, setGot] = useState<Read | null>(null), [tried, setTried] = useState('')
+  const read = (url: string) => { const u = url.trim(); if (!/^https?:\/\/\S+$/.test(u) || u === tried) return; setTried(u); void look.run('read_link', { url: u }).then((r) => { if (r) setGot(r as Read) }) }
+  const v = got?.read ? got : null
+  return <Sheet title="Add a job" sub="Your agent reads it next time it runs and says how well it fits." onClose={onClose}><form key={v ? 'read' : 'blank'} onSubmit={(e) => { void run('add_job', filled(formData(e))).then((r) => { if (r) { onClose(); go(`/jobs/${(r as { job: Job }).job.id}`) } }) }}>
+    <Field label="Link to it" name="url" type="url" defaultValue={v?.url ?? tried} onPaste={(e) => { const t = e.clipboardData?.getData('text') ?? ''; setTimeout(() => read(t), 0) }} onBlur={e => read(e.currentTarget.value)} hint={look.busy ? 'Reading it…' : v ? 'Read from the company\'s own job board. Check it over.' : got ? 'This one can\'t be read from here. Fill in the rest yourself.' : 'For a Greenhouse, Lever, Ashby or Workable posting, the rest fills itself in.'} /><Problem>{look.problem}</Problem>
+    <Field label="Company" name="company" required defaultValue={v?.company} /><Field label="Role" name="role" required defaultValue={v?.role} /><Area label="The posting" name="description" rows={8} defaultValue={v?.description} hint="Copy all of it and paste it here. The pay is picked out for you" /><div class="pair"><Field label="Where the job is" name="place" defaultValue={v?.place} /><Field label="Where you found it" name="source" /></div><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Add it</button></div></form></Sheet>
 }
 
 const SAY: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'They confirmed they got it', reply: 'They wrote', answered: 'Answered', follow_up: 'Nudged them', interviewed: 'Interview', offer: 'Offer', accepted: 'Accepted', rejected: 'They said no', withdrawn: 'Pulled out', closed: 'Posting closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }

@@ -55,11 +55,12 @@ export function todayText(c: Context): string {
   }
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
-  const fresh = hunt.answeredSince(ago(14)).filter(a => a.kind !== 'reply').filter(a => a.answered_at! > ago(2) || a.jobs.some(j => j.stage === 'saved'))
+  const fresh = hunt.answeredSince(ago(14)).filter(a => a.kind !== 'reply' && a.kind !== 'nudge').filter(a => a.answered_at! > ago(2) || a.jobs.some(j => j.stage === 'saved'))
   part('THE PERSON ANSWERED:', fresh.map(a => `"${a.question}" → ${a.answer}${a.jobs.length ? ` (for ${a.jobs.map(j => `#${j.id} ${j.company}, now ${j.stage}`).join('; ')})` : ''}`))
   const send = hunt.repliesToSend(), sending = new Set(send.map(r => r.job.id)), drafts = new Map(hunt.openAsks().filter(a => a.kind === 'reply').map(a => [a.jobs[0]!.id, a.id]))
   part('THE PERSON APPROVED THESE REPLIES. Send each one now, word for word, then log_event answered. If they changed the times in it, hold the new ones first:', send.map(r => `#${r.job.id} ${r.job.company}, to ${r.to_whom}: "${r.answer}"`))
   part(`PEOPLE WAITING FOR AN ANSWER, longest first. ${rules.agent_replies === 'asks' ? 'Draft each reply today and put it to the person with ask_person, approve_reply' : 'Answer today'}:`, hunt.owedReplies().filter(e => !sending.has(e.job.id)).map(e => `${drafts.has(e.job.id) ? `(your draft is on their dashboard, question #${drafts.get(e.job.id)}) ` : ''}#${e.job.id} ${e.job.company}: ${e.person ?? 'someone'} wrote ${sayWhen(e.at, zone)}. Their words: "${clip(e.text, 240)}"`))
+  part(`THE PERSON WANTS THESE PEOPLE NUDGED, once each. They went silent mid-conversation. Two or three plain lines that pick up where it stopped and ask one thing that's easy to answer. ${rules.agent_replies === 'asks' ? 'Put it to the person with ask_person, approve_reply' : 'Send it, then log_event follow_up'}:`, hunt.toNudge().map(n => `#${n.job.id} ${n.job.company}, ${n.job.role}: last word ${sayDay(n.job.last_at, zone)}${n.person ? `, with ${n.person}` : ''}. find_jobs with the id has what was said`))
   part('HOW DID THESE GO? Find out, then use book with went:', hunt.unfinishedMeetings().map(m => meetingLine(m, zone)))
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
   part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${m.prep ? '' : '. No prep yet: write some'}`))
@@ -333,4 +334,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.5.0'
+export const VERSION = '0.6.0'

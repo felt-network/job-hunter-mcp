@@ -7,7 +7,7 @@ import type { Rules } from '../src/rules.ts'
 export type { Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
 export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
 export type State = {
-  now: string, version: string, demo: boolean, set_up: boolean, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], to_send: (Ask & { job: Job })[], to_apply: number[], to_decide: { rows: Job[], total: number }, owed: (HuntEvent & { job: Job })[], unfinished: Meeting[],
+  now: string, version: string, demo: boolean, set_up: boolean, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], to_send: (Ask & { job: Job })[], to_apply: number[], to_nudge: number[], to_decide: { rows: Job[], total: number }, owed: (HuntEvent & { job: Job })[], unfinished: Meeting[],
   meetings: (Meeting & { job: Job | null })[], holds: (Hold & { company: string | null })[], recent: (HuntEvent & { company: string | null, role: string | null })[], no_receipt: number, calendar: CalStatus, boards: number, pages_due: Page[], searches: Search[],
 }
 export type Setup = { url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, pages: Page[], boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], starter: number, home: string | null, feeds: string[] }
@@ -85,6 +85,11 @@ export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'p
   const sign = j.pay_currency === 'GBP' ? '£' : j.pay_currency === 'EUR' ? '€' : j.pay_currency === 'USD' || j.pay_currency === 'CAD' ? '$' : ''
   const n = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}K` : Number.isInteger(x) ? String(x) : x.toFixed(2))
   return `${sign}${[...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('–')}${j.pay_per === 'hour' ? ' an hour' : ''}`
+}
+export const underFloor = (j: Pick<Job, 'pay_max' | 'pay_per' | 'pay_currency'>, r: Rules): string | null => {
+  const floor = j.pay_per === 'hour' ? r.hourly_floor : r.pay_floor
+  if (floor === null || j.pay_max === null || j.pay_max >= floor) return null
+  return `It pays at most ${payText({ pay_min: null, pay_max: j.pay_max, pay_currency: j.pay_currency, pay_per: j.pay_per })}. Your lowest is ${payText({ pay_min: null, pay_max: floor, pay_currency: j.pay_currency, pay_per: j.pay_per })}.`
 }
 export const FIT_NAME: Record<Fit, string> = { strong: 'Strong fit', good: 'Good fit', stretch: 'A stretch' }
 export const STAGE_NAME: Record<Stage, string> = { saved: 'Saved', applied: 'Waiting', talking: 'Talking', interviewing: 'Interviewing', offer: 'Offer', accepted: 'Accepted', rejected: 'They said no', withdrawn: 'You pulled out', closed: 'Posting closed', skipped: 'Skipped' }

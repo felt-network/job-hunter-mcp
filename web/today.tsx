@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { clock, count, dayWord, go, type Insights, type Job, shortDay, since, type State, useAct, useData, without } from './lib.ts'
+import { clock, count, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
 import { Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -90,13 +90,15 @@ function Feed({ s }: { s: State }) {
   )
 }
 
+const SILENT = 10
 function InPlay({ s }: { s: State }) {
   const talking = useData<{ rows: Job[], total: number }>('/api/jobs?tab=talking'), meeting = useData<{ rows: Job[], total: number }>('/api/jobs?tab=interviewing'), offer = useData<{ rows: Job[], total: number }>('/api/jobs?tab=offer')
   if (!talking.data || !meeting.data || !offer.data) return null
   const owed = new Map(s.owed.map(o => [o.job.id, o])), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m]))
-  const rank = (j: Job) => (owed.has(j.id) ? `0${owed.get(j.id)!.at}` : next.has(j.id) ? `1${next.get(j.id)!.starts}` : `2${j.last_at}`)
-  const rows = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => rank(a).localeCompare(rank(b)))
-  if (rows.length === 0) return null
+  const turn = (j: Job) => (owed.has(j.id) ? 0 : next.has(j.id) ? 1 : 2), soonest = (j: Job) => owed.get(j.id)?.at ?? next.get(j.id)?.starts ?? ''
+  const all = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => turn(a) - turn(b) || soonest(a).localeCompare(soonest(b)) || b.last_at.localeCompare(a.last_at))
+  const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && daysSince(j.last_at, s.now) >= SILENT), rows = all.filter(j => !silent.includes(j))
+  if (all.length === 0) return null
   const where = (j: Job) => {
     const o = owed.get(j.id), m = next.get(j.id)
     if (going.has(j.id)) return <span class="mute">Your reply is about to go out</span>
@@ -107,12 +109,29 @@ function InPlay({ s }: { s: State }) {
   return (
     <section class="play" aria-labelledby="play">
       <h2 id="play">In play</h2>
-      <table class="board"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Where it is</th></tr></thead><tbody>
+      {rows.length > 0 && <table class="board"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Where it is</th></tr></thead><tbody>
         {rows.slice(0, 12).map(j => <tr key={j.id}><th scope="row"><a href={`#/jobs/${j.id}`}>{j.company}</a></th><td>{j.role}</td><td>{where(j)}</td></tr>)}
-      </tbody></table>
+      </tbody></table>}
       {rows.length > 12 && <p class="fine"><a href="#/jobs?tab=talking">{count(rows.length - 12, 'more conversation')}</a></p>}
+      {silent.length > 0 && <Silent rows={silent} s={s} />}
     </section>
   )
+}
+
+function Silent({ rows, s }: { rows: Job[], s: State }) {
+  const { run, busy, problem } = useAct(), shows = s.rules.agent_replies === 'asks'
+  return (
+    <div class="silent"><h3>Gone silent on you</h3>
+      <ul class="then">{rows.map(j => <li key={j.id}><span><a href={`#/jobs/${j.id}`}>{j.company}</a> <span class="mute">{since(j.last_at, s.now)}</span></span>
+        {s.to_nudge.includes(j.id) ? <span role="status">{shows ? 'You\'ll see it first.' : 'Your agent will.'} <button class="link" disabled={busy} onClick={() => { void run('nudge', { job_id: j.id, on: false }) }}>Undo</button></span> : <button class="link" disabled={busy} aria-label={`Nudge ${j.company}`} onClick={() => { void run('nudge', { job_id: j.id, on: true }) }}>Nudge</button>}</li>)}</ul><Problem>{problem}</Problem></div>
+  )
+}
+
+function Held({ s }: { s: State }) {
+  const who = new Map<string, State['holds']>()
+  for (const h of s.holds) { const k = [h.person, h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
+  if (who.size === 0) return null
+  return <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}</span><span>{times.map(h => <span key={h.id}>{dayWord(h.starts, s.now)} {clock(h.starts)}</span>)}</span></li>)}</ul></section>
 }
 
 function Waiting({ s }: { s: State }) {
@@ -131,7 +150,7 @@ function ByHand({ s }: { s: State }) {
   const { run, busy, problem } = useAct()
   if (s.pages_due.length + s.searches.length === 0) return null
   return (
-    <section aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">These sites only open for people, so your agent can't. Found something? <a href="#/jobs?add">Add it</a>.</p>
+    <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">These sites only open for people, so your agent can't. Found something? <a href="#/jobs?add">Add it</a>.</p>
       <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem></section>
   )
 }
@@ -181,7 +200,7 @@ export function Today({ s }: { s: State }) {
                   : <p class="mute">Nothing is booked in the next two weeks.</p>}
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {clock(m.starts)}</span></li>)}</ul>}
               </section>
-              {s.holds.length > 0 && <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these.</p><ul class="then held">{s.holds.map(h => <li><span>{h.person}{h.company && `, ${h.company}`}</span><span>{dayWord(h.starts, s.now)} {clock(h.starts)}</span></li>)}</ul></section>}
+              <Held s={s} />
               <ByHand s={s} />
               {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
               {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}

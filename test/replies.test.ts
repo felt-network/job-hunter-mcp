@@ -57,3 +57,18 @@ test('questions, scores and jobs from the first release keep working after the u
   assert.deepEqual(hunt.approvedNotSent().map(j => j.company), ['Acme'])
   db.close()
 })
+test('a nudge is asked for by the person, done once, and dropped if they write first', () => {
+  const { hunt, job, later } = waiting(), ids = () => hunt.toNudge().map(n => n.job.id)
+  hunt.log({ job_id: job.id, kind: 'answered', text: 'Yes.', who: 'agent' })
+  later('2026-03-20T16:00:00.000Z')
+  assert.deepEqual(ids(), [])
+  hunt.nudge(job.id, true); hunt.nudge(job.id, true)
+  assert.deepEqual(hunt.toNudge().map(n => n.person), ['Ann Lee, Recruiter <ann@acme.test>'])
+  hunt.nudge(job.id, false); assert.deepEqual(ids(), [])
+  hunt.nudge(job.id, true); hunt.askReply({ job_id: job.id, draft: 'Still keen. Any news?' }); assert.equal(hunt.openAsks()[0]!.to_whom, 'Ann Lee'); assert.deepEqual(ids(), [])
+  hunt.answerAsk(hunt.openAsks()[0]!.id, 'Still keen. Any news?'); assert.deepEqual(ids(), [])
+  later('2026-03-20T17:00:00.000Z'); hunt.log({ job_id: job.id, kind: 'follow_up', text: 'Still keen. Any news?', who: 'agent' })
+  assert.deepEqual([ids(), hunt.repliesToSend()], [[], []])
+  const never = hunt.saveJob({ company: 'Beta', role: 'Engineer' }, 'agent').job
+  assert.throws(() => hunt.nudge(never.id, true), /nobody to nudge/)
+})
