@@ -179,6 +179,8 @@ const CATCH: RegExp[] = [
   /\bsecurity clearance|\bts\/sci|\bsecret clearance|\bpublic trust|\bpolygraph|\bu\.?s\.? citizen(ship)?\b.{0,60}\b(required|must|only)|\bmust be an? u\.?s\.? (citizen|person)/i,
   /\b(within|based in|located in|reside in|live in|candidates in|overlap with|work(ing)?( \w+)? (in|on))\b.{0,60}\b(eastern|central|mountain|pacific|e[sd]?t|c[sd]?t|p[sd]?t|m[sd]t|gmt|utc|cet|us|u\.s\.|european|north american?|emea|apac)\b.{0,30}\b(time ?zones?|hours)\b/i,
   /\btravel\b.{0,60}\d+\s*%|\d+\s*%.{0,40}\btravel|\bwillingness to travel|\b(able|willing) to travel/i,
+  /^(available |open |current )?(work )?(shifts?|schedule|hours)( available| hours| times?)?( \w+)?:|\b(day|night|swing|evening|morning|graveyard|overnight|weekend|rotating|first|second|third|1st|2nd|3rd)[- ]shifts?\b|\b\d{1,2}(:\d\d)? ?[ap]\.?m\.? ?([-–]|to|until) ?\d{1,2}(:\d\d)? ?[ap]\.?m\b/i,
+  /\b(subject to|able to work|willing(ness)? to work|must work|available to work|availability|requires?)\b.{0,70}\b(overnights?|nights|evenings|weekends|holidays)\b/i,
   /\b\d+\s*(\+|or more|[-–]\s*\d+)\s*(or more )?years?\b/i,
 ]
 

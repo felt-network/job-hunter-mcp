@@ -529,8 +529,8 @@ export class Hunt {
   }
   toDecide(): { rows: Job[], total: number } {
     const mine = this.rules().agent_applies !== 'itself', asked = new Set(this.openAsks().filter(a => a.kind === 'apply').map(a => a.jobs[0]!.id)), yes = new Set(this.approvedNotSent().map(j => j.id)), full = new Set(this.full().map(f => f.job_id))
-    const turn = (j: Job) => (full.has(j.id) ? 3 : asked.has(j.id) ? 0 : yes.has(j.id) ? 2 : 1), fit = (j: Job) => (j.fit ? FITS.indexOf(j.fit) : 1.5)
-    const rows = this.all<Job>(`select * from jobs where stage = 'saved' order by last_at desc, id desc`).filter(j => mine || asked.has(j.id) || yes.has(j.id)).sort((a, b) => turn(a) - turn(b) || fit(a) - fit(b))
+    const turn = (j: Job) => (full.has(j.id) ? 3 : asked.has(j.id) ? 0 : yes.has(j.id) ? 2 : 1), fit = (j: Job) => (j.fit ? FITS.indexOf(j.fit) : 1.5), gaps = (j: Job) => needsOf(j).filter(n => n.must && !n.have).length
+    const rows = this.all<Job>(`select * from jobs where stage = 'saved' order by last_at desc, id desc`).filter(j => mine || asked.has(j.id) || yes.has(j.id)).sort((a, b) => turn(a) - turn(b) || fit(a) - fit(b) || gaps(a) - gaps(b))
     return { rows, total: rows.filter(j => !yes.has(j.id) && !full.has(j.id)).length }
   }
   addedByPerson(): Job[] {

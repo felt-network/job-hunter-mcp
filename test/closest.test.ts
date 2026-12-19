@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { catches } from '../src/text.ts'
 import { addBoards, scan } from '../src/boards.ts'
 import { closeness } from '../src/closest.ts'
 import { aHunt, answerWith } from './helpers.ts'
@@ -34,4 +35,15 @@ test('a tracking link, an endless word and a company\'s stock paragraph count fo
   closeness('Nights.', [job('long', 'x@'.repeat(60_000))], []); assert.ok(Date.now() - t < 1000)
   const many = closeness('Ventilators.', [...plain, ...[1, 2, 3, 4, 5, 6].map(n => job(`s${n}`, `${stock} Job number ${'filing payroll desk phone mail badge'.split(' ')[n - 1]}.`, 'Stock'))], [])
   assert.equal(many.get('s1'), 0)
+})
+test('the shift is quoted, the night one beside the day one, and a wish for flexible hours too', () => {
+  assert.deepEqual(catches('Available Shifts:\n- Day Shift: 4:00 AM - 4:00 PM\n- Night Shift: 4:00 PM - 4:00 AM\nGreat team.'), ['Available Shifts: Day Shift: 4:00 AM - 4:00 PM Night Shift: 4:00 PM - 4:00 AM'])
+  assert.deepEqual(catches('Order Selector (Days)\nMust be willing to work regular overnight shifts, weekends and holidays.'), ['Must be willing to work regular overnight shifts, weekends and holidays.'])
+  assert.deepEqual(catches('Nights of free housing were given. An integration failed overnight. Join our on-call rotation.'), [])
+})
+test('of two good fits, the one with nothing missing comes first', () => {
+  const { hunt } = aHunt(); hunt.setRules({ agent_applies: 'never' })
+  const need = (have: string | null) => [{ ask: '1 year in a warehouse', have, must: true }]
+  hunt.saveJob({ company: 'Whole', role: 'Loader', fit: 'good', fit_why: 'x', needs: need('9 years') }, 'agent'); hunt.saveJob({ company: 'Gap', role: 'Loader', fit: 'good', fit_why: 'x', needs: need(null) }, 'agent')
+  assert.deepEqual(hunt.toDecide().rows.map(j => j.company), ['Whole', 'Gap'])
 })
