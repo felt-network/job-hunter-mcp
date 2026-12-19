@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock, count, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
@@ -35,7 +36,7 @@ function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, on
         ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}</div>
         : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}
       <Problem>{problem}</Problem>
-      <p class="fine">{a.jobs.length > 0 && <>{a.kind === 'sent_unasked' ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button></p>
+      <p class="fine">{a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button></p>
     </li>
   )
 }
@@ -52,7 +53,7 @@ function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, 
   const close = t.due !== null && Date.parse(t.due) - Date.parse(now) < 48 * 3_600_000
   return (
     <li class="ask">
-      <h3>{t.what}, for {t.job.company}</h3>
+      <h3>{t.what}<span class="co">, for {t.job.company}</span></h3>
       <p>{close ? <b>{dueText(t, now)}</b> : dueText(t, now)}</p>
       <div class="row">{t.link && /^https?:/.test(t.link) && <a class="button ink" href={t.link} target="_blank" rel="noreferrer">Open it</a>}<button disabled={busy} onClick={() => settle('done')}>I did it</button><a class="button plain" href={`#/jobs/${t.job.id}`}>See the job</a></div>
       <Problem>{problem}</Problem>
@@ -212,7 +213,15 @@ export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
   return (!sending && s.rules.agent_replies === 'asks') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
-const cards = (s: State): number => s.asks.filter(a => a.kind !== 'apply').length + s.unfinished.length + overdue(s).length + s.tasks.length + Number(s.unsettled.length > 0) + Number(s.zone_doubt !== null)
+type About = { job: Job | null, key: string, el: ComponentChildren }
+const byJob = (list: About[]): About[][] => {
+  const groups = new Map<number | string, About[]>()
+  for (const a of list) { const k = a.job?.id ?? a.key, g = groups.get(k); if (g) g.push(a); else groups.set(k, [a]) }
+  return [...groups.values()]
+}
+const single = (a: State['asks'][number]): Job | null => (a.jobs.length === 1 ? a.jobs[0]! : null)
+const jobsAsking = (s: State): (number | string)[] => [...new Set([...s.tasks.map(t => t.job.id), ...s.asks.filter(a => a.kind !== 'apply').map(a => single(a)?.id ?? `a${a.id}`), ...overdue(s).map(o => o.job.id), ...s.unfinished.map(m => m.job_id ?? `m${m.id}`)])]
+const cards = (s: State): number => jobsAsking(s).length + Number(s.unsettled.length > 0) + Number(s.zone_doubt !== null)
 export const yoursNow = (s: State): number => cards(s) + Number(s.to_decide.total > 0)
 
 export function Today({ s }: { s: State }) {
@@ -221,6 +230,14 @@ export function Today({ s }: { s: State }) {
   const main = yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
   const empty = !talked(s) && Object.values(s.counts).every(n => n === 0)
   const say = empty ? 'Let\'s get your hunt going.' : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
+  const about: About[] = [
+    ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
+    ...settled.filter(x => !s.tasks.some(t => t.id === x.id)).map(t => ({ job: t.job, key: `x${t.id}`, el: <Settled key={`x${t.id}`} t={t} onUndo={() => setSettled(settled.filter(x => x.id !== t.id))} /> })),
+    ...s.asks.filter(a => a.kind === 'reply').map(a => ({ job: single(a), key: `a${a.id}`, el: <ReplyCard key={`a${a.id}`} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
+    ...overdue(s).map(o => ({ job: o.job, key: `o${o.id}`, el: <Late key={`o${o.id}`} o={o} s={s} /> })),
+    ...s.unfinished.map(m => ({ job: m.job_id === null ? null : [...s.owed.map(o => o.job), ...s.asks.flatMap(a => a.jobs), ...s.tasks.map(t => t.job)].find(j => j.id === m.job_id) ?? null, key: `m${m.id}`, el: <HowDidItGo key={`m${m.id}`} m={m} /> })),
+    ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => ({ job: single(a), key: `a${a.id}`, el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
+  ]
   const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
   return (
     <main class="today" onClick={peek}>
@@ -228,7 +245,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{s.tasks.map(t => <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} />)}{settled.filter(x => !s.tasks.some(t => t.id === x.id)).map(t => <Settled key={`x${t.id}`} t={t} onUndo={() => setSettled(settled.filter(x => x.id !== t.id))} />)}{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{byJob(about).map(g => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>)}{s.unsettled.length > 0 && <Unsettled s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>
