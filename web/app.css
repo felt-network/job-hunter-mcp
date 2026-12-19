@@ -130,3 +130,4 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 .doubt { border-left: 3px solid var(--you); padding-left: .75rem; margin: .75rem 0; }
 .box.meet.maybe { background: var(--meet-soft); color: var(--meet); border: 2px solid var(--meet); }
 .held .loose, .held .notes-link { display: block; text-align: left; width: fit-content; } .held li > :first-child { white-space: normal; color: var(--ink); } .held li > :first-child > .loose { margin: 0; color: var(--mute); }
+@media (max-width: 40rem) { .ask .then li:has(.sites) { display: block; } .ask .sites { display: block; margin-top: .2rem; } .ask .sites a { margin: 0 1.2rem 0 0; } }

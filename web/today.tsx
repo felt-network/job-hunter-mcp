@@ -225,12 +225,24 @@ function Waiting({ s }: { s: State }) {
   )
 }
 
+const NEXT_RESUME = 'Write my resume with me'
+function NoResume() {
+  return <li class="ask"><h3>You have no resume saved</h3><p>Nearly every form wants one. Tell your agent <b>{NEXT_RESUME}</b>, and it asks about your work and writes the first one. If you have one already, paste it into the chat.</p><div class="row"><Copy text={NEXT_RESUME} label="Copy those words" /></div></li>
+}
+function FindSome({ s }: { s: State }) {
+  return <li class="ask"><h3>{s.boards > 0 ? 'Nothing that fits yet' : 'Find the first ones'}</h3><p>{s.boards > 0 ? `The ${count(s.boards, 'employer')} your agent reads ${s.boards === 1 ? 'has' : 'have'} nothing for you right now. It keeps looking. ` : ''}Plenty of employers only post on these sites, and they only open for people. When you see a job you'd take, add it here, and your agent tells you how well it fits.</p><Sites s={s} /><div class="row"><a class="button ink" href="#/jobs?add">Add a job you found</a></div></li>
+}
+
 function ByHand({ s }: { s: State }) {
-  const { run, busy, problem } = useAct()
   if (s.pages_due.length + s.searches.length === 0) return null
+  return <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">Start with Companies. <a href="#/jobs?add">Add a job</a> you find there, and your agent looks at that employer's new ones from then on. The others only open for people.</p><Sites s={s} /></section>
+}
+function Sites({ s }: { s: State }) {
+  const { run, busy, problem } = useAct()
   return (
-    <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">Start with Companies. <a href="#/jobs?add">Add a job</a> you find there, and your agent looks at that employer's new ones from then on. The others only open for people.</p>
-      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem></section>
+    <>
+      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem>
+    </>
   )
 }
 
@@ -311,10 +323,10 @@ function GotRight({ s }: { s: State }) {
 export function Today({ s }: { s: State }) {
   const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), [settled, setSettled] = useState<State['tasks']>([])
   const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
-  const main = yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
+  const bare = talked(s) && s.counts.open === 0, noResume = talked(s) && !s.has_resume, main = bare || noResume || yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
   const empty = !talked(s) && Object.values(s.counts).every(n => n === 0)
   const today = dueToday(s)
-  const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}nothing is due today.` : `${hi}nothing needs you right now.`
+  const say = empty ? 'Let\'s get your hunt going.' : today.length > 0 ? `${hi}${today.length === 1 ? 'one thing' : `${today.length} things`} for today.` : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}nothing is due today.` : bare ? `${hi}let's find some jobs.` : noResume ? `${hi}one thing to do when you can.` : `${hi}nothing needs you right now.`
   const quick = quickOnes(s), folded = foldedOnes(s, quick), answered = (d: Done) => setDone([...done.filter(x => x.id !== d.id), d])
   const about: About[] = [
     ...s.tasks.map(t => ({ job: t.job, key: `t${t.id}`, now: t.due !== null && dateKey(t.due) <= dateKey(s.now), el: <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} /> })),
@@ -338,9 +350,9 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g)).map(group)}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(bare || noResume || cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g)).map(group)}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{noResume && <NoResume />}{bare && <FindSome s={s} />}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</ul>}<ToDecide s={s} /></div>}
             <aside>
-              <section class="side-next" aria-labelledby="next">
+              {(next || !bare) && <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>
                 {next
                   ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{atTime(next)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}<Doubt m={next} />
@@ -348,9 +360,9 @@ export function Today({ s }: { s: State }) {
                       {next.prep && <details><summary>Your notes for it</summary><Prep text={next.prep} /></details>}</div>
                   : <p class="mute">Nothing is booked in the next two weeks.</p>}
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {atTime(m)}</span></li>)}</ul>}
-              </section>
+              </section>}
               <Held s={s} />
-              <ByHand s={s} />
+              {!bare && <ByHand s={s} />}
               {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
               {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}
             </aside>

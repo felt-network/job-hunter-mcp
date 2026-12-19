@@ -241,6 +241,8 @@ test('someone whose employers have no readable board gets searches to open, for 
   follow.run('acme')
   assert.equal(links().length, 1)
   for (let i = 0; i < 20; i++) follow.run(`acme${i}`)
+  assert.equal(links().length, 1, 'following many employers is no use to somebody they have nothing for')
+  for (let i = 0; i < 5; i++) hunt.saveJob({ company: `Acme ${i}`, role: 'Forklift Operator' }, 'agent')
   assert.deepEqual(links(), [])
 })
 test('Lever is asked no more than once a second', async () => {
