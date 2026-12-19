@@ -315,7 +315,9 @@ export function hunterServer(c: Context): McpServer {
     if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
     const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length} to look at.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
-    out.push(...r.found.map(l => listing(l, rules.time_zone, a.full ?? false)), ...hand)
+    out.push(...r.found.map(l => listing(l, rules.time_zone, a.full ?? false)))
+    if (r.near.length) out.push(`LEFT OUT ONLY FOR THEIR TITLE, the closest first. Each is named once:\n${list(r.near.map(n => `${n.title}, ${n.jobs === 1 ? `1 job at ${n.at[0]}` : `${n.jobs} jobs at ${n.at.slice(0, 2).join(', ')}${n.at.length > 2 ? ' and more' : ''}`}`), '')}\nIf one is work they'd take, scan again with it in titles to see those jobs, and ask whether to add it to their rules.`)
+    out.push(...hand)
     return out.join('\n\n')
   })
 
@@ -339,4 +341,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.9.0'
+export const VERSION = '0.10.0'

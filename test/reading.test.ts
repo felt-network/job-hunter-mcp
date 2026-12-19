@@ -24,6 +24,12 @@ test('a role goes with the closest title, whichever order they are in', () => {
     assert.equal(titleAt('Accountant', titles), -1)
   }
 })
+test('a developer is an engineer, and so is a member of technical staff, but developer relations is not', () => {
+  const titles = ['AI Engineer', 'Software Engineer', 'Full Stack Engineer']
+  for (const t of ['Senior AI Developer', 'Software Developer II', 'Full-Stack Developer (Remote)', 'Member of Technical Staff, Evals']) assert.notEqual(titleAt(t, titles), -1, t)
+  for (const t of ['AI Developer Relations', 'Business Developer', 'Technical Staff Accountant']) assert.equal(titleAt(t, titles), -1, t)
+  assert.notEqual(titleAt('Software Engineer', ['Software Developer']), -1)
+})
 test('one posting has one key however the link is written', () => {
   assert.equal(postingKey(`${ASHBY}/application?utm_source=x`), postingKey(ASHBY))
   assert.equal(postingKey('https://boards.greenhouse.io/acme/jobs/123?gh_src=abc'), postingKey('https://acme.com/careers?gh_jid=123'))
@@ -52,12 +58,34 @@ test('a scan shows a fitting posting once, leaves out the rest and says why', as
   const second = await scan(hunt, { limit: 10 }, get)
   assert.deepEqual([second.found.length, second.seen_before], [0, 1])
 })
+test('titles that were passed over are named once, the closest first, and only where the place and pay would do', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Payroll Specialist'], places: ['United States'], pay_floor: 50_000 })
+  const job = (id: number, title: string, o = {}) => ({ id: `${id}1111111-2222-3333-4444-555555555555`, title, location: 'United States', jobUrl: `https://jobs.ashbyhq.com/acme/${id}1111111-2222-3333-4444-555555555555`, ...o })
+  const get = answerWith({ 'job-board/acme': { jobs: [job(1, 'Support Specialist'), job(2, 'Sr. Payroll Analyst - West'), job(3, 'Payroll Analyst II'), job(4, 'Payroll Clerk', { location: 'Berlin' }), job(5, 'Payroll Lead', { compensation: { compensationTierSummary: '$20K - $30K' } }), job(6, 'Welder'), job(7, 'Data Specialist'), job(8, 'Sales Specialist')] } })
+  await addBoards(hunt, ['Acme'], get)
+  const first = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual(first.near[0], { title: 'payroll analyst', jobs: 2, at: ['Acme'] })
+  assert.deepEqual(first.near.map(n => n.title).sort(), ['data specialist', 'payroll analyst', 'sales specialist', 'support specialist'])
+  assert.deepEqual((await scan(hunt, { limit: 10 }, get)).near, [])
+  assert.deepEqual((await scan(hunt, { limit: 10, titles: ['Payroll Analyst'] }, get)).found.length, 2)
+})
 test('a person who can work in the United States is shown jobs for the Americas, and front-end is frontend', async () => {
   const { hunt } = aHunt()
   hunt.setRules({ titles: ['Frontend Engineer'], places: ['United States'], remote: 'only' })
   const l = { key: 'k', company: 'A', url: 'u', remote: true, posted: null, pay: null, text: null }
   for (const place of ['Americas', 'Remote, US', 'North America', 'Remote']) assert.ok(fits(hunt, { ...l, role: 'Sr. Front-End Engineer', place }).ok, place)
   for (const place of ['Germany', 'Remote, Australia', 'South Americana']) assert.ok(!fits(hunt, { ...l, role: 'Front End Engineer', place }).ok, place)
+})
+test('a posting on the company\'s own site can still be read, and a board followed under two spellings counts once', async () => {
+  const { hunt } = aHunt(), job = { id: 77, title: 'Welder', absolute_url: 'https://acme.com/careers?gh_jid=77', content: '&lt;p&gt;Nights&lt;/p&gt;' }
+  hunt.setRules({ titles: ['Welder'] })
+  const get = answerWith({ 'boards/acme': { jobs: [job] }, 'boards/Acme': { jobs: [job] } })
+  await addBoards(hunt, ['greenhouse/acme', 'greenhouse/Acme'], get)
+  const { found } = await scan(hunt, { limit: 5 }, get)
+  assert.equal(found.length, 1)
+  assert.equal(postingKey(found[0]!.url), postingKey(job.absolute_url))
+  assert.equal((await readPosting(get, found[0]!.url))?.text, 'Nights')
 })
 test('a scan that can\'t reach a board says so instead of looking empty', async () => {
   const { hunt } = aHunt()

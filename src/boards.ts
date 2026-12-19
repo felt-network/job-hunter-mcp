@@ -1,6 +1,6 @@
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, titleAt, words } from './text.ts'
+import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -40,7 +40,7 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
     if (d === null) return null
     return d.jobs.map((j: any): Listing => {
       const text = plain(j.content ?? ''), place = j.location?.name ?? ''
-      return { key: `greenhouse:${j.id}`, company: j.company_name ?? tidy(board), role: j.title.trim(), url: j.absolute_url, place, remote: /remote|anywhere/i.test(place) ? true : null, posted: j.first_published ?? null, pay: readPay(text), text }
+      return { key: `greenhouse:${j.id}`, company: j.company_name ?? tidy(board), role: j.title.trim(), url: postingOf(j.absolute_url) ? j.absolute_url : `https://job-boards.greenhouse.io/${enc(board)}/jobs/${j.id}`, place, remote: /remote|anywhere/i.test(place) ? true : null, posted: j.first_published ?? null, pay: readPay(text), text }
     })
   }
   if (ats === 'lever') {
@@ -142,7 +142,8 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   return { ok: true, rank: Math.max(rank, 0) + (rules.remote === 'prefer' && !remote ? 100 : 0) }
 }
 
-export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, seen_before: number, found: (Listing & { known: string | null })[] }
+export type Near = { title: string, jobs: number, at: string[] }
+export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], seen_before: number, found: (Listing & { known: string | null })[] }
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
   if (l.posted) hunt.db.prepare('update jobs set posted = ? where posting_key = ? and posted is not ?').run(l.posted, l.key, l.posted)
@@ -150,7 +151,7 @@ export function rememberPosted(hunt: Hunt, l: Listing): void {
 }
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
-  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, seen_before: 0, found: [] }
+  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], seen_before: 0, found: [] }, passed = new Map<string, Near>(), met = new Set<string>()
   const ranked: { l: Listing, rank: number }[] = []
   const isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
   await each(boards(hunt), 8, async (b) => {
@@ -168,12 +169,18 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
       return
     }
     hunt.db.prepare('update boards set read_at = ?, jobs_seen = ?, error = null where ats = ? and board = ?').run(stamp, list.length, b.ats, b.board)
+    list = list.filter(l => !met.has(l.key) && met.add(l.key))
     out.read++; out.open += list.length
     for (const l of list) {
       if (b.company) l.company = b.company
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const fit = fits(hunt, l, q)
-      if (!fit.ok) { out.left_out[fit.why] = (out.left_out[fit.why] ?? 0) + 1; continue }
+      if (!fit.ok) {
+        out.left_out[fit.why] = (out.left_out[fit.why] ?? 0) + 1
+        const title = fit.why === 'title' && fits(hunt, l, { titles: [] }).ok ? plainTitle(l.role) : ''
+        if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) }
+        continue
+      }
       if (q.since && l.posted && l.posted < q.since) { out.left_out['older'] = (out.left_out['older'] ?? 0) + 1; continue }
       if (!q.again && isSeen.get(l.key)) { out.seen_before++; continue }
       ranked.push({ l, rank: fit.rank })
@@ -185,6 +192,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     const j = jobAt.get(l.key) as { id: number, stage: string } | undefined
     out.found.push({ ...l, known: j ? `job #${j.id}, ${j.stage}` : null })
   }
+  out.near = nearTitles([...passed.values()], q.titles ?? hunt.rules().titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
+  for (const n of out.near) hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)').run(`title:${n.title}`, hunt.now().toISOString())
   out.left_out['over the limit, shown next time'] = Math.max(0, ranked.length - q.limit)
   for (const k of Object.keys(out.left_out)) if (out.left_out[k] === 0) delete out.left_out[k]
   return out

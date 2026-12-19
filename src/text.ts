@@ -14,8 +14,20 @@ const SAME: [RegExp, string][] = [[/\b(front|back) end\b/g, '$1end'], [/\bfull s
 
 export const words = (s: string): string[] => SAME.reduce((t, [re, to]) => t.replace(re, to), fold(s)).split(' ').filter(w => w !== '' && !STOP.has(w)).map(w => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w))
 
+const titleWords = (t: string): string[] => words(t.replace(/\bdeveloper\b(?=\s*($|[^\w\s]|(i{1,3}|iv|[1-5])\b))/gi, 'engineer').replace(/\bmembers? of (the )?technical staff\b/gi, 'software engineer'))
+const LEVEL = /^lead\b|\b(senior|sr|junior|jr|staff|principal|associate|i{1,3}|iv|v|[1-9])\b/g
+export const plainTitle = (t: string): string => fold(t.split(/\s[-–—|]\s|[,(|:/]/)[0]!.replace(/\b(Sr|Jr)\./gi, '$1')).replace(LEVEL, ' ').replace(/\s+/g, ' ').trim()
+
+export function nearTitles<T extends { title: string, jobs: number }>(seen: T[], wanted: string[]): T[] {
+  const many = new Map<string, number>(), want = wanted.map(t => new Set(titleWords(plainTitle(t) || t)))
+  for (const s of seen) for (const w of new Set(titleWords(s.title))) many.set(w, (many.get(w) ?? 0) + 1)
+  const weight = (w: string) => 1 / Math.log2(2 + (many.get(w) ?? 0))
+  const close = (t: string) => { const have = new Set(titleWords(t)), sum = (ws: Iterable<string>) => [...ws].reduce((n, w) => n + weight(w), 0); return Math.max(0, ...want.map(w => sum([...w].filter(x => have.has(x))) / sum(new Set([...w, ...have])))) }
+  return seen.map(s => ({ s, at: close(s.title) })).filter(x => x.at > 0).sort((a, b) => b.at - a.at || b.s.jobs - a.s.jobs).map(x => x.s)
+}
+
 export function titleAt(role: string, titles: string[]): number {
-  const have = new Set(words(role)), size = (t: string) => { const w = words(t); return w.length > 0 && w.every(x => have.has(x)) ? w.length : 0 }
+  const have = new Set(titleWords(role)), size = (t: string) => { const w = titleWords(t); return w.length > 0 && w.every(x => have.has(x)) ? w.length : 0 }
   const closest = Math.max(0, ...titles.map(size))
   return closest === 0 ? -1 : titles.findIndex(t => size(t) === closest)
 }
