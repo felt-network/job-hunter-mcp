@@ -6,7 +6,7 @@ import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { fold, ageOf, catches, likeness, postingKey, postingOf } from './text.ts'
+import { fold, ageOf, catches, likeness, postingKey, postingOf, ownLines } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
@@ -296,7 +296,7 @@ export function hunterServer(c: Context): McpServer {
     return `${hunt.hoursUnsaid() ? `NOBODY HAS SAID ${hunt.hoursUnsaid()}. Those days are left out. Ask, and save it with rules.\n\n` : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
-  type Talk = Pick<Meeting, 'id' | 'job_id' | 'prep' | 'with_whom'> & { line: string, save: string }
+  type Talk = Pick<Meeting, 'id' | 'job_id' | 'prep' | 'own' | 'with_whom'> & { line: string, save: string }
   const talk = (m: Meeting): Talk => ({ ...m, line: meetingLine(m, zone()), save: `id ${m.id}` })
   const askedBefore = (m: Pick<Meeting, 'id' | 'job_id'>): string | null => {
     const z0 = zone(), before = m.job_id === null ? [] : hunt.jobMeetings(m.job_id).filter(x => x.id !== m.id && x.state === 'done'), elsewhere = hunt.asked().filter(x => x.job_id === null || x.job_id !== m.job_id).slice(0, 8)
@@ -311,7 +311,7 @@ export function hunterServer(c: Context): McpServer {
       if (l?.text) { rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
     }
     return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
-      m.prep ? `The notes so far:\n${m.prep}` : null, askedBefore(m),
+      m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m),
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
@@ -328,8 +328,8 @@ export function hunterServer(c: Context): McpServer {
     if (a.task !== undefined) {
       const t = hunt.openTasks().find(x => x.id === a.task)
       if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
-      if (a.prep) { hunt.noteTask(t.id, a.prep); return `Saved. The notes are on their card for "${t.what}".` }
-      return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, with_whom: 'nobody live, as far as is known', line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
+      if (a.prep) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".` }
+      return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, own: t.own, with_whom: 'nobody live, as far as is known', line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
     }
     if (a.id === undefined) {
       if (!a.title || !a.starts) throw new Refusal('A new meeting needs title and starts.')
@@ -423,4 +423,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.25.0'
+export const VERSION = '0.26.0'

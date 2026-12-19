@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { zoneDoubt } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
-import { companyKey, fold, likeness, postingKey, covers } from './text.ts'
+import { companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -38,13 +38,13 @@ export type Job = {
   fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
-export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null }
+export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Resume = { text: string, at: string, by: string }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
-  id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, asked: string | null,
+  id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
   alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null,
 }
 export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released' }
@@ -511,9 +511,16 @@ export class Hunt {
     if (!t) throw new Refusal(`There is no task #${id}.`)
     return t
   }
-  noteTask(id: number, notes: string): Task {
-    if (notes.trim() === '') throw new Refusal('The notes are empty.')
-    this.run('update tasks set notes = ? where id = ?', notes.trim(), this.task(id).id)
+  private ownAfter(was: { text: string | null, own: string | null }, next: string, who: string): string | null {
+    if (who === 'you') return JSON.stringify(nowOwn(was.text, next, was.own))
+    const lost = droppedOwn(next, was.own)
+    if (lost.length) throw new Refusal(`The person wrote these lines in the notes themselves, and yours leave them out: ${lost.map(l => `"${l}"`).join(' ')}. Nothing was changed.`, 'Put their lines in word for word, and fit the rest around them.')
+    return was.own
+  }
+  noteTask(id: number, notes: string, who: string): Task {
+    const t = this.task(id)
+    if (notes.trim() === '' && who !== 'you') throw new Refusal('The notes are empty.')
+    this.run('update tasks set notes = ?, own = ? where id = ?', notes.trim() || null, this.ownAfter({ text: t.notes, own: t.own }, notes, who), id)
     return this.task(id)
   }
   openTasks(): (Task & { job: Job })[] {
@@ -655,9 +662,10 @@ export class Hunt {
       const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { meeting: id, job: m.job_id })]
       if (why.length) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. The meeting stays at ${sayWhen(m.starts, zone)}.`, 'If the person says yes to it anyway, try again with said set to their words.')
     }
+    const own = c.prep === undefined ? m.own : this.ownAfter({ text: m.prep, own: m.own }, c.prep, c.who)
     return inTx(this.db, () => {
-      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, state = 'booked', cal_state = 'pending' where id = ?`,
-        c.title ?? m.title, starts, ends, c.link ?? m.link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, id)
+      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, own = ?, state = 'booked', cal_state = 'pending' where id = ?`,
+        c.title ?? m.title, starts, ends, c.link ?? m.link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, own, id)
       if (moved && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'moved', text: `${c.title ?? m.title} moved from ${sayWhen(m.starts, zone)} to ${sayWhen(starts, zone)}`, who: c.who })
       return this.meeting(id)
     })

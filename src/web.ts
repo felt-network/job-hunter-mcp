@@ -69,6 +69,7 @@ export function webServer(o: WebOptions): Server {
     decide: (b) => { const d = z.object({ job_id: z.number().int(), say: z.enum(['Apply', 'Skip']).nullable() }).parse(b); return hunt.decide(d.job_id, d.say) },
     add_task: (b) => { const t = z.object({ job_id: z.number().int(), what: z.string(), due: z.string().optional(), link: z.string().optional() }).parse(b); if (t.link && !URL.canParse(t.link)) throw new Refusal('That link isn\'t a web address.'); return hunt.addTask(t) },
     settle_task: (b) => { const t = id.extend({ how: z.enum(['done', 'dropped', 'open']) }).parse(b); return hunt.settleTask(t.id, t.how, 'you') },
+    note_task: (b) => { const t = id.extend({ prep: z.string() }).parse(b); return hunt.noteTask(t.id, t.prep, 'you') },
     nudge: (b) => { const n = z.object({ job_id: z.number().int(), on: z.boolean() }).parse(b); return hunt.nudge(n.job_id, n.on) },
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_resume: b => hunt.saveResume(z.object({ text: z.string() }).parse(b).text, 'you'),

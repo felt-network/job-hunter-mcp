@@ -170,3 +170,11 @@ export function catches(text: string): string[] {
 }
 
 export const aiLines = (text: string): string[] => [...new Set(text.split(/\n|(?<=[.!?])\s+/).map(l => l.trim()).filter(l => l !== '' && AI_LINE.test(l)).map(l => l.slice(0, 300)))]
+const noteLines = (s: string | null): string[] => (s ?? '').split('\n').map(l => l.trim().replace(/^[-*•]\s+/, '')).filter(l => fold(l) !== '')
+const holds = (text: string, line: string): boolean => ` ${fold(text)} `.includes(` ${fold(line)} `)
+export const ownLines = (own: string | null): string[] => (own ? JSON.parse(own) as string[] : [])
+export function nowOwn(before: string | null, after: string, own: string | null): string[] {
+  const kept = ownLines(own).filter(l => holds(after, l))
+  return [...kept, ...noteLines(after).filter(l => !holds(before ?? '', l) && !kept.some(k => fold(k) === fold(l)))]
+}
+export const droppedOwn = (next: string, own: string | null): string[] => ownLines(own).filter(l => !holds(next, l))

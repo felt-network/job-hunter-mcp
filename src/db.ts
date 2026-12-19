@@ -85,6 +85,9 @@ alter table jobs add column needs text;
 alter table jobs add column hear_by text;
 `, `
 alter table tasks add column notes text;
+`, `
+alter table tasks add column own text;
+alter table meetings add column own text;
 `]
 
 export type Db = DatabaseSync

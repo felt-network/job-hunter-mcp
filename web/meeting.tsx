@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { clock, count, type Job, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
+import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf } from './match.tsx'
 import { type Bit, type Block, readNotes } from './notes.ts'
 import { Area, Field, filled, formData, Problem, Sheet } from './ui.tsx'
@@ -11,14 +11,23 @@ export function Prep({ text }: { text: string }) {
   return <div class="prep"><Blocks of={first} />{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
 }
 
-const localInput = (iso: string, zone?: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` }
+export function Notes({ id, act, text }: { id: number, act: 'note_task' | 'change_meeting', text: string | null }) {
+  const { run, busy, problem } = useAct(), [writing, setWriting] = useState(false)
+  if (!writing) return <div class="notes">{text ? <Prep text={text} /> : <p class="mute">No notes for this one yet.</p>}<p class="fine"><button class="link" onClick={() => setWriting(true)}>Write in these notes</button></p></div>
+  return (
+    <form class="notes" onSubmit={(e) => { void run(act, { id, prep: formData(e).prep ?? '' }).then((r) => { if (r) setWriting(false) }) }}>
+      <Area label="Your notes" name="prep" defaultValue={text ?? ''} rows={Math.min(24, Math.max(8, (text ?? '').split('\n').length + 2))} hint="Your agent can't take out what you write here." />
+      <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setWriting(false)}>Back</button></div>
+    </form>
+  )
+}
 
 export function TheyAsk({ id }: { id: number }) {
   const { data } = useData<{ job: Job }>(`/api/jobs/${id}`), needs = data ? needsOf(data.job) : [], open = needs.filter(n => n.must && !n.have).length
   return data && needs.length > 0 ? <details><summary>What they ask for{open > 0 && `, ${count(open, 'thing')} you haven't covered`}</summary><Match j={data.job} /></details> : null
 }
 
-export function MeetingSheet({ id, meetings, asked, now, onClose, zone }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void, zone?: string }) {
+export function MeetingSheet({ id, meetings, asked, now, onClose }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void }) {
   const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read')
   if (!m) return null
   const minutes = Math.round((Date.parse(m.ends) - Date.parse(m.starts)) / 60_000), ahead = Date.parse(m.starts) > Date.parse(now)
@@ -27,7 +36,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, zone }: { id: 
       {mode === 'read' && <>
         {m.with_whom && <p>With {m.with_whom}</p>}
         {m.link && (/^https?:\/\//.test(m.link) ? <p><a class="button" href={m.link} target="_blank" rel="noreferrer">Join</a></p> : <p>{m.link}</p>)}
-        {m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
+        {ahead ? <Notes id={id} act="change_meeting" text={m.prep} /> : m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
         {ahead && m.job_id !== null && <TheyAsk id={m.job_id} />}
         {ahead && asked.length > 0 && <details><summary>What you've been asked before</summary><ul class="asked">{asked.map(a => <li><b>{a.company}</b>{a.asked.split('\n').filter(l => l.trim()).map(l => <p>{l}</p>)}</li>)}</ul></details>}
         {m.cal_error && <Problem>It isn't on your calendar yet. {m.cal_error}</Problem>}
@@ -35,8 +44,8 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, zone }: { id: 
       </>}
       {mode === 'change' && <form onSubmit={(e) => { void run('change_meeting', { id, ...(() => { const { minutes: n, ...d } = filled(formData(e)); return { ...d, minutes: Number(n) } })() }).then((r) => { if (r) setMode('read') }) }}>
         <Field label="What it's called" name="title" defaultValue={m.title} required />
-        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={localInput(m.starts, zone)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={String(minutes)} required /></div>
-        <Field label="Link or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} /><Area label="Notes" name="prep" defaultValue={m.prep ?? ''} rows={14} hint="A line that only says More: folds away everything under it." />
+        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={localInput(m.starts)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={String(minutes)} required /></div>
+        <Field label="Link or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} />
         {problem && /doesn't work/.test(problem) && <Field label="Do it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
         <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setMode('read')}>Back</button></div>
       </form>}

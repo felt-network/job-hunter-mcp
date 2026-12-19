@@ -65,6 +65,7 @@ export const weekdayName = (at: string | Date): string => fmt({ weekday: 'long' 
 export const shortDay = (at: string | Date): string => fmt({ weekday: 'short', month: 'short', day: 'numeric' })(at)
 export const monthDay = (at: string | Date): string => fmt({ month: 'short', day: 'numeric' })(at)
 export const dateKey = (at: string | Date): string => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+export const localInput = (at: string): string => `${dateKey(at)}T${new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at))}`
 
 export function dayWord(at: string, now: string): string {
   const days = Math.round((Date.parse(`${dateKey(at)}T12:00Z`) - Date.parse(`${dateKey(now)}T12:00Z`)) / 86_400_000)
