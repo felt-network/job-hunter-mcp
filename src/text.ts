@@ -165,6 +165,7 @@ const CATCH: RegExp[] = [
   /\b(\d|one|two|three|four|five)\+?(\s*[-–to]+\s*(\d|three|four|five))? days?\b.{0,30}\b(week|office|on-?site|in[- ]person)|\bwithin \d+ (miles|minutes)|\b(tuesday|wednesday|thursday)s?\b.{0,60}\boffice/i,
   /\b(expect\w*|requir\w+|must|mandatory)\b.{0,90}\b(in[- ]person|on-?site|in[- ]office|in the office|in one of our offices|from the [\w, ]+ office)\b|\b(in[- ]person|on-?site|in[- ]office)\b.{0,50}\b(required|mandatory|quarterly|expected)|\b(role|position|job)\b.{0,12}\b(is|will be)\b.{0,12}\b(hybrid|on-?site|in[- ]office|in[- ]person)\b|\bhybrid (role|position|schedule)\b/i,
   /\bsecurity clearance|\bts\/sci|\bsecret clearance|\bpublic trust|\bpolygraph|\bu\.?s\.? citizen(ship)?\b.{0,60}\b(required|must|only)|\bmust be an? u\.?s\.? (citizen|person)/i,
+  /\b(within|based in|located in|reside in|live in|candidates in|overlap with|work(ing)?( \w+)? (in|on))\b.{0,60}\b(eastern|central|mountain|pacific|e[sd]?t|c[sd]?t|p[sd]?t|m[sd]t|gmt|utc|cet|us|u\.s\.|european|north american?|emea|apac)\b.{0,30}\b(time ?zones?|hours)\b/i,
   /\btravel\b.{0,60}\d+\s*%|\d+\s*%.{0,40}\btravel|\bwillingness to travel|\b(able|willing) to travel/i,
   /\b\d+\s*(\+|or more|[-–]\s*\d+)\s*(or more )?years?\b/i,
 ]

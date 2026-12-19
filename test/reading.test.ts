@@ -55,8 +55,8 @@ test('a list of states is never cut short', () => {
   assert.ok(catches(`We have fully remote options if you reside in one of the following states: ${states.join(', ')}.`)[0]!.endsWith('Wisconsin.'))
 })
 test('time in the office is found however it is put', () => {
-  for (const t of ['Expect to get together quarterly for in-person working sessions.', 'We expect all staff to be in one of our offices at least 25% of the time.', 'This role is hybrid.', 'You will be expected to work from the Santa Clara, CA office.', 'This is a full-time role and will work a hybrid schedule based in Lehi, Utah.']) assert.deepEqual(catches(`We like people. ${t} Thanks.`), [t])
-  for (const t of ['Present well, whether you are in-office, hybrid or remote.', 'There is no minimum in-office requirement.', 'Work with hybrid cloud systems.']) assert.deepEqual(catches(t), [])
+  for (const t of ['Expect to get together quarterly for in-person working sessions.', 'We expect all staff to be in one of our offices at least 25% of the time.', 'This role is hybrid.', 'You will be expected to work from the Santa Clara, CA office.', 'This is a full-time role and will work a hybrid schedule based in Lehi, Utah.', 'We are considering candidates in the US only, within the Eastern or Central time zones.', 'This position requires working in PST or MST timezone.', 'THIS ROLE IS BASED IN MOUNTAIN, CENTRAL, OR EASTERN TIME ZONES.']) assert.deepEqual(catches(`We like people. ${t} Thanks.`), [t])
+  for (const t of ['Present well, whether you are in-office, hybrid or remote.', 'There is no minimum in-office requirement.', 'Work with hybrid cloud systems.', 'Communicate clearly across time zones.', 'You can work async in the timezone of your choice.']) assert.deepEqual(catches(t), [])
 })
 test('html from a posting comes out as text, encoded or not', () => {
   assert.equal(plain('&lt;p&gt;Hi &amp;amp; welcome&lt;/p&gt;&lt;ul&gt;&lt;li&gt;One&lt;/li&gt;&lt;/ul&gt;'), 'Hi & welcome\n\n- One')
