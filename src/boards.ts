@@ -1,5 +1,6 @@
 import ready from '../data/starter-boards.json' with { type: 'json' }
 import { basicAnswer, boxFor } from './basics.ts'
+import { type Everyone, searchPages, searchWorkable } from './workable.ts'
 import { closeness } from './closest.ts'
 import { notOnResume } from './named.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
@@ -7,9 +8,9 @@ import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { aboutThem, ageOf, OLD_AFTER, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
-export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[] }
+export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
 export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limit: Limit | null, open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -60,11 +61,11 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
       text: [j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `${l.text}\n${plain(l.content)}`), j.additionalPlain].filter(Boolean).join('\n\n'),
     }))
   }
-  const d = await json(get, `https://apply.workable.com/api/v1/widget/accounts/${enc(board)}`)
+  const d = await json(get, `https://apply.workable.com/api/v1/widget/accounts/${enc(board)}?details=true`)
   if (d === null) return null
-  return d.jobs.map((j: any): Listing => ({
-    key: `workable:${j.shortcode}`, company: d.name ?? tidy(board), role: j.title.trim(), url: `https://apply.workable.com/${board}/j/${j.shortcode}/`, place: [j.city, j.state, j.country].filter(Boolean).join(', '), remote: j.telecommuting ?? null, posted: j.published_on ? `${j.published_on}T00:00:00.000Z` : null, pay: null, text: null,
-  }))
+  return d.jobs.map((j: any): Listing => { const text = j.description ? plain(j.description) : null, at = (j.locations ?? []).filter((l: any) => !l.hidden).map((l: any) => [l.city, l.region, l.country].filter(Boolean).join(', ')); return {
+    key: `workable:${j.shortcode}`, company: d.name ?? tidy(board), role: j.title.trim(), url: `https://apply.workable.com/${board}/j/${j.shortcode}/`, place: (at.length ? [...new Set(at)] : [[j.city, j.state, j.country].filter(Boolean).join(', ')]).join(' / '), remote: j.telecommuting ?? null, posted: j.published_on ? `${j.published_on}T00:00:00.000Z` : null, pay: text ? readPay(text) : null, text,
+  } })
 }
 
 export type Search = { title: string, place: string | null, links: { site: string, url: string }[] }
@@ -193,7 +194,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   if (titles.length > 0 && rank < 0) return { ok: false, why: 'title' }
   if (rules.skip_words.some(w => folded.includes(` ${fold(w)} `))) return { ok: false, why: 'skip word' }
   const remote = saysRemote(l)
-  const near = theirPlace(rules.places, l.place, remote)
+  const near = l.near === true || theirPlace(rules.places, l.place, remote)
   const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global|work (at|from) home)$/i.test(l.place.trim())
   if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
   if (l.pay && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
@@ -212,7 +213,16 @@ async function readLately(get: Fetch, ats: Ats, board: string): Promise<{ list: 
   if (list) { kept.set(key, { at: Date.now(), zip: gzipSync(JSON.stringify(list), { level: 1 }) }); setTimeout(() => { const now = kept.get(key); if (now && Date.now() - now.at >= FRESH) kept.delete(key) }, FRESH + 1000).unref() }
   return { list, kept: false }
 }
-export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number }
+const searchedLately = new WeakMap<Fetch, Map<string, { at: number, got: Promise<Everyone> }>>()
+function lookedFor(get: Fetch, pages: string[], towns: string[], stop: number, reuse: boolean): Promise<Everyone> {
+  const kept = searchedLately.get(get) ?? new Map<string, { at: number, got: Promise<Everyone> }>(), key = pages.join(' '), was = kept.get(key)
+  searchedLately.set(get, kept)
+  if (reuse && was && Date.now() - was.at < FRESH) return was.got
+  const got = searchWorkable(get, pages, towns, stop).then((r) => { if (r.trouble) kept.delete(key); return r })
+  kept.clear(); kept.set(key, { at: Date.now(), got })
+  return got
+}
+export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { pages: number, jobs: number, trouble: string | null } | null }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -245,7 +255,7 @@ export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: str
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
   const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
-  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0 }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
+  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
@@ -258,6 +268,25 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   }
   const forget = hunt.db.prepare('delete from seen where rowid = ?'), settle = hunt.db.prepare('update seen set open = 0 where rowid = ?')
   const undecided = new Map(openPostings(hunt).map(o => [o.posting_key, o.no])), isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
+  const sift = (list: Listing[]) => {
+    for (const l of list) {
+      if (kept.has(l.key)) rememberPosted(hunt, l)
+      const no = q.again ? undefined : undecided.get(l.key)
+      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
+      const fit = fits(hunt, l, q)
+      if (!fit.ok) {
+        const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
+        if (loose.ok && (titleAt(l.role, titles) >= 0 || broader(l.role, titles))) { wide.push({ l, rank: loose.rank }); continue }
+        out.left_out[fit.why] = (out.left_out[fit.why] ?? 0) + 1
+        if (loose.ok) name(l)
+        continue
+      }
+      if (away(l)) continue
+      out.exact++
+      take(l, fit.rank, false)
+    }
+  }
+  const everyone = titles.length ? lookedFor(get, searchPages(hunt.rules(), titles, broadPlace), hunt.rules().places, stop, q.reuse ?? false) : null
   await each(oldest, 8, async (b) => {
     if (Date.now() >= stop || told.has(b.ats)) { out.unread++; return }
     const stamp = hunt.now().toISOString()
@@ -294,29 +323,20 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) { if (b.company) l.company = b.company; l.company = hunt.knownAs(l.company, l.url, names); if (l.remote === null && saysRemote(l)) l.remote = true }
     every.push(...list)
     out.read++; out.open += open
-    for (const l of list) {
-      if (kept.has(l.key)) rememberPosted(hunt, l)
-      const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
-      const fit = fits(hunt, l, q)
-      if (!fit.ok) {
-        const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
-        if (loose.ok && (titleAt(l.role, titles) >= 0 || broader(l.role, titles))) { wide.push({ l, rank: loose.rank }); continue }
-        out.left_out[fit.why] = (out.left_out[fit.why] ?? 0) + 1
-        if (loose.ok) name(l)
-        continue
-      }
-      if (away(l)) continue
-      out.exact++
-      take(l, fit.rank, false)
-    }
+    sift(list)
   })
+  if (everyone) {
+    const { list, asked, trouble } = await everyone, spot = (l: Listing) => `${companyKey(l.company)}|${fold(l.role)}|${fold(l.place.split(/[,/]/)[0]!)}`, there = new Set(every.map(spot)), mine = new Set((hunt.db.prepare('select company_key, role from jobs').all() as { company_key: string, role: string }[]).map(j => `${j.company_key}|${fold(j.role)}`))
+    const fresh = list.filter(l => !there.has(spot(l)) && (kept.has(l.key) || !mine.has(`${companyKey(l.company)}|${fold(l.role)}`)) && !met.has(l.key) && met.add(l.key))
+    every.push(...fresh); out.searched = { pages: asked, jobs: list.length, trouble }
+    sift(fresh)
+  }
   for (const { l, rank } of wide) {
     if (away(l)) continue
     if (out.exact < FEW) take(l, rank + 1000, true)
     else { out.left_out['title'] = (out.left_out['title'] ?? 0) + 1; name(l) }
   }
-  if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) settle.run(no)
+  if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) { if (key.startsWith(SEARCHED)) forget.run(no); else settle.run(no) }
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   const resume = hunt.resume(), tries = hunt.triesAt(), tried = (l: Listing): number => Math.min(2, tries.get(companyKey(l.company)) ?? 0)
   const days = (l: Listing): number => (l.posted === null ? 0 : ageOf(l.posted, hunt.now()).days), stale = (l: Listing): number => Number(days(l) > 365), fade = (l: Listing): number => 0.5 ** (Math.max(0, days(l) - OLD_AFTER) / 180)

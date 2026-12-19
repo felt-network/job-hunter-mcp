@@ -417,3 +417,8 @@ test('a pass is kept with its reason, and shown before anyone applies', () => {
   assert.equal(openPostings(hunt).length, 0)
   hunt.saveJob({ company: 'Acme', role: 'Welder', url }, 'agent'); assert.equal(hunt.check({ company: 'Acme', role: 'Welder', url }).verdict, 'go')
 })
+test('a Workable job comes with its words, its pay and every place it is in', async () => {
+  const job = { title: 'Barista ', shortcode: 'ABC123', telecommuting: false, published_on: '2026-03-01', city: 'Reno', state: 'Nevada', country: 'United States', locations: [{ city: 'Reno', region: 'Nevada', country: 'United States' }, { city: 'Sparks', region: 'Nevada', country: 'United States' }, { city: 'Elko', hidden: true }], description: '<p>Pull shots.</p><h3>Requirements</h3><ul><li>1 year behind a bar</li></ul><p>The pay is $40,000 - $46,000 a year.</p>' }
+  const [l] = (await readBoard(answerWith({ 'accounts/beans?details=true': { name: 'Beans', jobs: [job] } }), 'workable', 'beans'))!
+  assert.equal(l!.place, 'Reno, Nevada, United States / Sparks, Nevada, United States'); assert.match(l!.text!, /1 year behind a bar/); assert.equal(l!.pay!.max, 46_000)
+})

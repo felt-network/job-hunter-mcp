@@ -20,7 +20,7 @@ async function turn(host: string): Promise<void> {
   if (at > now) await new Promise(r => setTimeout(r, at - now))
 }
 
-async function words(get: Fetch, url: string): Promise<{ status: number, text: string, at: string }> {
+export async function words(get: Fetch, url: string): Promise<{ status: number, text: string, at: string }> {
   if (get === fetch) await turn(new URL(url).hostname)
   const res = await get(url, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': AGENT } })
   const at = res.url || url
@@ -52,7 +52,7 @@ export function readRobots(text: string): Robots {
   } }
 }
 
-async function robotsOf(get: Fetch, host: string): Promise<Robots> {
+export async function robotsOf(get: Fetch, host: string): Promise<Robots> {
   const { status, text } = await words(get, `https://${host}/robots.txt`)
   if (status >= 400 && status !== 404 && status !== 410) throw new Error(`it doesn't let programs in (answered ${status})`)
   const robots = readRobots(text)
