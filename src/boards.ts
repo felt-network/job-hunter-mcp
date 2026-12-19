@@ -152,9 +152,19 @@ async function each<T>(list: T[], at: number, run: (x: T) => Promise<void>): Pro
 export type Board = { ats: Ats | 'site', board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }
 export type Ready = 'tech' | 'everyday'
 export const READY: Record<Ready, number> = { tech: ready.tech.length, everyday: ready.everyday.length }
-export function follow(hunt: Hunt, which: Ready): number {
-  const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)')
-  return ready[which].reduce((n, [ats, board, company]) => n + Number(put.run(ats!, board!, company!, hunt.now().toISOString()).changes), 0)
+const gone = (hunt: Hunt): string[] => JSON.parse(hunt.setting('boards_gone') ?? '[]') as string[]
+export function appliedAt(hunt: Hunt): [Ats, string, string][] {
+  const have = new Set([...gone(hunt), ...boards(hunt).map(b => `${b.ats}/${b.board}`.toLowerCase())]), never = new Set(hunt.rules().never.map(companyKey)), out: [Ats, string, string][] = []
+  for (const j of hunt.db.prepare("select company, url from jobs where url is not null and stage not in ('saved', 'skipped') order by id desc").all() as { company: string, url: string }[]) {
+    const b = boardOf(j.url), key = b && `${b.ats}/${b.board}`.toLowerCase()
+    if (!b || !key || have.has(key) || b.board === 'embed' || never.has(companyKey(j.company))) continue
+    have.add(key); out.push([b.ats, b.board, j.company])
+  }
+  return out
+}
+export function follow(hunt: Hunt, which: Ready | 'applied'): number {
+  const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)'), all: string[][] = which === 'applied' ? appliedAt(hunt) : ready[which]
+  return all.reduce((n, [ats, board, company]) => n + Number(put.run(ats!, board!, company!, hunt.now().toISOString()).changes), 0)
 }
 export const boards = (hunt: Hunt): Board[] => hunt.db.prepare('select ats, board, company, read_at, jobs_seen, error from boards order by company collate nocase').all() as Board[]
 export const dropBoard = (hunt: Hunt, ats: string, board: string): boolean => hunt.db.prepare('delete from boards where ats = ? and board = ?').run(ats, board).changes > 0
@@ -189,7 +199,8 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
 }
 
 export type Near = { title: string, jobs: number, at: string[] }
-export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean }
+const SCAN_FOR = 40_000
+export type Scan = { read: number, unread: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -205,8 +216,9 @@ export function passOn(hunt: Hunt, which: number[] | 'rest'): number {
   return go.length
 }
 
-export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
-  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
+export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number, within?: number }, get: Fetch = fetch): Promise<Scan> {
+  const stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
+  const out: Scan = { read: 0, unread: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
@@ -219,7 +231,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   }
   const forget = hunt.db.prepare('delete from seen where rowid = ?')
   const undecided = new Map(openPostings(hunt).map(o => [o.posting_key, o.no])), isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
-  await each(boards(hunt), 8, async (b) => {
+  await each(oldest, 8, async (b) => {
+    if (Date.now() >= stop) { out.unread++; return }
     const stamp = hunt.now().toISOString()
     let list: Listing[], open = 0
     try {
@@ -236,6 +249,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
       }
       else {
         const got = await readBoard(get, b.ats, b.board)
+        if (got === null && b.read_at === null) { dropBoard(hunt, b.ats, b.board); hunt.set('boards_gone', JSON.stringify([...gone(hunt), `${b.ats}/${b.board}`.toLowerCase()])); return }
         if (got === null) throw new Error('the board is gone')
         list = got; open = got.length
       }
@@ -273,7 +287,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     if (out.exact < FEW) take(l, rank + 1000, true)
     else { out.left_out['title'] = (out.left_out['title'] ?? 0) + 1; name(l) }
   }
-  if (out.failed.length === 0) for (const [key, no] of undecided) if (!met.has(key)) passOn(hunt, [no])
+  if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) passOn(hunt, [no])
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   const resume = hunt.resume()
   let of = (_: Listing): number => 0

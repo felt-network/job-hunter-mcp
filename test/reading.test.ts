@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { boards, type Fetch, appliedAt, addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -352,6 +352,19 @@ test('a town is the same town with its state in letters or in full, and accounti
   hunt.setRules({ titles: ['Accounting Manager'], places: [] })
   assert.deepEqual(['Accounting Manager', 'Senior Accounting Manager', 'Key Account Manager'].map(r => fit(r, 'Remote')), [true, true, false])
 })
+test('employers applied to before can all be followed, and a scan that runs out of time says what is left', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ titles: ['Welder'], never: ['Badco'] })
+  const put = (company: string, url: string, sent = true) => { const id = hunt.saveJob({ company, role: 'Welder', url }, 'agent').job.id; if (sent) hunt.log({ job_id: id, kind: 'applied', text: 'Thank you', who: 'agent' }) }
+  put('Acme', 'https://job-boards.greenhouse.io/acme/jobs/1'); put('Acme', 'https://job-boards.greenhouse.io/acme/jobs/2'); put('Oakline', 'https://jobs.ashbyhq.com/oakline/9b2f6c1e-1111-4222-8333-123456789abc'); put('Gone', 'https://jobs.lever.co/gone/9b2f6c1e-1111-4222-8333-123456789abc')
+  put('Badco', 'https://job-boards.greenhouse.io/badco/jobs/3'); put('Maybe', 'https://job-boards.greenhouse.io/maybe/jobs/4', false); put('Elsewhere', 'https://elsewhere.example/jobs/5')
+  assert.deepEqual(appliedAt(hunt).map(b => b[1]).sort(), ['acme', 'gone', 'oakline'])
+  assert.equal(follow(hunt, 'applied'), 3); assert.equal(appliedAt(hunt).length, 0)
+  const get = (async (url: string) => (url.includes('lever') ? new Response('', { status: 404 }) : Response.json({ jobs: [] }))) as Fetch
+  const none = await scan(hunt, { limit: 10, within: 0 }, get); assert.deepEqual([none.read, none.unread], [0, 3])
+  const all = await scan(hunt, { limit: 10 }, get); assert.deepEqual([all.read, all.unread, all.failed.length], [2, 0, 0])
+  assert.deepEqual(boards(hunt).map(b => b.board).sort(), ['acme', 'oakline']); assert.equal(appliedAt(hunt).length, 0)
+})
+
 test('the lists that come with it hold employers once each, and following one twice adds nothing', () => {
   const { hunt } = aHunt(), n = follow(hunt, 'everyday')
   assert.ok(n === READY.everyday && n >= 60)

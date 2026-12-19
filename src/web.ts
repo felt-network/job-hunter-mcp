@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
+import { appliedAt, addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
 import { backup, keepCopy, lookInside, restore } from './backup.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
@@ -61,7 +61,7 @@ export function webServer(o: WebOptions): Server {
   const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
-    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
+    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -125,7 +125,7 @@ export function webServer(o: WebOptions): Server {
     add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
     looked_page: b => lookedAt(hunt, id.parse(b).id),
     drop_page: b => dropPage(hunt, id.parse(b).id),
-    starter_boards: b => ({ added: follow(hunt, z.object({ which: z.enum(['tech', 'everyday']) }).parse(b).which) }),
+    starter_boards: b => ({ added: follow(hunt, z.object({ which: z.enum(['tech', 'everyday', 'applied']) }).parse(b).which) }),
     drop_board: (b) => { const x = z.object({ ats: z.string(), board: z.string() }).parse(b); return dropBoard(hunt, x.ats, x.board) },
     import: (b) => { const { text, ...how } = z.object({ text: z.string(), look: z.boolean().optional(), day_first: z.boolean().optional() }).parse(b); return importText(hunt, text, how) },
   }
