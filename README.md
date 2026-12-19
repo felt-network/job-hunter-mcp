@@ -135,4 +135,10 @@ node dist/cli.js demo
 
 ## License
 
-[FSL-1.1-ALv2](LICENSE.md). Use it, change it and share it for your own job hunt, at work, or to help other people with theirs. What you can't do is sell it, or something that does the same job, as a competing product. Each version becomes Apache 2.0 two years after it comes out.
+**Free for people, and free for open source.** Run your own job hunt with it, from any agent you like, open or closed. Change it and share it.
+
+**If you build software on it, publish that software's source too.** That's the [Parity Public License 7.0.0](LICENSE.md). It covers software you develop or run with this, hosted services included, not only copies of our code.
+
+**For closed software, buy a license.** Write to crane@felt.network with what you're building.
+
+Sending a change? Read [CONTRIBUTING.md](CONTRIBUTING.md) first; it's short.

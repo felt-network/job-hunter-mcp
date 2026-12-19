@@ -3,7 +3,7 @@
   "version": "0.1.2",
   "description": "Let your own AI agent run your job hunt, and watch it work. An MCP server with a dashboard, calendar sync and rules the agent can't skip.",
   "type": "module",
-  "license": "FSL-1.1-ALv2",
+  "license": "Parity-7.0.0",
   "repository": { "type": "git", "url": "git+https://github.com/felt-network/job-hunter-mcp.git" },
   "homepage": "https://github.com/felt-network/job-hunter-mcp#readme",
   "bugs": "https://github.com/felt-network/job-hunter-mcp/issues",
