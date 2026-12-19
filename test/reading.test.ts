@@ -48,6 +48,10 @@ test('the lines that rule people out are quoted from a posting, with the list th
   assert.deepEqual(said, ['We can hire in the following states: CA, CO, TX', 'Hybrid, 3 days a week in the Austin office.', 'Up to 10% travel.', '5+ years with React'])
   assert.deepEqual(catches('We do not discriminate on the basis of age. Founded 5 years ago. We consider all qualified applicants.'), [])
 })
+test('a list of states is never cut short', () => {
+  const states = ['Alabama', 'Arizona', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Illinois', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Missouri', 'Nevada', 'North Carolina', 'New Jersey', 'New York', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Tennessee', 'Texas', 'Utah', 'Virginia', 'Washington', 'Wisconsin']
+  assert.ok(catches(`We have fully remote options if you reside in one of the following states: ${states.join(', ')}.`)[0]!.endsWith('Wisconsin.'))
+})
 test('time in the office is found however it is put', () => {
   for (const t of ['Expect to get together quarterly for in-person working sessions.', 'We expect all staff to be in one of our offices at least 25% of the time.', 'This role is hybrid.', 'You will be expected to work from the Santa Clara, CA office.', 'This is a full-time role and will work a hybrid schedule based in Lehi, Utah.']) assert.deepEqual(catches(`We like people. ${t} Thanks.`), [t])
   for (const t of ['Present well, whether you are in-office, hybrid or remote.', 'There is no minimum in-office requirement.', 'Work with hybrid cloud systems.']) assert.deepEqual(catches(t), [])

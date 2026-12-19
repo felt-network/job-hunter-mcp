@@ -151,7 +151,7 @@ export function catches(text: string): string[] {
     out.push(line)
   }
   return out.map((s) => {
-    const room = /:.*:/.test(s) ? 900 : 320
+    const room = /:.*:/.test(s) || s.split(',').length > 9 ? 1400 : 320
     if (s.length <= room) return s
     const at = Math.max(0, Math.min(...CATCH.map(re => re.exec(s)?.index ?? Infinity)) - 60), from = at === 0 ? 0 : s.indexOf(' ', at) + 1
     return `${from ? '…' : ''}${s.slice(from, from + room).trimEnd()}${from + room < s.length ? '…' : ''}`
