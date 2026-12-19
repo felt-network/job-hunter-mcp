@@ -46,6 +46,11 @@ test('a rule about the applicant using AI is found, and work with AI is not', ()
   assert.deepEqual(stops('Guidance on Candidates\' AI Usage: Learn about our policy for using AI in our application process.', 'We do not permit the use of AI tools during our interview process.', 'You may complete interview exercises without AI assistance.', 'You are welcome to use AI tools for the take-home.'), Array(4).fill(false))
   assert.deepEqual(stops('You will use AI every day and build LLM products.', '- Sound judgment on reviewing, testing and securing AI-generated code.', 'Review AI-generated tests and code critically.', 'We never use AI to reject candidates.', 'Opt out if you want your application reviewed without AI assistance.', 'Search in your own words.', 'You guide investments in AI applications and agents.', 'More than the same work would take without AI.', '- Deep AI policy expertise and its applications'), Array(9).fill(undefined))
 })
+test('"write it yourself" is a rule about who writes, wherever the form puts it', () => {
+  const stops = (l: string) => aiRules(l).some(r => r.stops)
+  for (const l of ['Write it yourself, in 150 words or fewer.', 'If you are completing this application on someone else\u2019s behalf, add your name in parentheses at the end.']) assert.equal(stops(l), true)
+  for (const l of ['Tell us about something you built yourself.', 'You will negotiate with vendors on the company\u2019s behalf.', 'You write it, you run it.']) assert.equal(stops(l), false)
+})
 test('the lines that rule people out are quoted from a posting, with the list they lead to', () => {
   const said = catches('Great team. We love React.\n\nWe can hire in the following states:\nCA, CO, TX\n\nHybrid, 3 days a week in the Austin office. Up to 10% travel.\n\n- 5+ years with React\n- 2+ years leading people\n\nWe do not discriminate in any way.')
   assert.deepEqual(said, ['We can hire in the following states: CA, CO, TX', 'Hybrid, 3 days a week in the Austin office.', 'Up to 10% travel.', '5+ years with React'])

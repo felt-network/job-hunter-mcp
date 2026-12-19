@@ -535,3 +535,9 @@ test('a posting number can\'t be taken for a saved job\'s', async () => {
   assert.doesNotMatch((await say('scan_boards', { pass: [{ postings: [`p${no}`], why: 'too far' }] })).text, /Invalid/)
   assert.equal((hunt.db.prepare('select open, why from seen where rowid = ?').get(no) as { why: string }).why, 'too far')
 })
+
+test('the small print under a question reaches the agent, and a rule in it stops a go', async () => {
+  const { say } = await anAgent(form([{ ...field('What did you do that nobody asked for?'), descriptionHtml: '<p>Write it yourself, in 150 words or fewer.</p>' }]))
+  const { text } = await say('check_before_applying', { company: 'Acme', role: 'Product Engineer', url: ASHBY })
+  assert.match(text, /^ASK/); assert.match(text, /applicant's own words[\s\S]*Write it yourself/); assert.match(text, /Under it: "Write it yourself, in 150 words or fewer\."/)
+})

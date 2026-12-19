@@ -289,7 +289,7 @@ export function hunterServer(c: Context): McpServer {
             if (q.box !== null) return ` → ${q.sure ? '' : `CLOSE, check it fits "${q.from}": `}${q.box}${saved ? forYou(saved) : ''}`
             return q.sure && !q.choices.length ? ` → ${words}` : ` → ${q.sure ? '' : 'CLOSE, check it fits: '}"${q.from}" is ${words}${q.choices.length ? '. Pick the box that is true, or ask' : ''}`
           }
-          extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${say(q)}`), ''))
+          extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${say(q)}${q.note ? `\n  Under it: "${clip(q.note, 400)}"` : ''}`), ''))
         }
       }
       catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
