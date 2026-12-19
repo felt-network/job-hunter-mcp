@@ -1,3 +1,4 @@
+import { PHONE_KEY } from './phone.ts'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { type Db, inTx, openDb } from './db.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 
-const STAYS = ['home', 'feed_token'], TAKEN = 'backed_up_at'
+const STAYS = ['home', 'feed_token', PHONE_KEY], TAKEN = 'backed_up_at'
 export type InBackup = { jobs: number, meetings: number, answers: number, taken: string | null }
 
 function inNewFolder<T>(run: (file: string) => T): T {
@@ -24,6 +25,7 @@ export const backup = (hunt: Hunt): Buffer => inNewFolder((file) => {
   hunt.db.prepare('vacuum into ?').run(file)
   const copy = new DatabaseSync(file)
   copy.prepare('insert or replace into settings (key, value) values (?, ?)').run(TAKEN, hunt.now().toISOString())
+  copy.exec('pragma secure_delete = on'); copy.prepare('delete from settings where key = ?').run(PHONE_KEY)
   copy.close()
   return readFileSync(file)
 })

@@ -12,6 +12,7 @@ import { Hunt } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
 import { sayRead } from './text.ts'
 import { hunterServer, todayText, VERSION } from './tools.ts'
+import { phone, PHONE_KEY } from './phone.ts'
 import { askAside, isLoopback, portTaken, webServer } from './web.ts'
 
 const HELP = `job-hunter-mcp ${VERSION}
@@ -73,18 +74,20 @@ export async function main(argv: string[]): Promise<void> {
   let running: Web | null = null, quietUntil = 0
   const start = async (): Promise<Web | null> => {
     if (port !== 0 && await portTaken(port, host)) return null
-    const stepAside = () => { quietUntil = Date.now() + 5000; running?.close(); running = null }
-    const s = webServer({ hunt, sync, vault, assets, port, host, token, demo, home, stepAside })
+    const stepAside = () => { quietUntil = Date.now() + 5000; running?.close(); running = null; openTo?.close() }
+    const s = webServer({ hunt, sync, vault, assets, port, host, token, demo, home, stepAside, ...(openTo ? { phone: openTo } : {}) })
     return new Promise((done, fail) => {
       s.once('error', (e: NodeJS.ErrnoException) => { s.close(); if (e.code === 'EADDRINUSE') done(null); else fail(e) })
       s.listen(port, host, () => { done({ url: `http://${isLoopback(host) ? '127.0.0.1' : host}:${port}`, close: () => { s.close(); s.closeAllConnections() } }) })
     })
   }
+  const openTo = demo || !isLoopback(host) || port === 0 ? undefined : phone(port, { get: () => hunt.setting(PHONE_KEY), set: k => hunt.set(PHONE_KEY, k) }, (at, key) => webServer({ hunt, sync, vault, assets, port, host: at, token: key, home, on_phone: true }))
   running = await start()
   const other = running ? null : await askAside(port, token, home)
   for (let i = 0; other === 'stepping aside' && !running && i < 60; i++) { await new Promise(r => setTimeout(r, 50)); running = await start() }
+  if (running) await openTo?.check()
   let trying = false
-  const keep = setInterval(() => { void (async () => { if (running || trying || Date.now() < quietUntil) return; trying = true; try { running = await start() } finally { trying = false } })() }, 1500)
+  const keep = setInterval(() => { void (async () => { if (running) { await openTo?.check(); return } if (trying || Date.now() < quietUntil) return; trying = true; try { running = await start() } finally { trying = false } })() }, 1500)
   if (command !== 'mcp') {
     const web = running as Web | null
     if (!web) { clearInterval(keep); throw new Error(other === null ? `Port ${port} is taken by another program. Pick another with --port.` : `The dashboard is already running at http://127.0.0.1:${port}`) }
@@ -93,7 +96,7 @@ export async function main(argv: string[]): Promise<void> {
   }
   if (!running && other === null) console.error(`job-hunter-mcp: port ${port} is taken by another program, so there is no dashboard. Set JOB_HUNTER_PORT to another one.`)
   const server = hunterServer({ hunt, sync, who: 'agent', dashboard: () => (running || other !== null ? `http://127.0.0.1:${port}` : null) })
-  const stop = () => { clearInterval(keep); running?.close(); process.exit(0) }
+  const stop = () => { clearInterval(keep); running?.close(); openTo?.close(); process.exit(0) }
   process.stdin.on('end', stop); process.stdin.on('close', stop)
   process.on('SIGTERM', stop); process.on('SIGINT', stop)
   await server.connect(new StdioServerTransport())

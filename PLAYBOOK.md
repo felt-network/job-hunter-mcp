@@ -42,10 +42,9 @@ Have your agent do this each weekday morning. If it can run on a schedule, use t
 
 ## On your phone
 
-Your page only opens on the computer it runs on. To reach it from your phone:
+On your computer, open the Setup page, find **Your phone** and press **Show me the code**. Point your phone's camera at the code and tap the link. Add the page to your home screen if you like.
 
-1. Set `JOB_HUNTER_TOKEN` to a long random string.
-2. Run the same `npx` line from the README with `serve --host 0.0.0.0` on the end, and leave it running.
-3. On your phone, on a network you trust, open `http://YOUR-COMPUTER:4747/?token=YOUR-STRING`, with your computer's address and your string in place of the capitals.
-
-That link isn't encrypted. [Tailscale](https://tailscale.com) gives you one that is.
+- Your phone has to be on the same wifi, and your agent has to be open on the computer.
+- If nothing opens, your computer's firewall is probably stopping it. Let Node.js accept connections on private networks.
+- The link isn't encrypted, so use it on wifi you trust. If you have [Tailscale](https://tailscale.com) on both, the page gives you a link that is encrypted and works away from home too.
+- From a phone you can read everything, answer, send and skip. Calendar sign-ins, backups and your agent stay at the computer.

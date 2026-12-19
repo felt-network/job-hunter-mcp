@@ -18,9 +18,12 @@ import { changeSchema } from './rules.ts'
 import { missingBasics } from './basics.ts'
 import { boardOf, catches, readPay } from './text.ts'
 import { localDate } from './time.ts'
+import type { Phone } from './phone.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
-export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, port: number, host: string, token: string | null, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
+const NOT_YET = '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Job hunter</title><body style="font:18px/1.5 system-ui;margin:3rem 1.5rem;max-width:34rem"><h1 style="font-size:1.6rem">This phone isn\'t signed in</h1><p>On your computer, open <b>Setup</b>, then <b>Your phone</b>, and point this phone\'s camera at the code there.</p>'
+const AT_THE_COMPUTER = /^\/(mcp|oauth\/.*|api\/(step-aside|restore|backup|export.*|do\/(phone|import|caldav_list|caldav_connect|google_client|google_calendars?|disconnect_calendar|add_feed|drop_feed)))$/
+export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, port: number, host: string, token: string | null, phone?: Phone, on_phone?: boolean, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
@@ -61,7 +64,7 @@ export function webServer(o: WebOptions): Server {
   const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
-    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
+    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -70,6 +73,7 @@ export function webServer(o: WebOptions): Server {
 
   const actions: Record<string, (body: unknown) => unknown> = {
     rules: b => hunt.setRules(changeSchema.parse(b)),
+    phone: async (b) => { const { on } = z.object({ on: z.boolean() }).parse(b); if (!o.phone) throw new Refusal('This is switched on and off at the computer.'); await o.phone.turn(on) },
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
     sent_it: (b) => { const a = id.extend({ words: z.string() }).parse(b); return hunt.sentIt(a.id, a.words) },
     reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
@@ -185,6 +189,7 @@ export function webServer(o: WebOptions): Server {
     }
     if (path === '/api/hello') { send({ app: 'job-hunter-mcp', version: VERSION }); return }
     if (!allowed(req, url, res)) return
+    if (o.on_phone && AT_THE_COMPUTER.test(path)) throw new Http(403, 'Do this one at the computer.')
     if (path === '/mcp') {
       const server = hunterServer({ hunt, sync, who: 'agent', dashboard: () => `http://127.0.0.1:${o.port}`, get })
       const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
@@ -260,6 +265,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/export.json') { res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="job-hunt.json"' }).end(JSON.stringify(exportJson(hunt), null, 2)); return }
       throw new Http(404, 'No such page.')
     }
+    if (o.on_phone && path === '/app.webmanifest') { res.writeHead(200, { 'content-type': TYPES['.webmanifest']!, 'cache-control': 'no-store' }).end(JSON.stringify({ ...JSON.parse(readFileSync(join(o.assets, 'app.webmanifest'), 'utf8')) as object, start_url: `/?token=${o.token}` })); return }
     const file = normalize(path === '/' ? '/index.html' : path), at = join(o.assets, file)
     if (!at.startsWith(o.assets) || !existsSync(at) || !TYPES[extname(at)]) throw new Http(404, 'No such page.')
     res.writeHead(200, { 'content-type': TYPES[extname(at)]!, 'cache-control': extname(at) === '.woff2' ? 'public, max-age=31536000' : 'no-cache' }).end(readFileSync(at))
@@ -270,6 +276,7 @@ export function webServer(o: WebOptions): Server {
       const status = e instanceof Http ? e.status : e instanceof Refusal || e instanceof z.ZodError || e instanceof SyntaxError ? 400 : 500
       const message = e instanceof z.ZodError ? e.issues.map(i => i.message).join('. ') : (e as Error).message
       if (res.headersSent) { res.end(); return }
+      if (status === 401 && o.on_phone && req.headers['sec-fetch-dest'] !== 'empty') { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }).end(NOT_YET); return }
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: message }))
     })
   })

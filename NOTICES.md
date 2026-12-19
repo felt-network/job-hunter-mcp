@@ -6,6 +6,7 @@ job-hunter-mcp is bundled with these. Thank you.
 |---|---|---|
 | Overpass typeface | SIL Open Font License 1.1 | https://github.com/RedHatOfficial/Overpass |
 | ical.js | Mozilla Public License 2.0, unmodified | https://github.com/kewisch/ical.js |
+| QR Code Generator for JavaScript | MIT | https://github.com/kazuhikoarase/qrcode-generator |
 | Preact | MIT | https://github.com/preactjs/preact |
 | Model Context Protocol SDK | MIT | https://github.com/modelcontextprotocol/typescript-sdk |
 | Zod and zod-to-json-schema | MIT, ISC | https://github.com/colinhacks/zod |

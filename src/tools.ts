@@ -1,6 +1,7 @@
 import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { PHONE_KEY } from './phone.ts'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
 import { appliedAt, linkOf, opened, addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import { notOnResume } from './named.ts'
@@ -13,7 +14,7 @@ import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
-export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
+export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, which opens on this computer, and on their phone once they press Show me the code under Your phone on its Setup page. Write everything you save to them, as "you", never about them by name.
 
 Start every session with the today tool. It lists who is waiting on an answer, what the person just decided, what is coming up and what needs fixing, most urgent first. If it says the hunt isn't set up, do that first.
 
@@ -66,7 +67,7 @@ const toSearch = (hunt: Hunt): string[] => { const all = searches(hunt); return 
 export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
-  if (at) out[0] += ` Dashboard: ${at}`
+  if (at) out[0] += ` Dashboard: ${at}${hunt.setting(PHONE_KEY) ? ', and on their phone' : ''}`
   if (!hunt.isSetUp()) {
     return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- for their resume. Save the whole text, word for word, with answers, op resume, so no later session has to ask, and don't ask what it already answers\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether they already keep a list of where they've applied, like a spreadsheet. If so, save_jobs, sheet, brings in all of it with its dates and answers, so nothing is sent twice\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare. If you can't send email or texts as them, the same goes for agent_replies\nSave it with rules. Then answers with op list names what every form asks and isn't saved yet: ask for those in one go, or point the person to Answers on the dashboard. Mark the private ones private, start scan_boards with ready and then companies they name, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
   }
@@ -563,4 +564,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.81.0'
+export const VERSION = '0.82.0'

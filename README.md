@@ -117,7 +117,7 @@ Everything is in one folder on your computer, `~/.job-hunter`. There's no accoun
 
 - The company behind your agent sees what your agent reads, your resume included, the same as anything you paste into a chat.
 - Calendar passwords are in a file only your user account can read. The file isn't encrypted. Nothing here shows them to your agent, but an agent that can open files on your computer, like Claude Code, could read it. The secret address and the `.ics` link need no password.
-- Your page only opens on your own computer, unless you [set it up for your phone](PLAYBOOK.md#on-your-phone).
+- Your page only opens on your own computer until you press **Show me the code** on the Setup page. Then a phone that has scanned the code can open it on the same wifi. Turning it off signs every phone out.
 - **Save a backup**, on the Setup page, gives you one file with everything in it except calendar passwords. Bring it in on another computer and you carry on there. Your jobs come as a spreadsheet too.
 
 ## This is new

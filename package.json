@@ -1,16 +1,40 @@
 {
   "name": "job-hunter-mcp",
-  "version": "0.81.0",
+  "version": "0.82.0",
   "description": "Let your own AI agent run your job hunt, and watch it work. An MCP server with a dashboard, calendar sync and rules the agent can't skip.",
   "type": "module",
   "license": "Parity-7.0.0",
-  "repository": { "type": "git", "url": "git+https://github.com/felt-network/job-hunter-mcp.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/felt-network/job-hunter-mcp.git"
+  },
   "homepage": "https://github.com/felt-network/job-hunter-mcp#readme",
   "bugs": "https://github.com/felt-network/job-hunter-mcp/issues",
-  "keywords": ["mcp", "mcp-server", "job-search", "job-hunt", "application-tracker", "claude", "codex", "ai-agent", "caldav", "google-calendar"],
-  "bin": { "job-hunter-mcp": "dist/cli.js" },
-  "files": ["dist", "LICENSE.md", "NOTICES.md", "README.md", "PLAYBOOK.md"],
-  "engines": { "node": ">=22.13" },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "job-search",
+    "job-hunt",
+    "application-tracker",
+    "claude",
+    "codex",
+    "ai-agent",
+    "caldav",
+    "google-calendar"
+  ],
+  "bin": {
+    "job-hunter-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE.md",
+    "NOTICES.md",
+    "README.md",
+    "PLAYBOOK.md"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
@@ -26,6 +50,7 @@
     "esbuild": "^0.28.2",
     "ical.js": "^2.2.0",
     "preact": "^10.27.0",
+    "qrcode-generator": "^2.0.4",
     "typescript": "^5.9.0",
     "zod": "^4.6.7"
   }

@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Stage } from '../src/hunt.ts'
@@ -228,9 +229,28 @@ function DataPart({ s }: { s: SetupData }) {
   )
 }
 
+function PhoneCode({ url }: { url: string }) {
+  const q = qrcode(0, 'M'); q.addData(url); q.make()
+  const n = q.getModuleCount(), all = [...Array(n).keys()], d = all.flatMap(y => all.filter(x => q.isDark(y, x)).map(x => `M${x + 4} ${y + 4}h1v1h-1z`)).join('')
+  return <svg class="qr" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label="A code to point your phone's camera at" shape-rendering="crispEdges"><path fill="#fff" d={`M0 0h${n + 8}v${n + 8}H0z`} /><path fill="#000" d={d} /></svg>
+}
+function PhonePart({ p }: { p: NonNullable<SetupData['phone']> }) {
+  const { run, busy, problem } = useAct(), home = p.links.find(l => !l.anywhere), away = p.links.find(l => l.anywhere), at = home ?? away
+  return (
+    <section id="phone"><h2>Your phone</h2>
+      {!p.on ? <><p>Open this page on your phone, whenever it's on the same wifi as this computer.</p><p><button class="ink" disabled={busy} onClick={() => { void run('phone', { on: true }) }}>Show me the code</button></p></>
+        : <>{at ? <div class="pair"><PhoneCode url={at.url} /><div><p><b>Point your phone's camera at this</b> and tap the link. Then add the page to your home screen.</p><p>It works {home ? 'on the same wifi, ' : ''}while your agent is open on this computer.</p><p class="fine">Anyone with this code can read your job hunt, so use it on wifi you trust and don't share it.</p><p class="row"><Copy text={at.url} label="Copy the link" /></p></div></div>
+          : <p>It's on, but this computer isn't on a network your phone could share. Join your wifi, then come back here.</p>}
+        {home && away && <p>Away from home too, through Tailscale: <Copy text={away.url} label="Copy that link" /></p>}
+        {home && <details><summary>Nothing opens on the phone?</summary><p>Check that it's on the same wifi, not on mobile data. If it is, this computer's firewall is probably in the way: let Node.js accept connections on private networks. Guest wifi often keeps devices apart too.</p></details>}
+        <p><button class="link" disabled={busy} onClick={() => { void run('phone', { on: false }) }}>Turn it off and sign every phone out</button></p></>}
+      <Problem>{problem}</Problem></section>
+  )
+}
+
 export function Setup({ s, part }: { s: State, part: string | null }) {
   const { data, error } = useData<SetupData>('/api/setup'), ready = data !== null, first = !s.agent_seen && !s.demo
   useEffect(() => { if (part && ready) document.getElementById(part)?.scrollIntoView() }, [part, ready])
-  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{first && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} /><CalendarPart s={data} now={s.now} /><BoardsPart s={data} />{!first && <Connect s={data} />}<DataPart s={data} /></>}</main>
+  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{first && !data.on_phone && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} />{!data.on_phone && <CalendarPart s={data} now={s.now} />}{data.phone && <PhonePart p={data.phone} />}<BoardsPart s={data} />{data.on_phone ? <section id="data"><h2>Everything else</h2><p>Your calendar, your agent and your backups are set up at the computer.</p></section> : <>{!first && <Connect s={data} />}<DataPart s={data} /></>}</>}</main>
 }
 export { Copy }
