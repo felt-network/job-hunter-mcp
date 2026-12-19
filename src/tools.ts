@@ -366,6 +366,7 @@ const unkept = (prep: string): string => {
     return [before.length ? `EARLIER ROUNDS HERE. Build on these, don't repeat them:\n${list(before.map(x => `${meetingLine(x, z0)}: ${x.outcome ?? ''}${x.asked ? `\n  They asked: ${x.asked}` : ''}`), '')}` : null,
       elsewhere.length ? `WHAT OTHERS HAVE ASKED THEM. The same questions come up again, the ones they found hard above all:\n${list(elsewhere.map(x => `${x.company}: ${x.asked}`), '')}` : null].filter(Boolean).join('\n\n') || null
   }
+  const WHY_LEFT = /\bwhy\b.{0,60}\b(leave|left|leaving|looking)\b|\breasons? (for|you).{0,20}\b(leaving|left)\b/i
   const notesFrom = async (m: Talk): Promise<string> => {
     let job = m.job_id === null ? null : hunt.job(m.job_id), titled: string | null = null
     const z0 = zone()
@@ -375,6 +376,7 @@ const unkept = (prep: string): string => {
     }
     return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
       m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m), toldBefore(),
+      m.with_whom?.startsWith('nobody live') || [...hunt.answers(), ...hunt.openAsks()].some(a => WHY_LEFT.test(a.question)) ? null : `NOTHING SAVED SAYS WHY THEY LEFT THEIR LAST JOB, or why they want to leave this one. A first call nearly always asks. Ask them once, here or with ask_person, as "Why did you leave your last job?", and never guess the reason. Then the notes get one line for it: true, short, nobody blamed, and straight on to what they've done since. If they were let go, that line matters more than any other in the notes.`,
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
