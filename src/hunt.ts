@@ -309,9 +309,7 @@ export class Hunt {
   textUnsent(jobId: number): Job {
     const sent = this.jobEvents(jobId).findLast(e => e.kind === 'applied')
     if (!sent || this.job(jobId).by_text === null) throw new Refusal('There is no text here to take back.')
-    this.takeBack(sent.id, 'you')
-    this.run('update jobs set by_text = ? where id = ?', JSON.stringify({ ...JSON.parse(this.job(jobId).by_text!) as ByText, opened_at: null }), jobId)
-    return this.job(jobId)
+    return this.takeBack(sent.id, 'you')
   }
   handOver(jobId: number, why: string, form: Told[], text?: { to: string, name: string, words: string, open_now: boolean }): Job {
     const job = this.job(jobId)
