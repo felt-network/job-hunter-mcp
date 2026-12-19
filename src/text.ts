@@ -11,6 +11,14 @@ export const companyKey = (name: string): string => {
 const WHY = /\b(why|interest(s|ed)?|excit\w+|motivat\w+|resonat\w+|mission|draws?|drew|attract\w*|appeal\w*|stands? out)\b/i
 export const named = (s: string, company: string): boolean => ` ${fold(s.replace(/['’]s\b/g, ''))} `.includes(` ${fold(company)} `)
 export const aboutThem = (question: string, company: string | null = null): boolean => WHY.test(question) && (/\b(us|our|we|here|this (role|company|team|position|job|opportunity|organi[sz]ation|school|hospital|practice))\b/.test(question) || (company !== null && named(question, company)))
+const OPEN = /^\W*(please )?(what|why|how|describe|tell|explain|share|walk)\b/i, YES_OR_NO = /^\W*(do|does|did|are|is|was|were|have|has|can|could|will|would|may|should)\b/i
+const YEARS = /\b(how many|number of|total) years\b|\byears of\b.{0,60}\bexperience\b/i, YEARS_SAID = new Set('how many number of total years year experience do you have the a an in with your what is are as been working work worked professional hands on relevant using and or for'.split(' '))
+export const otherQuestion = (asked: string, saved: string, boxes: boolean): boolean => {
+  if (!boxes && OPEN.test(asked) && YES_OR_NO.test(saved)) return true
+  if (!YEARS.test(asked) || !YEARS.test(saved)) return false
+  const said = new Set(fold(asked).split(' '))
+  return fold(saved).split(' ').some(w => !YEARS_SAID.has(w) && !said.has(w))
+}
 export const atLength = (question: string): boolean => WHY.test(question) || question.length > 140 || /\b(describe|tell us|tell me|share an? example|walk us|in your own words|cover letter)\b/i.test(question)
 
 const STOP = new Set(['a', 'an', 'the', 'of', 'for', 'to', 'in', 'on', 'at', 'and', 'or', 'is', 'are', 'you', 'your', 'do', 'does', 'this', 'that', 'we', 'us', 'our', 'with', 'be', 'will', 'have', 'please', 'if', 'as', 'it', 'by', 'what', 'which', 'any', 'i', 'my', 'from', 'url', 'link', 'profile', 'enter', 'provide'])

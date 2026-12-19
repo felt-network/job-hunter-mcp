@@ -5,7 +5,7 @@ import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
-import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -361,8 +361,8 @@ export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string
     if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
     const basic = basicAnswer(q.question, saved)
     if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: (basic?.sure ?? false) && ours(q, basic?.from.about ?? null) }
-    const best = hunt.findAnswers(q.question, 0.5, 1, saved)[0]
-    return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 && ours(q, best.about) }
+    const best = hunt.findAnswers(q.question, 0.5, 1, saved.filter(a => ours(q, a.about) && !otherQuestion(q.question, a.question, q.choices.length > 0)))[0]
+    return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
   }
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
     const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), m = file ? { answer: null, from: null, sure: false } : match(q)

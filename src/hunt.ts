@@ -3,7 +3,7 @@ import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { shutsOut, stateOf } from './states.ts'
-import { aboutThem, named, companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn } from './text.ts'
+import { aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -689,7 +689,7 @@ export class Hunt {
   forgetAnswer(id: number): void { this.run('delete from answers where id = ?', id) }
   answersFor(company: string | null): Answer[] { return this.answers().filter(a => a.about === null || (company !== null && companyKey(a.about) === companyKey(company))) }
   findAnswers(question: string, atLeast = 0.34, limit = 3, among = this.answers()): (Answer & { match: number })[] {
-    return among.map(a => ({ ...a, match: likeness(a.question, question) })).filter(a => a.match >= atLeast).sort((a, b) => b.match - a.match).slice(0, limit)
+    return among.filter(a => !otherQuestion(question, a.question, true)).map(a => ({ ...a, match: likeness(a.question, question) })).filter(a => a.match >= atLeast).sort((a, b) => b.match - a.match).slice(0, limit)
   }
 
   meetings(from: string, to: string): Meeting[] { return this.all(`select * from meetings where ends > ? and starts < ? order by starts`, from, to) }

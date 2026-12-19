@@ -55,3 +55,11 @@ test('a limit learned when the form refused holds the next one back, says the da
   assert.deepEqual([hunt.full(), hunt.opened().map(j => j.id), hunt.check({ company: 'Headwater', role: 'Product Engineer' }).verdict], [[], [c.id], 'go'])
   hunt.log({ job_id: c.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' }); assert.deepEqual(hunt.opened(), [])
 })
+test('a yes never answers a why, and years of one thing are not years of another', () => {
+  const { hunt } = aHunt(), none = [null, false]
+  hunt.saveAnswer({ question: 'Are you an AI agent applying for a candidate?', answer: 'Yes', said_by: 'you' })
+  hunt.saveAnswer({ question: 'How many years of React experience?', answer: '10', said_by: 'you' })
+  assert.deepEqual(ask(hunt, 'Oakline', 'What motivated you to apply to Oakline?', 'How many years have you run Kubernetes in production?', 'How many years of people management experience do you have?'), [none, none, none])
+  assert.equal(ask(hunt, 'Oakline', 'How many years of professional experience do you have with React?')[0]![0], '10')
+  assert.equal(hunt.findAnswers('How many years of Vue experience?', 0.5).length, 0)
+})
