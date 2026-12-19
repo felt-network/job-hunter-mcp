@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import { toldOf } from '../src/basics.ts'
 import type { Need } from '../src/hunt.ts'
 import { type Job, useAct } from './lib.ts'
-import { formData, Problem } from './ui.tsx'
+import { Copy, formData, Problem } from './ui.tsx'
 
 export const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
 
@@ -26,7 +26,16 @@ export function Match({ j }: { j: Job }) {
   )
 }
 
+export function Hand({ j, name }: { j: Job, name?: boolean }) {
+  const { run, busy, problem } = useAct(), form = toldOf(j)
+  return (
+    <div class="hand">{name && <h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3>}<p>{j.hand_over}</p>
+      <div class="row"><a class="button ink" href={j.url!} target="_blank" rel="noreferrer">Open the form</a><button disabled={busy} onClick={() => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }}>I sent it</button><button disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: 'Skip' }) }}>Skip</button></div>
+      {form.length > 0 && <details open={!name}><summary>What to put, {form.length === 1 ? 'one answer' : `${form.length} answers`}</summary><dl class="right">{form.map(t => <div key={t.question}><dt>{t.question}</dt><dd><span>{t.answer}</span>{t.answer.length > 4 && <Copy text={t.answer} />}</dd></div>)}</dl></details>}
+      <Problem>{problem}</Problem></div>
+  )
+}
 export function Told({ j, open }: { j: Job, open?: boolean }) {
   const told = toldOf(j)
-  return told.length === 0 ? null : <details class="told" open={open}><summary>What you told them</summary><dl class="right">{told.map(t => <div key={t.question}><dt>{t.question}</dt><dd>{t.answer}</dd></div>)}</dl></details>
+  return told.length === 0 || j.hand_over && !j.applied_at && j.stage === 'saved' ? null : <details class="told" open={open}><summary>What you told them</summary><dl class="right">{told.map(t => <div key={t.question}><dt>{t.question}</dt><dd>{t.answer}</dd></div>)}</dl></details>
 }

@@ -5,6 +5,7 @@ import { atLength, isRecorded } from '../src/text.ts'
 import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
+import { Hand } from './match.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
@@ -283,8 +284,8 @@ const foldedOnes = (s: State, quick: State['asks']): State['asks'] => {
 }
 const writing = (a: State['asks'][number]): boolean => a.kind === 'question' && a.choices === null && atLength(a.question)
 const jobsAsking = (s: State, quick = quickOnes(s)): (number | string)[] => [...new Set([...s.tasks.map(t => t.job.id), ...(quick.length ? ['quick'] : []), ...s.asks.filter(a => a.kind !== 'apply' && !quick.includes(a)).map(a => single(a)?.id ?? `a${a.id}`), ...overdue(s).map(o => o.job.id), ...s.unfinished.map(m => m.job_id ?? `m${m.id}`)])]
-const cards = (s: State): number => jobsAsking(s).length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
-const things = (s: State): number => s.tasks.length + s.asks.filter(a => a.kind !== 'apply').length + overdue(s).length + s.unfinished.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
+const cards = (s: State): number => jobsAsking(s).length + Number(s.hand.length > 0) + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
+const things = (s: State): number => s.tasks.length + s.hand.length + s.asks.filter(a => a.kind !== 'apply').length + overdue(s).length + s.unfinished.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null)
 export const yoursNow = (s: State): number => things(s) + Number(s.to_decide.total > 0)
 
 const list = (xs: string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
@@ -339,7 +340,7 @@ export function Today({ s }: { s: State }) {
   const due = (g: About[]): boolean => g.some(x => x.now), timed = (g: About[]): boolean => g.some(x => /^[tmx]/.test(x.key))
   const reach = (g: About[]): number => Math.max(0, ...g.map(x => x.many ?? 0)), wide = first.filter(g => !timed(g) && !due(g) && reach(g) > 0).sort((a, b) => reach(b) - reach(a))
   const group = (g: About[]) => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>
-  const taps = first.length + quick.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null) > 0
+  const taps = first.length + quick.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null) + s.hand.length > 0
   const panel = (title: string, list: State['asks']) => list.length > 0 && <li class="ask quicks" key={title}><h2>{title}</h2><ul>{list.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} fold onDone={answered} />)}</ul></li>
   const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
   return (
@@ -350,7 +351,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(bare || noResume || cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{wide.map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g) && !wide.includes(g)).map(group)}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{noResume && <NoResume />}{bare && <FindSome s={s} />}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(bare || noResume || cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{wide.map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g) && !wide.includes(g)).map(group)}{s.hand.length > 0 && <li class="ask quicks" key="hand"><h2>{s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`}</h2><ul>{s.hand.slice(0, s.hand.length > 4 ? 3 : 4).map(j => <li key={j.id}><Hand j={j} name /></li>)}</ul>{s.hand.length > 4 && <details class="rest"><summary>The other {s.hand.length - 3}</summary><ul>{s.hand.slice(3).map(j => <li key={j.id}><Hand j={j} name /></li>)}</ul></details>}</li>}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{noResume && <NoResume />}{bare && <FindSome s={s} />}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</ul>}<ToDecide s={s} /></div>}
             <aside>
               {(next || !bare) && <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

@@ -503,3 +503,13 @@ test('the least they would take never goes in an answer, and a note for the agen
   hunt.saveAnswer({ question: 'Pay expectations', answer: 'Minimum $60,000', said_by: 'you' })
   assert.match((await say('answers', { op: 'list' })).text, /DON'T SEND THIS AS IT IS/)
 })
+test('an application only the person can send is handed to them, answers and all', async () => {
+  const { hunt, say } = await anAgent(), url = 'https://jobs.lever.co/acme/0b6d993e-1111-4222-8333-444455556666', { id } = hunt.saveJob({ company: 'Acme', role: 'Welder', url }, 'agent').job
+  const form = [{ question: 'Why Acme?', answer: 'You repair bridges, and so have I.' }]
+  assert.match((await say('save_jobs', { jobs: [{ company: 'Birch', role: 'Cook', hand_over: { why: 'x', form } }] })).text, /Save the job first/)
+  assert.match((await say('save_jobs', { jobs: [{ id, hand_over: { why: 'The form ends in a human check', form } }] })).text, /^- changed/)
+  assert.deepEqual([hunt.handedOver().map(j => j.id), hunt.toDecide().rows.length], [[id], 0])
+  hunt.log({ job_id: id, kind: 'applied', text: 'You sent it yourself', who: 'you' })
+  assert.deepEqual([hunt.handedOver().length, JSON.parse(hunt.job(id).told!)], [0, form])
+  assert.throws(() => hunt.handOver(id, 'again', []), /past that/)
+})

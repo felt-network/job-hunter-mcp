@@ -110,6 +110,8 @@ alter table holds add column loose integer not null default 0;
 `, `
 alter table seen add column why text;
 alter table seen add column passed_at text;
+`, `
+alter table jobs add column hand_over text;
 `]
 
 export type Db = DatabaseSync

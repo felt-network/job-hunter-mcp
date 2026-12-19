@@ -2,7 +2,7 @@ import { Answered, AskCard, type Done } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
 import { atTime, byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
-import { Match, needsOf, Told } from './match.tsx'
+import { Hand, Match, needsOf, Told } from './match.tsx'
 import { NewMeeting, Notes } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -89,6 +89,7 @@ function Decide({ j, s, onSkip, sheet }: { j: Job, s: State, onSkip?: () => void
   if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
   if (full) return <><p class="low"><b>You can apply here from {byDay(dateKey(full.opens), s.now)}.</b> {j.company} takes {count(full.most, 'application')} from one person in {full.days} days, and you've used {full.most === 1 ? 'it' : full.most === 2 ? 'both' : `all ${full.most}`}.</p><div class="row decide"><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
   if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">You said apply. Your agent sends it when you next talk to it. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
+  if (j.hand_over) return sheet ? null : <div class="row decide"><a class="button ink" href={`#/jobs/${j.id}`}>Send it</a><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div>
   const first = openAsks(s, j.id)
   if (first.length > 0 && !sheet) return <><p class="first-ask"><b>{first.length === 1 ? 'One answer first:' : `${first.length} answers first:`}</b> {first[0]!.question}</p><div class="row decide"><a class="button ink" href={`#/jobs/${j.id}`}>Answer {first.length === 1 ? 'it' : 'them'}</a><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
   return <>{low && <p class="low"><b>Under your pay floor.</b> {low}</p>}<div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
@@ -167,6 +168,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.hear_by && <p><b>They said you'd hear by {byDay(j.hear_by, s.now)}.</b></p>}
       {open.length + done.length > 0 && <ul class="waiting">{done.filter(d => !open.some(a => a.id === d.id)).map(d => <Answered key={d.id} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{open.map(a => <AskCard key={a.id} a={a} now={now} here onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}</ul>}
+      {j.hand_over && j.stage === 'saved' && <Hand j={j} />}
       {talks && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} /></section>}
       <Verdict j={j} />
       <Match j={j} />

@@ -38,7 +38,7 @@ export type Full = { job_id: number, most: number, days: number, opens: string }
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, told: string | null, notes: string | null, own: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
@@ -263,6 +263,16 @@ export class Hunt {
     this.run('update jobs set told = ? where id = ?', told.length ? JSON.stringify(told) : null, jobId)
     return this.job(jobId)
   }
+  handOver(jobId: number, why: string, form: Told[]): Job {
+    const job = this.job(jobId)
+    if (job.applied_at || job.stage !== 'saved') throw new Refusal(`${job.company} is past that: it is marked ${job.stage}.`)
+    if (!job.url) throw new Refusal('Save the link to the form first. They need it to send this.')
+    if (why.trim() === '') throw new Refusal('Say why they have to send it themselves, in one line they will read.')
+    const told = form.map(t => ({ question: t.question.trim(), answer: t.answer.trim() })).filter(t => t.question && t.answer)
+    this.run('update jobs set hand_over = ?, told = ? where id = ?', why.trim(), told.length ? JSON.stringify(told) : null, jobId)
+    return this.job(jobId)
+  }
+  handedOver(): Job[] { return this.all<Job>("select * from jobs where hand_over is not null and stage = 'saved' and applied_at is null order by case fit when 'strong' then 0 when 'good' then 1 else 2 end, posted desc, id") }
   toRethink(): Job[] { return this.all<Job>("select * from jobs where needs is not null and fit is not null and stage = 'saved' order by id").filter(j => needsOf(j).some(n => n.fresh)) }
   haveIt(jobId: number, ask: string, have: string | null): Job {
     if (!needsOf(this.job(jobId)).some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
@@ -409,7 +419,7 @@ export class Hunt {
     if (closed) worse('ask', `They don't seem to hire where the person lives, ${home}: "${closed.slice(0, 300)}"`)
     const low = this.underFloor(pay, per)
     if (low) worse('ask', low)
-    if (rules.agent_applies === 'never') worse('ask', 'The person sends applications themselves, so don\'t fill in or send this form. Save the job with fit and fit_why, get what the form asks ready, and tell them. It is on their dashboard with the link.')
+    if (rules.agent_applies === 'never') worse('ask', 'The person sends applications themselves, so don\'t fill in or send this form. Save the job with fit and fit_why, and put what the form asks, answered, in hand_over: they copy it from their dashboard, with the link, and press Submit.')
     if (rules.agent_applies === 'asks' && verdict === 'go') {
       const approved = same && this.approval(same.id)
       if (approved === 'Apply') reasons.push('The person approved this one.')
@@ -549,7 +559,7 @@ export class Hunt {
   toDecide(): { rows: Job[], total: number } {
     const mine = this.rules().agent_applies !== 'itself', asked = new Set(this.openAsks().filter(a => a.kind === 'apply').map(a => a.jobs[0]!.id)), yes = new Set(this.approvedNotSent().map(j => j.id)), full = new Set(this.full().map(f => f.job_id))
     const turn = (j: Job) => (full.has(j.id) ? 3 : asked.has(j.id) ? 0 : yes.has(j.id) ? 2 : 1), fit = (j: Job) => (j.fit ? FITS.indexOf(j.fit) : 1.5), gaps = (j: Job) => needsOf(j).filter(n => n.must && !n.have).length
-    const rows = this.all<Job>(`select * from jobs where stage = 'saved' order by last_at desc, id desc`).filter(j => mine || asked.has(j.id) || yes.has(j.id)).sort((a, b) => turn(a) - turn(b) || fit(a) - fit(b) || gaps(a) - gaps(b))
+    const rows = this.all<Job>(`select * from jobs where stage = 'saved' and hand_over is null order by last_at desc, id desc`).filter(j => mine || asked.has(j.id) || yes.has(j.id)).sort((a, b) => turn(a) - turn(b) || fit(a) - fit(b) || gaps(a) - gaps(b))
     return { rows, total: rows.filter(j => !yes.has(j.id) && !full.has(j.id)).length }
   }
   addedByPerson(): Job[] {
