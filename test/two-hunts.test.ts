@@ -13,15 +13,22 @@ after(() => { for (const p of running) p.kill() })
 const freePort = (): Promise<number> => new Promise((done) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address() as { port: number }; s.close(() => done(port)) }) })
 
 async function copy(folder: string, base: number) {
-  const p = spawn(process.execPath, [CLI, '--home', folder, '--from-port', String(base)], { stdio: ['pipe', 'pipe', 'ignore'] }), waiting = new Map<number, (text: string) => void>()
+  const p = spawn(process.execPath, [CLI, '--home', folder, '--from-port', String(base)], { stdio: ['pipe', 'pipe', 'pipe'] }), waiting = new Map<number, (text: string) => void>()
   running.push(p)
   let left = '', id = 0
   p.stdout.on('data', (d: Buffer) => { const lines = (left + d).split('\n'); left = lines.pop()!; for (const l of lines) { const m = JSON.parse(l) as { id: number, result?: { content?: { text: string }[] } }; waiting.get(m.id)?.(m.result?.content?.[0]?.text ?? '') } })
-  const ask = (method: string, params: object) => new Promise<string>((done) => { waiting.set(++id, done); p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`) })
+  let heard = ''
+  p.stderr.on('data', (d: Buffer) => { heard += d })
+  const within = <T>(what: string, start: (done: (v: T) => void) => void) => new Promise<T>((done, fail) => {
+    const gone = (code: number | null, signal: string | null) => fail(new Error(`${what}: it quit with ${code ?? signal}. ${heard}`)), late = setTimeout(() => fail(new Error(`${what}: nothing for 30 seconds. It is ${p.exitCode === null ? 'still running' : 'gone'}. ${heard}`)), 30_000)
+    if (what !== 'quit') p.once('exit', gone)
+    start((v) => { clearTimeout(late); p.off('exit', gone); done(v) })
+  })
+  const ask = (method: string, params: object) => within<string>(`${method} ${JSON.stringify(params).slice(0, 80)}`, (done) => { waiting.set(++id, done); p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`) })
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
   const tool = (name: string, args: object = {}) => ask('tools/call', { name, arguments: args })
   const page = async () => /Dashboard: (http:\/\/127\.0\.0\.1:\d+)/.exec(await tool('today'))?.[1] ?? null
-  return { tool, page, stop: () => new Promise<void>((r) => { p.once('exit', () => r()); p.stdin.end() }) }
+  return { tool, page, stop: () => within<void>('quit', (done) => { p.once('exit', () => done()); p.stdin.end() }) }
 }
 const names = async (page: string): Promise<string[]> => ((await (await fetch(`${page}/api/answers`)).json()) as { answers: { answer: string }[] }).answers.map(a => a.answer)
 
