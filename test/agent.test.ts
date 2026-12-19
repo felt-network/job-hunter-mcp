@@ -201,7 +201,7 @@ test('a fit rests on what they ask for, and strong is refused while a must-have 
 test('saying you have something reopens the verdict on every saved job that asks for it', async () => {
   const { hunt, say } = await anAgent(), gap = (ask: string) => [{ ask, have: null, must: true }], job = { role: 'Welder', fit: 'stretch', fit_why: 'No license on your resume.' }
   await say('save_jobs', { jobs: [{ ...job, company: 'Acme', needs: gap('Forklift license') }, { ...job, company: 'Bolt', needs: gap('forklift license.') }, { ...job, company: 'Crane', needs: gap('Spanish') }] })
-  assert.doesNotMatch((await say('today')).text, /THEY DO HAVE THIS/)
+  assert.doesNotMatch((await say('today')).text, /CHANGED WHAT THEY HAVE/)
   const [a, b] = ['Acme', 'Bolt'].map(c => hunt.allJobs().find(j => j.company === c)!)
   hunt.haveIt(a!.id, 'Forklift license', 'Yes, until 2028')
   assert.deepEqual(hunt.toRethink().map(j => j.company).sort(), ['Acme', 'Bolt'])
@@ -209,4 +209,16 @@ test('saying you have something reopens the verdict on every saved job that asks
   await say('save_jobs', { jobs: [{ id: a!.id, fit: 'strong', fit_why: 'You have the license.' }, { id: b!.id, fit: 'stretch' }] })
   assert.equal(hunt.toRethink().length, 0)
   assert.equal(needsOf(hunt.job(a!.id))[0]?.have, 'Yes, until 2028')
+})
+test('what the person says they don\'t have can\'t be claimed for them again', async () => {
+  const { hunt, say } = await anAgent(), need = (have: string | null) => [{ ask: 'Forklift license', have, must: true }], job = { role: 'Welder', fit_why: 'Night shifts.' }
+  await say('save_jobs', { jobs: [{ ...job, company: 'Acme', fit: 'strong', needs: need('Licensed since 2019') }] })
+  const { id } = hunt.allJobs()[0]!
+  hunt.haveIt(id, 'Forklift license', null)
+  assert.match((await say('today')).text, /"Forklift license" → THEY DON'T HAVE THIS/)
+  assert.match((await say('save_jobs', { jobs: [{ id, fit: 'strong' }] })).text, /every must-have/)
+  assert.match((await say('save_jobs', { jobs: [{ ...job, company: 'Bolt', fit: 'strong', needs: need('Yes') }] })).text, /They said they don't have "Forklift license"/)
+  assert.ok(!(await say('save_jobs', { jobs: [{ id, pay_max: 60_000 }] })).refused)
+  hunt.haveIt(id, 'Forklift license', 'Passed in December')
+  assert.ok(!(await say('save_jobs', { jobs: [{ ...job, company: 'Bolt', fit: 'strong', needs: need('Passed in December') }] })).refused)
 })

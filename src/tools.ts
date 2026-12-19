@@ -77,7 +77,7 @@ export function todayText(c: Context): string {
   part('THEY WROTE LAST, AND NOTHING SAYS ANYONE ANSWERED. Look in the mailbox for each one today. If it was answered, log_event answered with the date. If not, log_event note with needs_reply true, and answer it now, with an apology if it is old. If it needed no answer, note with needs_reply false:', hunt.unsettled().slice(0, 12).map(e => `#${e.job.id} ${e.job.company}: ${e.person ?? 'someone'} wrote ${sayWhen(e.at, zone)}: "${clip(e.text, 160)}"`))
   const doubt = hunt.zoneDoubt()
   part('THE TIME ZONE LOOKS WRONG. Ask the person before you offer or book any time, then save it with rules, time_zone. If the one that\'s set is right, save that same one again:', doubt ? [`They live in ${doubt.place}, and their times are kept in ${zone}. ${doubt.zone} would fit`] : [])
-  part('THE PERSON SAYS THEY DO HAVE THIS, so the fit may be wrong now. Judge it again with everything in the list, then save_jobs with the id, fit and fit_why, even if it stays the same:', hunt.toRethink().slice(0, 8).map(j => `#${j.id} ${j.company}, ${j.role}, called ${j.fit}: ${needsOf(j).filter(n => n.fresh).map(n => `"${n.ask}" → ${n.have}`).join('; ')}. Still missing: ${needsOf(j).filter(n => !n.have).map(n => `"${n.ask}"`).join(', ') || 'nothing'}`))
+  part('THE PERSON CHANGED WHAT THEY HAVE, so the fit may be wrong now. Judge it again with everything in the list, then save_jobs with the id, fit and fit_why, even if it stays the same:', hunt.toRethink().slice(0, 8).map(j => `#${j.id} ${j.company}, ${j.role}, called ${j.fit}: ${needsOf(j).filter(n => n.fresh).map(n => `"${n.ask}" → ${n.have ?? 'THEY DON\'T HAVE THIS. Never claim it'}`).join('; ')}. Still missing: ${needsOf(j).filter(n => !n.have).map(n => `"${n.ask}"`).join(', ') || 'nothing'}`))
   const theirsToRead = hunt.addedByPerson()
   part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per))}`))
   part('NO RECEIPT after a day. Look for a confirmation email and log it, or check it really went:', hunt.noReceipt().slice(0, 8).map(j => jobLine(j, zone)))
@@ -392,4 +392,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.16.0'
+export const VERSION = '0.17.0'

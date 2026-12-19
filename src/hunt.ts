@@ -23,6 +23,7 @@ const holdsUp = (fit: Fit | null | undefined, needs: Need[]): void => {
   const gap = needs.filter(n => n.must && !n.have)
   if (fit === 'strong' && gap.length) throw new Refusal(`Strong means they have every must-have, and nothing is beside ${gap.map(n => `"${n.ask}"`).join(', ')}.`, 'Call it good or a stretch, or say what they have for it.')
 }
+const NOT_MINE = 'No, I don\'t have this.'
 const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
 
 export type Job = {
@@ -170,6 +171,7 @@ export class Hunt {
     if (n.company.trim() === '' || n.role.trim() === '') throw new Refusal('A job needs a company and a role.')
     if (n.fit && !n.fit_why?.trim()) throw new Refusal(NO_WHY)
     holdsUp(n.fit, n.needs ?? [])
+    this.notDenied(n.needs ?? [])
     const key = n.url ? postingKey(n.url) : null
     const known = key ? this.one<Job>('select * from jobs where posting_key = ?', key) : undefined
     if (known) return { job: known, made: false }
@@ -192,7 +194,8 @@ export class Hunt {
   changeJob(id: number, change: Partial<NewJob>): Job {
     const before = this.job(id)
     if (change.fit && !(change.fit_why ?? before.fit_why)?.trim()) throw new Refusal(NO_WHY)
-    holdsUp(change.fit ?? before.fit, change.needs ?? needsOf(before))
+    if (change.fit || change.needs) holdsUp(change.fit ?? before.fit, change.needs ?? needsOf(before))
+    this.notDenied(change.needs ?? [])
     const cols: Record<string, string | number | null> = {}
     for (const [k, v] of Object.entries(change)) if (v !== undefined) cols[k] = typeof v === 'boolean' ? Number(v) : v as string | number
     if (change.needs) cols.needs = JSON.stringify(change.needs)
@@ -210,17 +213,20 @@ export class Hunt {
   }
 
   toRethink(): Job[] { return this.all<Job>("select * from jobs where needs is not null and fit is not null and stage = 'saved' order by id").filter(j => needsOf(j).some(n => n.fresh)) }
-  haveIt(jobId: number, ask: string, have: string): Job {
-    const needs = needsOf(this.job(jobId))
-    if (!needs.some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
-    if (have.trim() === '') throw new Refusal('Say what you have, in a few words.')
-    const same = fold(ask), others = this.all<Job>("select * from jobs where needs is not null and stage = 'saved' and id <> ?", jobId)
-    for (const j of [this.job(jobId), ...others]) {
+  haveIt(jobId: number, ask: string, have: string | null): Job {
+    if (!needsOf(this.job(jobId)).some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
+    if (have?.trim() === '') throw new Refusal('Say what you have, in a few words.')
+    const same = fold(ask), mine = have?.trim() ?? null
+    for (const j of this.all<Job>("select * from jobs where needs is not null and (stage = 'saved' or id = ?)", jobId)) {
       const was = needsOf(j)
-      if (was.some(n => !n.have && fold(n.ask) === same)) this.run('update jobs set needs = ? where id = ?', JSON.stringify(was.map(n => (!n.have && fold(n.ask) === same ? { ...n, have: have.trim(), fresh: true } : n))), j.id)
+      if (was.some(n => fold(n.ask) === same)) this.run('update jobs set needs = ? where id = ?', JSON.stringify(was.map(n => (fold(n.ask) === same ? { ...n, have: mine, fresh: true } : n))), j.id)
     }
-    this.saveAnswer({ question: ask, answer: have.trim(), said_by: 'you' })
+    this.saveAnswer({ question: ask, answer: mine ?? NOT_MINE, said_by: 'you' })
     return this.job(jobId)
+  }
+  private notDenied(needs: Need[]): void {
+    const denied = this.answers().filter(a => a.answer === NOT_MINE), wrong = needs.filter(n => n.have && denied.some(a => fold(a.question) === fold(n.ask)))
+    if (wrong.length) throw new Refusal(`They said they don't have ${wrong.map(n => `"${n.ask}"`).join(', ')}.`, 'Leave have as null. If they\'ve told you otherwise since, save their words with answers first.')
   }
   private addEvent(e: { job_id: number | null, at: string, kind: AnyKind, text: string, who: string, person?: string, needs_reply?: boolean, source_ref?: string }): number {
     const id = this.run('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref) values (?,?,?,?,?,?,?,?,?)',

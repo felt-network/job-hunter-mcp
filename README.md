@@ -16,7 +16,7 @@ That needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun
 
 ## See where you match before you spend an evening on it
 
-Your agent reads the posting and puts what they ask for beside what you have, gaps first. It can't call a job a strong fit while something they require has nothing next to it. If you do have it and nobody asked, say so once, and it's there for every form after.
+Your agent reads the posting and puts what they ask for beside what you have, gaps first. It can't call a job a strong fit while something they require has nothing next to it. If you do have it and nobody asked, say so once, and it's there for every form after. If it says you have something you don't, strike it out, and your agent is stopped if it makes the same claim on another job.
 
 <img src="docs/match.png" width="520" alt="A job called a stretch. Nothing covers: has hired and led designers. You have: 8 years of design, and a design system you built. Apply and Skip underneath.">
 

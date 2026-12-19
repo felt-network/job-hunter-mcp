@@ -79,15 +79,15 @@ type Need = { ask: string, have: string | null, must: boolean, fresh?: boolean }
 const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
 function Verdict({ j }: { j: Job }) {
   if (!j.fit && !j.fit_why) return null
-  if (j.fit && needsOf(j).some(n => n.fresh)) return <><p><b>{FIT_NAME[j.fit]}, before you added to it.</b> {j.fit_why}</p><p class="fine">Your agent judges it again next time it runs.</p></>
+  if (j.fit && j.stage === 'saved' && needsOf(j).some(n => n.fresh)) return <><p><b>{FIT_NAME[j.fit]}, before your change.</b> {j.fit_why}</p><p class="fine">Your agent judges it again next time it runs.</p></>
   return <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>
 }
-function Gap({ j, n }: { j: Job, n: Need }) {
-  const { run, busy, problem } = useAct(), [open, setOpen] = useState(false)
+function Ask({ j, n }: { j: Job, n: Need }) {
+  const { run, busy, problem } = useAct(), [open, setOpen] = useState(false), say = (have: string | null) => { void run('have_it', { job_id: j.id, ask: n.ask, have }).then((r) => { if (r) setOpen(false) }) }
   return (
-    <li class={n.must ? 'gap must' : 'gap'}><p><b>{n.ask}</b>{!n.must && <span class="mute"> (nice to have)</span>}</p>
-      {open ? <form class="row" onSubmit={(e) => { void run('have_it', { job_id: j.id, ask: n.ask, have: formData(e).have }) }}><input name="have" aria-label={`What you have for: ${n.ask}`} placeholder="In a few words" required autocomplete="off" /><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setOpen(false)}>Back</button></form>
-        : <button class="link" onClick={() => setOpen(true)}>I do have this</button>}<Problem>{problem}</Problem></li>
+    <li class={n.have ? '' : n.must ? 'gap must' : 'gap'}><p><b>{n.ask}</b>{!n.have && !n.must && <span class="mute"> (nice to have)</span>}</p>
+      {open ? <form class="row" onSubmit={(e) => { say(formData(e).have!) }}><input name="have" aria-label={`What you have for: ${n.ask}`} placeholder="In a few words" defaultValue={n.have ?? ''} required autocomplete="off" /><button class="ink" disabled={busy}>Save</button>{n.have && <button type="button" disabled={busy} onClick={() => say(null)}>I don't have this</button>}<button type="button" class="plain" onClick={() => setOpen(false)}>Back</button></form>
+        : n.have ? <p>{n.have} <button class="link quiet" aria-label={`Change what you have for: ${n.ask}`} onClick={() => setOpen(true)}>Change</button></p> : <button class="link" onClick={() => setOpen(true)}>I do have this</button>}<Problem>{problem}</Problem></li>
   )
 }
 function Match({ j, whole }: { j: Job, whole?: boolean }) {
@@ -95,8 +95,8 @@ function Match({ j, whole }: { j: Job, whole?: boolean }) {
   if (needs.length === 0) return null
   return (
     <div class="match">
-      {gaps.length > 0 && <><h4>Nothing you've said covers</h4><ul>{gaps.map(n => <Gap key={n.ask} j={j} n={n} />)}</ul></>}
-      {whole ? met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <li><p><b>{n.ask}</b></p><p>{n.have}</p></li>)}</ul></> : <p class="fine">{gaps.length === 0 ? 'You have everything they ask for.' : `You have ${met.length === 0 ? 'none' : met.length} of the ${needs.length} things they ask for.`}</p>}
+      {gaps.length > 0 && <><h4>Nothing you've said covers</h4><ul>{gaps.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></>}
+      {whole ? met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></> : <p class="fine">{gaps.length === 0 ? 'You have everything they ask for.' : `You have ${met.length === 0 ? 'none' : met.length} of the ${needs.length} things they ask for.`}</p>}
     </div>
   )
 }
