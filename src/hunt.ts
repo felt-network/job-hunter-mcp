@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { zoneDoubt } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
-import { companyKey, fold, likeness, postingKey } from './text.ts'
+import { companyKey, fold, likeness, postingKey, covers } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -28,6 +28,7 @@ export type GotTo = 'talked' | 'wrote' | 'form'
 export type No = { got_to: GotTo, said: string | null }
 const ARRIVED = /thank|receiv|submitted|success|confirm|\bsent\b|\bapplied\b|complete|in touch|got (it|your)/i
 export const saysItArrived = (proof: string): boolean => ARRIVED.test(proof)
+export type Gap = { ask: string, jobs: { id: number, company: string }[] }
 const NOT_MINE = 'No, I don\'t have this.'
 const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
 
@@ -245,16 +246,27 @@ export class Hunt {
   haveIt(jobId: number, ask: string, have: string | null): Job {
     if (!needsOf(this.job(jobId)).some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
     if (have?.trim() === '') throw new Refusal('Say what you have, in a few words.')
-    const same = fold(ask), mine = have?.trim() ?? null
+    const mine = have?.trim() ?? null, settled = (n: Need) => (mine === null ? covers(n.ask, ask) : fold(n.ask) === fold(ask) || (n.have === null && covers(ask, n.ask)))
     for (const j of this.all<Job>("select * from jobs where needs is not null and (stage = 'saved' or id = ?)", jobId)) {
       const was = needsOf(j)
-      if (was.some(n => fold(n.ask) === same)) this.run('update jobs set needs = ? where id = ?', JSON.stringify(was.map(n => (fold(n.ask) === same ? { ...n, have: mine, fresh: true } : n))), j.id)
+      if (was.some(settled)) this.run('update jobs set needs = ? where id = ?', JSON.stringify(was.map(n => (settled(n) ? { ...n, have: mine, fresh: true } : n))), j.id)
     }
     this.saveAnswer({ question: ask, answer: mine ?? NOT_MINE, said_by: 'you' })
+    if (mine) for (const a of this.denied()) if (covers(ask, a.question)) this.saveAnswer({ question: a.question, answer: mine, said_by: 'you' })
     return this.job(jobId)
   }
+  private denied(): Answer[] { return this.answers().filter(a => a.answer === NOT_MINE) }
+  gaps(): Gap[] {
+    const no = this.denied(), out: Gap[] = [], open = this.toDecide().rows.flatMap(j => needsOf(j).filter(n => n.must && !n.have && !no.some(a => covers(n.ask, a.question))).map(n => ({ ask: n.ask, job: { id: j.id, company: j.company } })))
+    for (const g of open.sort((a, b) => b.ask.length - a.ask.length)) {
+      const at = out.filter(o => covers(o.ask, g.ask))
+      if (at.length === 0) out.push({ ask: g.ask, jobs: [g.job] })
+      for (const o of at) if (!o.jobs.some(j => j.id === g.job.id)) o.jobs.push(g.job)
+    }
+    return out.sort((a, b) => b.jobs.length - a.jobs.length)
+  }
   private notDenied(needs: Need[]): void {
-    const denied = this.answers().filter(a => a.answer === NOT_MINE), wrong = needs.filter(n => n.have && denied.some(a => fold(a.question) === fold(n.ask)))
+    const denied = this.denied(), wrong = needs.filter(n => n.have && denied.some(a => fold(a.question) === fold(n.ask)))
     if (wrong.length) throw new Refusal(`They said they don't have ${wrong.map(n => `"${n.ask}"`).join(', ')}.`, 'Leave have as null. If they\'ve told you otherwise since, save their words with answers first.')
   }
   private addEvent(e: { job_id: number | null, at: string, kind: AnyKind, text: string, who: string, person?: string, needs_reply?: boolean, source_ref?: string }): number {

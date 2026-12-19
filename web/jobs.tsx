@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
-import { clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor } from './lib.ts'
+import { clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -83,9 +83,10 @@ function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
 
 type Need = { ask: string, have: string | null, must: boolean, fresh?: boolean }
 const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
-function Verdict({ j }: { j: Job }) {
+const changed = (j: Job): boolean => j.fit !== null && j.stage === 'saved' && needsOf(j).some(n => n.fresh)
+function Verdict({ j, brief }: { j: Job, brief?: boolean }) {
   if (!j.fit && !j.fit_why) return null
-  if (j.fit && j.stage === 'saved' && needsOf(j).some(n => n.fresh)) return <><p><b>{FIT_NAME[j.fit]}, before your change.</b> {j.fit_why}</p><p class="fine">Your agent judges it again next time it runs.</p></>
+  if (changed(j)) return <><p><b>{FIT_NAME[j.fit!]}, before your change.</b> {j.fit_why}</p>{!brief && <p class="fine">Your agent judges it again next time it runs.</p>}</>
   return <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>
 }
 function Ask({ j, n }: { j: Job, n: Need }) {
@@ -96,13 +97,28 @@ function Ask({ j, n }: { j: Job, n: Need }) {
         : n.have ? <p>{n.have} <button class="link quiet" aria-label={`Change what you have for: ${n.ask}`} onClick={() => setOpen(true)}>Change</button></p> : <button class="link" onClick={() => setOpen(true)}>I do have this</button>}<Problem>{problem}</Problem></li>
   )
 }
-function Match({ j, whole }: { j: Job, whole?: boolean }) {
+function Gaps({ s }: { s: State }) {
+  const { run, busy, problem } = useAct(), [open, setOpen] = useState<string | null>(null), shown = s.gaps.slice(0, 4)
+  const say = (g: Gap, have: string | null) => { void run('have_it', { job_id: g.jobs[0]!.id, ask: g.ask, have }).then((r) => { if (r) setOpen(null) }) }
+  if (shown.length === 0) return null
+  return (
+    <section class="gaps" aria-labelledby="gaps"><h2 id="gaps">Do you have {shown.length === 1 ? 'this' : 'these'}?</h2><p class="fine">The jobs below ask for {shown.length === 1 ? 'it' : 'them'}, and nothing you've said covers {shown.length === 1 ? 'it' : 'them'}. Say it once, and it counts for every job.</p>
+      <ul>{shown.map(g => <li key={g.ask}><div><p><b>{g.ask}</b></p><p class="mute">{[...new Set(g.jobs.map(j => j.company))].join(', ')}{g.jobs.length > 1 && ` (${g.jobs.length} jobs)`}</p></div>
+        {open === g.ask ? <form class="row" onSubmit={(e) => { say(g, formData(e).have || 'Yes') }}><input name="have" aria-label={`About yours: ${g.ask}`} placeholder="Anything to add? You can leave it empty" autocomplete="off" /><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setOpen(null)}>Back</button></form>
+          : <div class="row"><button disabled={busy} aria-label={`Yes, I have: ${g.ask}`} onClick={() => setOpen(g.ask)}>Yes</button><button disabled={busy} aria-label={`No, I don't have: ${g.ask}`} onClick={() => say(g, null)}>No</button></div>}</li>)}</ul><Problem>{problem}</Problem></section>
+  )
+}
+function Missing({ j }: { j: Job }) {
+  const gaps = needsOf(j).filter(n => n.must && !n.have).map(n => n.ask)
+  return j.needs ? <p class={gaps.length ? 'missing' : 'fine'}>{gaps.length ? <><b>Missing:</b> {gaps.join('; ')}</> : 'You have everything they require.'}</p> : null
+}
+function Match({ j }: { j: Job }) {
   const needs = needsOf(j), gaps = needs.filter(n => !n.have).sort((a, b) => Number(b.must) - Number(a.must)), met = needs.filter(n => n.have)
   if (needs.length === 0) return null
   return (
     <div class="match">
       {gaps.length > 0 && <><h4>Nothing you've said covers</h4><ul>{gaps.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></>}
-      {whole ? met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></> : <p class="fine">{gaps.length === 0 ? 'You have everything they ask for.' : `You have ${met.length === 0 ? 'none' : met.length} of the ${needs.length} things they ask for.`}</p>}
+      {met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></>}
     </div>
   )
 }
@@ -110,12 +126,14 @@ function Match({ j, whole }: { j: Job, whole?: boolean }) {
 export function ToDecide({ s }: { s: State }) {
   const { rows, total } = s.to_decide, [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
   if (rows.length === 0 && !skipped) return null
-  return (
+  return (<>
+    <Gaps s={s} />
     <section class="to-decide" aria-labelledby="decide"><h2 id="decide">{s.rules.agent_applies === 'never' ? 'Jobs to apply to' : 'Jobs to decide on'}</h2>
+      {rows.some(changed) && <p class="fine">You've said something new about yourself, so your agent judges these again next time it runs.</p>}
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} /><Match j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}<Age j={j} now={s.now} /></p><Verdict j={j} brief /><Missing j={j} /><Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
       {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
-  )
+  </>)
 }
 
 type Read = { read: boolean, company?: string, role?: string, place?: string, description?: string, url?: string }
@@ -144,7 +162,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       <Verdict j={j} />
-      <Match j={j} whole />
+      <Match j={j} />
       {data.catches.length > 0 && <div class="catches"><h3>In their words</h3><ul>{data.catches.map(c => <li>{c}</li>)}</ul></div>}
       {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>

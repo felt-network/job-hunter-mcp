@@ -224,6 +224,20 @@ test('what the person says they don\'t have can\'t be claimed for them again', a
   hunt.haveIt(id, 'Forklift license', 'Passed in December')
   assert.ok(!(await say('save_jobs', { jobs: [{ ...job, company: 'Bolt', fit: 'strong', needs: need('Passed in December') }] })).refused)
 })
+test('a thing several jobs ask for in different words is asked about once, and one answer settles what it covers', async () => {
+  const { hunt, say } = await anAgent(), job = { role: 'Driver', fit: 'stretch', fit_why: 'Days.' }, need = (...asks: string[]) => asks.map(ask => ({ ask, have: null, must: true }))
+  hunt.setRules({ agent_applies: 'asks' })
+  await say('save_jobs', { jobs: [{ ...job, company: 'Acme', needs: need('Driver\'s license', 'OSHA 10') }, { ...job, company: 'Bolt', needs: need('Valid driver\'s license, good record') }, { ...job, company: 'Crane', needs: [...need('Valid driver\'s license, clean record, age 25+'), { ask: 'Spanish', have: null, must: false }] }] })
+  const id = (c: string) => hunt.allJobs().find(j => j.company === c)!.id, asks = () => hunt.gaps().map(g => [g.ask, g.jobs.length])
+  assert.deepEqual(asks(), [['Valid driver\'s license, clean record, age 25+', 3], ['OSHA 10', 1]])
+  hunt.haveIt(id('Crane'), 'Valid driver\'s license, clean record, age 25+', null)
+  assert.deepEqual(asks(), [['Valid driver\'s license, good record', 2], ['OSHA 10', 1]])
+  hunt.haveIt(id('Bolt'), 'Valid driver\'s license, good record', 'Clean since 2012')
+  assert.deepEqual(asks(), [['OSHA 10', 1]])
+  assert.deepEqual(['Acme', 'Bolt', 'Crane'].map(c => needsOf(hunt.job(id(c)))[0]!.have), ['Clean since 2012', 'Clean since 2012', null])
+  hunt.haveIt(id('Acme'), 'OSHA 10', null)
+  assert.deepEqual(asks(), [])
+})
 test('answers sort by how often forms ask for them', () => {
   const asked = ['Portfolio link', 'What salary are you looking for?', 'Email', 'Full name']
   assert.deepEqual(asked.toSorted((a, b) => basicRank(a) - basicRank(b)), ['Full name', 'Email', 'What salary are you looking for?', 'Portfolio link'])

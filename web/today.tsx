@@ -111,6 +111,10 @@ function Unsettled({ s }: { s: State }) {
 
 const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'Receipt', reply: 'Reply', answered: 'Answered', follow_up: 'Nudged', interviewed: 'Interviewed', offer: 'Offer', accepted: 'Accepted', rejected: 'No', withdrawn: 'Pulled out', closed: 'Closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
 
+function SavedRow({ list }: { list: State['recent'] }) {
+  const each = [...new Map(list.map(e => [e.company, e])).values()], shown = each.slice(0, 5)
+  return list.length === 0 ? null : <li class="k-saved"><span class="verb">Saved</span><span>{count(list.length, 'job')}: {shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{each.length > shown.length && `, and ${each.length - shown.length} more`}</span></li>
+}
 function Feed({ s }: { s: State }) {
   const days = new Map<string, State['recent']>()
   for (const e of s.recent) { const d = dayWord(e.at, s.now); const l = days.get(d); if (l) l.push(e); else days.set(d, [e]) }
@@ -119,7 +123,7 @@ function Feed({ s }: { s: State }) {
     <section aria-labelledby="feed">
       <h2 id="feed">What's been happening</h2>
       {[...days].slice(0, 4).map(([d, list]) => (
-        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' || e.text === 'Saved' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}</ul></div>
+        <div class="feed-day"><h3>{d}</h3><ul class="feed"><SavedRow list={list.filter(e => e.kind === 'saved')} />{list.filter(e => e.kind !== 'saved').slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}</ul></div>
       ))}
     </section>
   )

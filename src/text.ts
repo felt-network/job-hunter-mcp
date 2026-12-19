@@ -37,6 +37,12 @@ export function broader(role: string, titles: string[]): boolean {
   return has.length >= 2 && titles.some((t) => { const w = titleWords(plainTitle(t)); return w.length >= 2 && ((w.at(-1) === has.at(-1) && has.every(x => w.includes(x))) || w.every(x => has.includes(x))) })
 }
 
+const POLITE = new Set(['valid', 'current', 'active', 'good', 'clean', 'strong', 'solid', 'proven', 'must', 'required', 'requir', 'age', 'year', 'yr'])
+export function covers(whole: string, part: string): boolean {
+  const of = (s: string) => new Set(words(s).filter(w => !POLITE.has(w))), a = of(whole), b = of(part)
+  return fold(whole) === fold(part) || (b.size > 0 && [...b].every(w => a.has(w)))
+}
+
 export function likeness(a: string, b: string): number {
   const x = new Set(words(a)), y = new Set(words(b))
   if (x.size === 0 || y.size === 0) return 0
