@@ -80,4 +80,6 @@ export const STORY = 120
 
 export type Told = { question: string, answer: string }
 const FIRST_ASKED = /salary|compensation|\bpay\b|\brate\b|start date|when (can|could) you start|available to start|notice period|commut|relocat|on ?site|hybrid/i
-export const toldOf = (j: { told: string | null }): Told[] => (j.told === null ? [] : (JSON.parse(j.told) as Told[]).sort((a, b) => Number(FIRST_ASKED.test(b.question)) - Number(FIRST_ASKED.test(a.question))))
+const PAPERWORK = /sponsor|visa|immigration|authori[sz]|eligible to work|legally|citizen|worked (for|at)|previously employed|non-?disclosure/i
+const askedRank = (t: Told): number => (FIRST_ASKED.test(t.question) ? 0 : PAPERWORK.test(t.question) ? 2 : 1)
+export const toldOf = (j: { told: string | null }): Told[] => (j.told === null ? [] : (JSON.parse(j.told) as Told[]).sort((a, b) => askedRank(a) - askedRank(b)))

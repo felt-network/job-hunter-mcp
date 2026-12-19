@@ -245,6 +245,12 @@ export class Hunt {
     return this.job(id)
   }
 
+  toldThem(jobId: number, said: Told[]): Job {
+    const job = this.job(jobId), told = said.map(t => ({ question: t.question.trim(), answer: t.answer.trim() })).filter(t => t.question && t.answer)
+    if (!job.applied_at && job.stage === 'saved') throw new Refusal(`Nothing has gone to ${job.company} yet.`, 'Log applied first, with told.')
+    this.run('update jobs set told = ? where id = ?', told.length ? JSON.stringify(told) : null, jobId)
+    return this.job(jobId)
+  }
   toRethink(): Job[] { return this.all<Job>("select * from jobs where needs is not null and fit is not null and stage = 'saved' order by id").filter(j => needsOf(j).some(n => n.fresh)) }
   haveIt(jobId: number, ask: string, have: string | null): Job {
     if (!needsOf(this.job(jobId)).some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
@@ -346,8 +352,7 @@ export class Hunt {
     if (new Date(at).getTime() > this.clock().getTime() + 5 * 60_000) throw new Refusal(`${sayWhen(at, zone)} hasn't happened yet. log_event is for what has happened; book is for what will.`)
     if (e.text.trim() === '') throw new Refusal('Say what happened.')
     if (e.kind === 'note' && e.asked?.trim()) this.theyAsked(job.id, e.asked)
-    const told = (e.told ?? []).map(t => ({ question: t.question.trim(), answer: t.answer.trim() })).filter(t => t.question && t.answer)
-    if (told.length && e.kind !== 'applied' && !job.applied_at && job.stage !== 'applied') throw new Refusal(`Nothing has gone to ${job.company} yet.`, 'Log applied first, with told.')
+    if (e.told?.length && e.kind !== 'applied') throw new Refusal('told goes with applied.', `For an application already logged, give it to save_jobs with id ${job.id}.`)
     if (e.kind === 'applied') {
       if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
       if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
@@ -362,7 +367,7 @@ export class Hunt {
       if (e.kind === 'interviewed') this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, with_whom, alerts, state, made_at, cal_state, outcome, asked) values (?,?,?,'call',?,?,?,'[]','done',?,'none',?,?)`,
         `${randomUUID()}@job-hunter-mcp`, job.id, `${job.company}, call`, new Date(Date.parse(at) - 30 * 60_000).toISOString(), at, e.person ?? null, this.stamp(), e.text, asked || null)
       if (e.hear_by) this.hearBy(job.id, e.hear_by, at)
-      if (told.length) this.run('update jobs set told = ? where id = ?', JSON.stringify(told), job.id)
+      if (e.told?.length) this.toldThem(job.id, e.told)
       if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
       const settled = e.kind === 'answered' || e.kind === 'interviewed' || (e.kind === 'note' && e.needs_reply === false)
