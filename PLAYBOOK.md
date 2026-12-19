@@ -39,3 +39,13 @@ Have your agent do this each weekday morning. If it can run on a schedule, use t
 - **If a form says no AI, write it yourself.** The check flags those lines.
 - **Tests and take-homes are yours.** Have your agent put them on the calendar and stay out of them.
 - **Nothing is "sent" without proof.** Pages fail quietly. Keep the words it showed you.
+
+## On your phone
+
+Your page only opens on the computer it runs on. To reach it from your phone:
+
+1. Set `JOB_HUNTER_TOKEN` to a long random string.
+2. Run the same `npx` line from the README with `serve --host 0.0.0.0` on the end, and leave it running.
+3. On your phone, on a network you trust, open `http://YOUR-COMPUTER:4747/?token=YOUR-STRING`, with your computer's address and your string in place of the capitals.
+
+That link isn't encrypted. [Tailscale](https://tailscale.com) gives you one that is.
