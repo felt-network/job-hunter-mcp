@@ -26,7 +26,7 @@ function YourResume({ resume }: { resume: Resume | null }) {
   const form = <form onSubmit={(e) => { void run('save_resume', { text: formData(e).text }).then((r) => { if (r) setMode('shut') }) }}><Area label="The text of it" name="text" required rows={10} hint="Is it a PDF or a Word file? Give the file to your agent instead and say: save my resume." /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button>{resume && <button type="button" class="plain" onClick={() => setMode('shut')}>Back</button>}</div></form>
   return (
     <section class="resume"><h2>Your resume</h2>
-      <p>{resume ? `Your agent judges jobs and fills in forms from this. Saved ${monthDay(resume.at)}${resume.by === 'you' ? '' : ' by your agent'}, ${resume.text.split(/\s+/).length.toLocaleString()} words.` : 'Keep it here and your agent has it in every chat. It judges jobs and fills in forms from it.'}</p>
+      <p>{resume ? `Your agent judges jobs and fills in forms from this. Saved ${monthDay(resume.at)}${resume.by === 'you' ? '' : ' by your agent'}, ${resume.text.split(/\s+/).length.toLocaleString()} words.` : 'There\'s none here yet, so your agent judges jobs without it. Save it once and it has it in every chat.'}</p>
       {!resume || mode === 'replace' ? form : <div class="row"><button onClick={() => setMode(mode === 'read' ? 'shut' : 'read')}>{mode === 'read' ? 'Close it' : 'Read it'}</button><button onClick={() => setMode('replace')}>Replace it</button></div>}
       {resume && mode === 'read' && <div class="posting">{resume.text}</div>}
     </section>
@@ -39,7 +39,7 @@ function Every({ missing }: { missing: Missing[] }) {
   const send = async (e: Event) => { const d = formData(e); for (const [i, m] of missing.entries()) if (d[`q${i}`] && !await run('save_answer', { question: m.question, answer: d[`q${i}`], private: m.private })) return }
   return (
     <form class="inset every" onSubmit={(e) => { void send(e) }}>
-      <h2>Nearly every form asks {missing.length === 1 ? 'this' : 'these'}</h2><p>Fill in what you like, once. {missing.some(m => m.private) && 'Your phone and address stay out of lists.'}</p>
+      <h2>Still empty, and most forms ask</h2><p>Fill in what you like, once. {missing.some(m => m.private) && 'Your phone and address stay out of lists.'}</p>
       <div class="pair">{missing.map((m, i) => <Field key={m.question} label={m.question} name={`q${i}`} autocomplete={AUTO[m.question] ?? 'off'} {...(m.hint ? { hint: m.hint } : {})} />)}</div>
       <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
     </form>
@@ -61,7 +61,7 @@ export function Answers() {
       {data && data.missing.length > 0 && <Every missing={data.missing} />}
       {!data ? <Loading /> : data.answers.length === 0 ? <p class="mute">The rest shows up here as you answer your agent's questions.</p> : <><input type="search" class="search" aria-label="Search your answers" placeholder="Search your answers" value={text} onInput={e => setText(e.currentTarget.value)} />{rows!.length === 0 && <p class="mute">No answer has that in it.</p>}
         <Group name={unsure.length === 1 ? 'Your agent filled this one in. Is it right?' : 'Your agent filled these in. Are they right?'} rows={unsure} unsure />
-        <Group name="On nearly every form" rows={yours.filter(a => rank(a) < Infinity).sort((a, b) => rank(a) - rank(b))} />
+        <Group name="The usual questions, answered" rows={yours.filter(a => rank(a) < Infinity).sort((a, b) => rank(a) - rank(b))} />
         <Group name="Asked now and then" rows={yours.filter(a => rank(a) === Infinity && a.answer.length <= STORY)} />
         <Group name="Stories and longer answers" rows={yours.filter(a => rank(a) === Infinity && a.answer.length > STORY)} />
         <Group name="Written for one company" rows={theirs} /></>}

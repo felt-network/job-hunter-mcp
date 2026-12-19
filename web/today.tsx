@@ -97,20 +97,21 @@ function Unsettled({ s }: { s: State }) {
 const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'Receipt', reply: 'Reply', answered: 'Answered', follow_up: 'Nudged', interviewed: 'Interviewed', offer: 'Offer', accepted: 'Accepted', rejected: 'Said no', withdrawn: 'Pulled out', closed: 'Closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
 
 const isQuiet = (e: State['recent'][number]) => e.kind === 'saved' || e.kind === 'applied' || e.kind === 'skipped' || e.kind === 'closed' || (e.kind === 'rejected' && e.got_to === 'form')
-function Together({ list, kind }: { list: State['recent'], kind: string }) {
-  const [all, setAll] = useState(false), sent = new Set(kind === 'saved' ? list.filter(e => e.kind === 'applied').map(e => e.job_id) : []), each = [...new Map(list.filter(e => isQuiet(e) && e.kind === kind && e.company && !sent.has(e.job_id)).map(e => [e.company, e])).values()], shown = all ? each : each.slice(0, 6)
-  return each.length === 0 ? null : <li class={`k-${kind}`}><span class="verb">{VERB[kind]}</span><span>{shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{each.length > shown.length && <> <button class="link" onClick={() => setAll(true)}>and {each.length - shown.length} more</button></>}</span></li>
+function Together({ list, kind, gone }: { list: State['recent'], kind: string, gone: Set<number | null> }) {
+  const jobs = new Map<string | null, Set<number | null>>(); for (const e of list) jobs.set(e.company, (jobs.get(e.company) ?? new Set()).add(e.job_id))
+  const twice = new Set([...jobs].filter(([, ids]) => ids.size > 1).map(([c]) => c)), [all, setAll] = useState(false), sent = kind === 'saved' ? gone : new Set<number | null>(), each = [...new Map(list.filter(e => isQuiet(e) && e.kind === kind && e.company && !sent.has(e.job_id)).map(e => [twice.has(e.company) ? e.job_id : e.company, e])).values()], shown = all ? each : each.slice(0, 6)
+  return each.length === 0 ? null : <li class={`k-${kind}`}><span class="verb">{VERB[kind]}</span><span>{shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a>{twice.has(e.company) && e.role && <span class="mute"> ({e.role.length > 44 ? `${e.role.slice(0, 43).trimEnd()}…` : e.role})</span>}</>)}{each.length > shown.length && <> <button class="link" onClick={() => setAll(true)}>and {each.length - shown.length} more</button></>}</span></li>
 }
 function Feed({ s }: { s: State }) {
   const [days4, setDays4] = useState(false)
-  const days = new Map<string, State['recent']>()
+  const days = new Map<string, State['recent']>(), gone = new Set(s.recent.filter(e => e.kind === 'applied' || e.kind === 'skipped').map(e => e.job_id))
   for (const e of s.recent) { const d = dayWord(e.at, s.now); const l = days.get(d); if (l) l.push(e); else days.set(d, [e]) }
   if (days.size === 0) return null
   return (
     <section aria-labelledby="feed">
       <h2 id="feed">What's been happening</h2>
       {[...days].slice(0, days4 ? 4 : 2).map(([d, list]) => (
-        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.filter(e => !isQuiet(e)).slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}{['applied', 'saved', 'rejected', 'closed', 'skipped'].map(k => <Together key={k} list={list} kind={k} />)}</ul></div>
+        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.filter(e => !isQuiet(e)).slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}{['applied', 'saved', 'rejected', 'closed', 'skipped'].map(k => <Together key={k} list={list} kind={k} gone={gone} />)}</ul></div>
       ))}
       {!days4 && days.size > 2 && <p class="earlier"><button class="link" onClick={() => setDays4(true)}>The days before</button></p>}
     </section>
@@ -139,7 +140,7 @@ function useLastLook(): number | null {
   return from
 }
 const NEWS: [string[], (who: ComponentChildren) => ComponentChildren][] = [
-  [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} wrote back.</>], [['booked', 'moved'], who => <>On your calendar: {who}.</>], [['cancelled'], who => <>Called off: {who}.</>],
+  [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} got back to you.</>], [['booked', 'moved'], who => <>On your calendar: {who}.</>], [['cancelled'], who => <>Called off: {who}.</>],
   [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Applied to {who}.</>], [['answered', 'follow_up'], who => <>Wrote to {who}.</>],
 ]
 function News({ s }: { s: State }) {
@@ -196,9 +197,9 @@ function Silent({ rows, s }: { rows: Job[], s: State }) {
 function Held({ s }: { s: State }) {
   const [open, setOpen] = useState<Kept | null>(null)
   const who = new Map<string, State['holds']>()
-  for (const h of s.holds) { const k = [h.person, h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
+  for (const h of s.holds) { const k = [h.person, h.company && h.person.includes(h.company) ? null : h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
   if (who.size === 0) return null
-  return <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these. Press one when they pick it.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}{times.some(h => h.notes) && <><br /><a href={`#/jobs/${times[0]!.job_id}`}>Your notes</a></>}</span><span>{times.map(h => <button class="link" key={h.id} onClick={() => setOpen(h)}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span></li>)}</ul>{open && <KeptFree h={open} onClose={() => setOpen(null)} />}</section>
+  return <section aria-labelledby="held"><h2 id="held">Offered, not booked yet</h2><p class="fine">They haven't picked yet. Press the one they choose.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}{times.some(h => h.notes) && <><br /><a href={`#/jobs/${times[0]!.job_id}`}>Your notes</a></>}</span><span>{times.map(h => <button class="link" key={h.id} onClick={() => setOpen(h)}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span></li>)}</ul>{open && <KeptFree h={open} onClose={() => setOpen(null)} />}</section>
 }
 
 function Waiting({ s }: { s: State }) {
@@ -207,9 +208,9 @@ function Waiting({ s }: { s: State }) {
   const week = i.weeks.at(-1)!
   return (
     <section class="numbers" aria-label="The hunt in numbers">
-      <p><b>{week.sent}</b> sent this week</p><p><b>{s.counts.waiting.toLocaleString()}</b> waiting to hear</p><p><b>{s.counts.quiet.toLocaleString()}</b> gone quiet</p><p><b>{i.forward}</b> got a person to write back</p><p><b>{i.interviews}</b> reached an interview</p>
+      <p><b>{week.sent}</b> sent this week</p><p><b>{s.counts.waiting.toLocaleString()}</b> waiting to hear</p>{s.counts.quiet > 0 && <p><b>{s.counts.quiet.toLocaleString()}</b> gone quiet</p>}<p><b>{i.forward}</b> got a person to write back</p><p><b>{i.interviews}</b> reached an interview</p>
       <a href="#/working">What's working</a>
-      {!s.demo && <p class="read">{s.mail_read === null ? 'Your agent hasn\'t read your mailbox yet, so replies and rejections may be missing. Ask it to.' : daysSince(s.mail_read, s.now) >= 3 ? `Your mailbox was last read ${since(s.mail_read, s.now)} ago, so something may be missing. Ask your agent to read it.` : `Counted from your mailbox, read ${since(s.mail_read, s.now) === 'just now' ? 'just now' : `${since(s.mail_read, s.now)} ago`}.`}</p>}
+      {!s.demo && <p class="read">{s.mail_read === null ? 'Your agent hasn\'t read your email yet, so replies and rejections may be missing. Ask it to, in your chat.' : daysSince(s.mail_read, s.now) >= 3 ? `Your mailbox was last read ${since(s.mail_read, s.now)} ago, so something may be missing. Ask your agent to read it.` : `Counted from your mailbox, read ${since(s.mail_read, s.now) === 'just now' ? 'just now' : `${since(s.mail_read, s.now)} ago`}.`}</p>}
     </section>
   )
 }

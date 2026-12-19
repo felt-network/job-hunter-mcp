@@ -268,6 +268,7 @@ export function placeOf(at: string): { kind: 'link' } | { kind: 'map' | 'phone',
   if (/^https?:\/\//.test(at)) return { kind: 'link' }
   const phone = /\+?\(?\d[\d\s().-]{8,16}\d/.exec(at)?.[0]
   if (phone && /^\+?\d{10,13}$/.test(phone.replace(/[\s().-]/g, ''))) return /\b(you|your|yours|zoom|teams|webex|meeting id|passcode|pin)\b/i.test(at) ? { kind: 'words' } : { kind: 'phone', href: `tel:${phone.replace(/[\s().-]/g, '')}` }
+  if (/\b(get|ask|need|find out|confirm|waiting)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(to come|later|tbd|unknown|not given)\b/i.test(at)) return { kind: 'words' }
   const bare = at.replace(/\s*\([^)]*\)/g, '').trim()
   return /\d/.test(bare) && (STREET.test(bare) || /\b[A-Z]{2} \d{5}\b/.test(bare)) ? { kind: 'map', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(bare)}` } : { kind: 'words' }
 }

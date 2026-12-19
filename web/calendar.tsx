@@ -21,7 +21,7 @@ export function Calendar({ s }: { s: State }) {
   const dues = (d: string) => s.tasks.filter(t => t.due !== null && dateKey(t.due) === d)
   const PX = 52, top = (h: number) => (h - first) * PX
   const on = (x: { starts: string, ends: string }, d: string) => dateKey(x.starts) <= d && dateKey(new Date(Date.parse(x.ends) - 1)) >= d
-  const shown = days.filter(d => d === today || ![0, 6].includes(weekday(d)) || r.hours[DAY_KEYS[weekday(d)]!] !== null || local.some(x => on(x, d)) || dues(d).length > 0)
+  const weekend = days.some(d => [0, 6].includes(weekday(d)) && (d === today || r.hours[DAY_KEYS[weekday(d)]!] !== null || local.some(x => on(x, d)) || dues(d).length > 0)), shown = days.filter(d => weekend || ![0, 6].includes(weekday(d)))
   const beside = new Map(shown.flatMap(d => [...sideBySide(local.filter(x => on(x, d)))].map(([x, v]) => [`${d} ${x.starts} ${x.ends} ${'title' in x ? x.title : x.person}`, v] as const)))
   const place = (x: Span & ({ title: string } | { person: string }), d: string) => {
     const { at, of } = beside.get(`${d} ${x.starts} ${x.ends} ${'title' in x ? x.title : x.person}`) ?? { at: 0, of: 1 }

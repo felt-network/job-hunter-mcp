@@ -49,8 +49,8 @@ test('of two good fits, the one with nothing missing comes first', () => {
 })
 
 test('a street address opens directions, a number to dial dials, and a number they call you on is only words', () => {
-  assert.deepEqual(placeOf('Food warehouse on 39th Ave, Phoenix (ask for the exact address)'), { kind: 'map', href: 'https://www.google.com/maps/search/?api=1&query=Food%20warehouse%20on%2039th%20Ave%2C%20Phoenix' })
+  assert.deepEqual(placeOf('Food warehouse, 2100 N 39th Ave, Phoenix (side door)'), { kind: 'map', href: 'https://www.google.com/maps/search/?api=1&query=Food%20warehouse%2C%202100%20N%2039th%20Ave%2C%20Phoenix' })
   assert.deepEqual(placeOf('Dial in: (602) 555-0188'), { kind: 'phone', href: 'tel:6025550188' })
-  for (const t of ['They call you at 602-555-0188', 'By phone', 'Front desk, 2 people', 'Zoom 845 5512 2231 77']) assert.deepEqual(placeOf(t), { kind: 'words' }, t)
+  for (const t of ['They call you at 602-555-0188', 'By phone', 'Front desk, 2 people', 'Warehouse on 39th Ave (get the exact address from Ann)', 'Zoom 845 5512 2231 77']) assert.deepEqual(placeOf(t), { kind: 'words' }, t)
   assert.deepEqual(placeOf('https://meet.example.com/x'), { kind: 'link' })
 })

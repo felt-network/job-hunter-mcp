@@ -791,7 +791,7 @@ export class Hunt {
         `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, prep, own, JSON.stringify(rules.alerts), this.stamp())
       if (b.job_id !== undefined) {
         if (!past) this.run('update jobs set notes = null, own = null where id = ?', b.job_id)
-        this.addEvent({ job_id: b.job_id, at: past ? starts : this.stamp(), kind: past ? 'note' : 'booked', text: `${b.title.trim()}, ${past ? `was due ${sayWhen(starts, zone)}. Nobody has said whether it happened` : sayWhen(starts, zone)}${b.anyway ? `. Booked anyway: ${b.anyway}` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
+        this.addEvent({ job_id: b.job_id, at: past ? starts : this.stamp(), kind: past ? 'note' : 'booked', text: `${b.title.trim()}, ${past ? `was due ${sayWhen(starts, zone)}. Nobody has said whether it happened` : sayWhen(starts, zone)}${b.anyway && why.length ? `. You were asked first, and said: "${b.anyway}"` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
         if (!past) for (const h of this.holds()) if (h.job_id === b.job_id) this.run('update holds set state = ? where id = ?', overlaps(h, starts, ends) ? 'taken' : 'released', h.id)
         this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', this.stamp(), b.job_id, past ? starts : this.stamp())
         const job = this.job(b.job_id)
