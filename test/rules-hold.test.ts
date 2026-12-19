@@ -139,6 +139,11 @@ test('open jobs come nearest interview first, then talking, then the best fit, t
   hunt.book({ title: 'Later', starts: '2026-03-09T11:00', minutes: 30, who: 'agent', job_id: later.id })
   hunt.log({ job_id: talking.id, kind: 'reply', text: 'Hello', who: 'agent' })
   assert.deepEqual(hunt.jobs({ tab: 'open', quietBefore: '2026-01-01T00:00:00.000Z' }).rows.map(j => j.company), ['Sooner', 'Later', 'Talking', 'Best', 'Worst', 'Waiting'])
+  const { hunt: two } = aHunt(), went = (company: string, at: string) => two.log({ job_id: two.saveJob({ company, role: 'Engineer' }, 'agent').job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent', at }).job
+  const first = went('First', '2026-02-20T17:00:00.000Z')
+  went('Second', '2026-02-24T17:00:00.000Z')
+  two.log({ job_id: first.id, kind: 'receipt', text: 'We got it', who: 'agent' })
+  assert.deepEqual(two.jobs({ tab: 'waiting', quietBefore: '2026-01-01T00:00:00.000Z' }).rows.map(j => j.company), ['Second', 'First'])
 })
 test('the person can say apply or skip without being asked, and take it back until it is sent', () => {
   const { hunt } = aHunt()

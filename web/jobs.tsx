@@ -4,21 +4,21 @@ import { clock, count, daysSince, FIT_NAME, go, type HuntEvent, type Insights, t
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
-function WaitBar({ sent, now, half, quiet }: { sent: string, now: string, half: number | null, quiet: number }) {
-  const day = Math.floor(daysSince(sent, now)), top = quiet * 1.2
-  return <span class="wait"><span class="track" aria-hidden="true"><i style={{ width: `${Math.min(1, day / top) * 100}%` }} />{half !== null && <b style={{ left: `${(half / top) * 100}%` }} />}<b style={{ left: `${(quiet / top) * 100}%` }} /></span><span class="words">Day {day}</span></span>
-}
-
 const TAB_NAMES: [Tab, string][] = [['open', 'Open'], ['saved', 'Saved'], ['waiting', 'Waiting'], ['talking', 'Talking'], ['interviewing', 'Interviewing'], ['offer', 'Offers'], ['quiet', 'Gone quiet'], ['rejected', 'They said no'], ['ended', 'Ended']]
 
-const GROUPS = ['Booked', 'Offers', 'In conversation', 'Worth applying to', 'Waiting to hear'] as const
+const WHERE = ['Booked', 'Offers', 'In conversation', 'Worth applying to']
+function waits(i: Insights): { name: string, about: string, has: (day: number) => boolean }[] {
+  const half = i.curve.half, end = `With no word by day ${i.quiet_after}, a job moves to Gone quiet.`
+  if (half === null) return [{ name: 'Waiting to hear', about: end, has: () => true }]
+  return [{ name: `Sent in the last ${half} days`, about: 'Still early. Half of your replies take longer than this.', has: d => d <= half }, { name: 'Sent before that', about: `Half of your replies had come by now. ${end}`, has: d => d > half }]
+}
 
 function About({ tab, i, counts }: { tab: string, i: Insights, counts: State['counts'] }) {
   if (tab === 'quiet' && counts.quiet > 0) return <p class="fine">No word for over {i.quiet_after} days. {i.quiet_is_measured ? 'Nine in ten of your replies had come by then, so most of these are a no that nobody sent.' : 'That\'s a guess until you have ten replies to go by.'} If one writes back, it moves out of here by itself.</p>
-  if (tab === 'waiting' && counts.waiting > 0) return <p class="fine">The bar is days since you applied. {i.curve.half !== null ? `The marks are day ${i.curve.half}, when half of your replies have come, and day ${i.quiet_after}, when nine in ten have.` : `The mark is day ${i.quiet_after}. It moves once you have ten replies to go by.`}</p>
   return null
 }
 
+const SLIM = new Set<Stage>(['applied', 'rejected', 'withdrawn', 'closed', 'skipped'])
 export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, open: number | null }) {
   const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(query.has('add')), [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
   useEffect(() => { if (query.has('add')) setAdding(true) }, [query.has('add')])
@@ -27,13 +27,14 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
   const { data, error } = useData<{ rows: Job[], total: number }>(path), i = useData<Insights>('/api/insights').data
   useEffect(() => setMore([]), [path])
   const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.has('tab') ? `?tab=${tab}` : '', asked = new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.map(j => j.id)))
-  const group = (j: Job): typeof GROUPS[number] => (next.has(j.id) ? 'Booked' : j.stage === 'offer' ? 'Offers' : j.stage === 'saved' ? 'Worth applying to' : j.stage === 'applied' ? 'Waiting to hear' : 'In conversation')
-  const parts: { name: string | null, rows: Job[] }[] = tab === 'open' && !text ? GROUPS.map(name => ({ name, rows: rows.filter(j => group(j) === name) })).filter(p => p.rows.length) : [{ name: null, rows }]
+  const group = (j: Job): string => (next.has(j.id) ? 'Booked' : j.stage === 'offer' ? 'Offers' : j.stage === 'saved' ? 'Worth applying to' : 'In conversation'), still = (j: Job) => j.stage === 'applied' && !next.has(j.id)
+  const split = !text && (tab === 'open' || tab === 'waiting'), parts: { name: string | null, about?: string, rows: Job[] }[] = split && i
+    ? [...WHERE.map(name => ({ name, rows: rows.filter(j => !still(j) && group(j) === name) })), ...waits(i).map(w => ({ name: w.name, about: w.about, rows: rows.filter(j => still(j) && w.has(Math.floor(daysSince(j.applied_at!, s.now)))) }))].filter(p => p.rows.length)
+    : [{ name: null, rows }]
   const state = (j: Job) => {
     const m = next.get(j.id)
     if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
-    if (j.stage === 'applied' && j.applied_at && i && tab !== 'quiet') return <WaitBar sent={j.applied_at} now={s.now} half={i.curve.half} quiet={i.quiet_after} />
-    return <>{asked.has(j.id) ? <span class="tag you">Question for you</span> : (text || tab === 'ended' || j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b> : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
+    return <>{asked.has(j.id) ? <span class="tag you">Question for you</span> : (text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b> : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
   return (
     <main>
@@ -43,10 +44,10 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
       {i && !text && <About tab={tab} i={i} counts={s.counts} />}
       <Problem>{error}</Problem>
       {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
-      {!data ? <Loading /> : rows.length === 0 ? <p class="mute">{text ? `Nothing matches "${text}".` : tab === 'open' ? 'Nothing is open yet. Your agent adds jobs as it finds them.' : 'Nothing here.'}</p> : (
-        parts.map(({ name, rows }) => <section class="jobs-part" key={name} aria-label={name ?? 'Jobs'}>{name && <h2>{name}</h2>}{name === 'Waiting to hear' && i && <About tab="waiting" i={i} counts={s.counts} />}<ul class="jobs">{rows.map(j => (
-          <li key={j.id}><a href={`#/jobs/${j.id}${tail}`}>
-            <span class="who"><b>{j.company}</b><span>{j.role}</span></span>
+      {!data || split && !i ? <Loading /> : rows.length === 0 ? <p class="mute">{text ? `Nothing matches "${text}".` : tab === 'open' ? 'Nothing is open yet. Your agent adds jobs as it finds them.' : 'Nothing here.'}</p> : (
+        parts.map(({ name, about, rows }) => <section class="jobs-part" key={name} aria-label={name ?? 'Jobs'}>{name && <h2>{name}</h2>}{about && <p class="fine">{about}</p>}<ul class="jobs">{rows.map(j => (
+          <li key={j.id}><a class={SLIM.has(j.stage) && !next.has(j.id) ? 'slim' : ''} href={`#/jobs/${j.id}${tail}`}>
+            <span class="who"><b>{j.company}</b> <span>{j.role}</span></span>
             <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && <Age j={j} now={s.now} />}</span>
             <span class="state">{state(j)}</span>
             {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
