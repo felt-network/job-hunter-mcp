@@ -98,19 +98,19 @@ function Ask({ j, n }: { j: Job, n: Need }) {
   )
 }
 function Gaps({ s }: { s: State }) {
-  const { run, busy, problem } = useAct(), [open, setOpen] = useState<string | null>(null), shown = s.gaps.slice(0, 4)
+  const { run, busy, problem } = useAct(), [open, setOpen] = useState<string | null>(null), shown = s.gaps.filter(g => g.jobs.length > 1).slice(0, 4)
   const say = (g: Gap, have: string | null) => { void run('have_it', { job_id: g.jobs[0]!.id, ask: g.ask, have }).then((r) => { if (r) setOpen(null) }) }
   if (shown.length === 0) return null
   return (
-    <section class="gaps" aria-labelledby="gaps"><h2 id="gaps">Do you have {shown.length === 1 ? 'this' : 'these'}?</h2><p class="fine">The jobs below ask for {shown.length === 1 ? 'it' : 'them'}, and nothing you've said covers {shown.length === 1 ? 'it' : 'them'}. Say it once, and it counts for every job.</p>
-      <ul>{shown.map(g => <li key={g.ask}><div><p><b>{g.ask}</b></p><p class="mute">{[...new Set(g.jobs.map(j => j.company))].join(', ')}{g.jobs.length > 1 && ` (${g.jobs.length} jobs)`}</p></div>
+    <section class="gaps" aria-labelledby="gaps"><h2 id="gaps">Do you have {shown.length === 1 ? 'this' : 'these'}?</h2><p class="fine">More than one of the jobs below asks for {shown.length === 1 ? 'it' : 'each of them'}, and nothing you've said covers {shown.length === 1 ? 'it' : 'them'}. Your answer counts for all of them.</p>
+      <ul>{shown.map(g => <li key={g.ask}><div><p><b>{g.ask}</b></p><p class="mute">{[...new Set(g.jobs.map(j => j.company))].join(', ')} ({g.jobs.length} jobs)</p></div>
         {open === g.ask ? <form class="row" onSubmit={(e) => { say(g, formData(e).have || 'Yes') }}><input name="have" aria-label={`About yours: ${g.ask}`} placeholder="Anything to add? You can leave it empty" autocomplete="off" /><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setOpen(null)}>Back</button></form>
           : <div class="row"><button disabled={busy} aria-label={`Yes, I have: ${g.ask}`} onClick={() => setOpen(g.ask)}>Yes</button><button disabled={busy} aria-label={`No, I don't have: ${g.ask}`} onClick={() => say(g, null)}>No</button></div>}</li>)}</ul><Problem>{problem}</Problem></section>
   )
 }
 function Missing({ j }: { j: Job }) {
   const gaps = needsOf(j).filter(n => n.must && !n.have).map(n => n.ask)
-  return j.needs ? <p class={gaps.length ? 'missing' : 'fine'}>{gaps.length ? <><b>Missing:</b> {gaps.join('; ')}</> : 'You have everything they require.'}</p> : null
+  return j.needs ? <p class={gaps.length ? 'missing' : 'fine'}>{gaps.length ? <><b>Missing:</b> {gaps.join('; ')}. <a href={`#/jobs/${j.id}`} aria-label={`I do have ${gaps.length === 1 ? 'this' : 'some of these'}, for ${j.company}`}>I do have {gaps.length === 1 ? 'this' : 'some of these'}</a></> : 'You have everything they require.'}</p> : null
 }
 function Match({ j }: { j: Job }) {
   const needs = needsOf(j), gaps = needs.filter(n => !n.have).sort((a, b) => Number(b.must) - Number(a.must)), met = needs.filter(n => n.have)
