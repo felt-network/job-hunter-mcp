@@ -283,3 +283,13 @@ test('a live conversation with nothing saved about what they ask for is named, a
   assert.doesNotMatch((await say('today')).text, /#\d+ Acme[^\n]*Next up there/)
   assert.match((await say('book', { id: m.id })).text, /WHERE THEY MATCH[^]*Robots/)
 })
+test('a story told for one interview is there when the next one\'s notes are written', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id, next = hunt.saveJob({ company: 'Other', role: 'Welder' }, 'agent').job.id
+  const m = hunt.book({ title: 'Acme, call', starts: '2026-03-10T11:00', minutes: 30, who: 'agent', job_id: id })
+  assert.match((await say('book', { id: m.id, prep: 'Your stories:\n- The cracked frame two others gave up on\nAsk them:\n- Who trains new people?' })).text, /nowhere else[^]*- The cracked frame two others gave up on\nIf they/)
+  assert.doesNotMatch((await say('book', { id: m.id, link: 'https://x.test' })).text, /nowhere else/)
+  hunt.saveAnswer({ question: 'A repair I am proud of', answer: 'A cracked frame two others had given up on. '.repeat(4), said_by: 'you' })
+  assert.doesNotMatch((await say('book', { id: m.id, prep: 'Your stories:\n- The cracked frame two others had given up on' })).text, /nowhere else/)
+  const other = hunt.book({ title: 'Other, call', starts: '2026-03-11T11:00', minutes: 30, who: 'agent', job_id: next })
+  assert.match((await say('book', { id: other.id })).text, /ALREADY WORKED OUT[^]*A repair I am proud of: A cracked frame/)
+})

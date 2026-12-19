@@ -1,13 +1,13 @@
 import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { missingBasics } from './basics.ts'
+import { missingBasics, basicRank } from './basics.ts'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches, textRead } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { fold, ageOf, catches, likeness, postingKey, postingOf, ownLines } from './text.ts'
+import { fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
@@ -28,6 +28,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
 const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have)'}: ${n.have ?? 'NOTHING SAVED COVERS IT'}`
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
+const WORKED_OUT = 60
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
 export type Context = { hunt: Hunt, sync: CalendarSync, who: string, dashboard: () => string | null, get?: typeof fetch }
@@ -298,6 +299,14 @@ export function hunterServer(c: Context): McpServer {
     return `${hunt.hoursUnsaid() ? `NOBODY HAS SAID ${hunt.hoursUnsaid()}. Those days are left out. Ask, and save it with rules.\n\n` : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
+const unkept = (prep: string): string => {
+    const told: string[] = [], known = [hunt.resume()?.text ?? '', ...hunt.answers().map(a => `${a.question} ${a.answer}`)]
+    let inStories = false
+    for (const l of prep.split('\n').map(x => x.trim()).filter(Boolean)) { if (/^[^.?!]{2,80}:$/.test(l)) inStories = /\bstor(y|ies)\b/i.test(l); else if (inStories) told.push(l.replace(/^[-*•]\s+/, '')) }
+    const lost = told.filter(l => !known.some(k => partOf(k, l)))
+    return lost.length ? `\nONE MORE THING. These are in this one\'s notes and nowhere else, so the next company\'s notes won\'t have them:\n${list(lost, '')}\nIf they came from the person, save each story now with answers, from person, the whole of it, their words with the spelling fixed and nothing added, with a question like "A repair I\'m proud of".` : ''
+  }
+  const toldBefore = (): string | null => { const long = hunt.answers().filter(a => !a.private && a.answer.length > WORKED_OUT && basicRank(a.question) === Infinity); return long.length ? `STORIES AND ANSWERS THEY\'VE ALREADY WORKED OUT. Use these before you write new ones:\n${list(long.map(a => `${a.question}: ${a.answer}`), '')}` : null }
   type Talk = Pick<Meeting, 'id' | 'job_id' | 'prep' | 'own' | 'with_whom'> & { line: string, save: string }
   const talk = (m: Meeting): Talk => ({ ...m, line: meetingLine(m, zone()), save: `id ${m.id}` })
   const askedBefore = (m: Pick<Meeting, 'id' | 'job_id'>): string | null => {
@@ -313,7 +322,7 @@ export function hunterServer(c: Context): McpServer {
       if (l?.text) { rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
     }
     return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
-      m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m),
+      m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m), toldBefore(),
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
       titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
@@ -330,7 +339,7 @@ export function hunterServer(c: Context): McpServer {
     if (a.task !== undefined) {
       const t = hunt.openTasks().find(x => x.id === a.task)
       if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
-      if (a.prep) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".` }
+      if (a.prep) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".${unkept(a.prep)}` }
       return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, own: t.own, with_whom: 'nobody live, as far as is known', line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
     }
     if (a.id === undefined) {
@@ -349,7 +358,7 @@ export function hunterServer(c: Context): McpServer {
     if (Object.keys(change).length === 0 && !said) return notesFrom(talk(hunt.meeting(id)))
     if (change.starts || change.minutes) yes(said)
     const m = hunt.changeMeeting(id, { ...change, ...(said ? { anyway: said } : {}), who })
-    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}`
+    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${change.prep ? unkept(change.prep) : ''}`
   })
 
   tool('calendar', 'Calendar link', 'The link to the person\'s own calendar. op status: what is connected. op sync: read and write it now. The rest are for when you keep it in step with your own calendar tool: op use_mine turns that on, op todo lists the events to create, change or delete, op done reports an event you made, op busy tells me what else is on their calendar so free times are right.', {
@@ -420,9 +429,10 @@ export function hunterServer(c: Context): McpServer {
 
   const prompt = (name: string, title: string, description: string, words: string) => server.registerPrompt(name, { title, description }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: words } }] }))
   prompt('set_up', 'Set up my job hunt', 'A short talk about what you want and what your agent may do', 'Set up my job hunt. Start with the today tool, then ask me what it says to ask, a few questions at a time. If you can see my resume, read it first and don\'t ask me what it already answers.')
+  prompt('practice', 'Practice an interview', 'Your agent asks what they\'re likely to ask, one question at a time', 'Practice my next interview with me. Start with the today tool, then call book with that interview\'s id to see what they\'re likely to ask. Play the interviewer: one question at a time, the hard ones too, and wait for my answer. After each one, tell me honestly what worked and what to cut, and never put in anything I haven\'t told you. When I stop, put what we worked out in my notes for it, and save my stories with answers.')
   prompt('daily', 'Run today\'s job hunt', 'The daily routine, from people waiting to new postings', 'Run my job hunt for today. Start with the today tool and do what it lists, people first. If you can read my email, log every new reply, rejection and receipt against its job. Then scan for new postings, read the good ones whole, and save the ones that fit. Check each one before applying, and follow the rules on what you may do without asking me. Finish with three or four lines: what went out, who wrote, what is booked, and what you need from me.')
 
   return server
 }
 
-export const VERSION = '0.29.0'
+export const VERSION = '0.30.0'

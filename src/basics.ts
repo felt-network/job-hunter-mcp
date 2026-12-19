@@ -76,3 +76,4 @@ export function zoneDoubt(zone: string, saved: Saved[], now: Date): { place: str
   const kept = KEEPS.filter(([, states]) => code && states.toLowerCase().split(' ').includes(code)).map(([z]) => z), later = new Date(now.getTime() + 182 * 86_400_000), reads = (z: string) => [now, later].map(t => `${localDate(t, z)} ${localTime(t, z)}`).join()
   return kept.length === 0 || kept.some(z => reads(z) === reads(zone)) ? null : { place, zone: kept[0]! }
 }
+export const STORY = 120

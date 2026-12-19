@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks'
-import { basicRank } from '../src/basics.ts'
+import { basicRank, STORY } from '../src/basics.ts'
 import { type Answer, monthDay, type Resume, useAct, useData } from './lib.ts'
 import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 
-const APPROVED = 'a draft you approved', LONG = 160
+const APPROVED = 'a draft you approved'
 const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : `From ${a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
 function Row({ a, unsure }: { a: Answer, unsure?: boolean }) {
   const [changing, setChanging] = useState(false), [shown, setShown] = useState(false), { run, busy, problem } = useAct()
@@ -11,7 +11,7 @@ function Row({ a, unsure }: { a: Answer, unsure?: boolean }) {
   return (
     <li class={changing ? 'open' : ''}>
       <h3>{a.question}</h3>
-      {changing ? <form onSubmit={(e) => { const d = formData(e); save(d.answer!, d.private === 'on') }}><Area label="Your answer" name="answer" defaultValue={a.answer} required rows={a.answer.length > LONG ? 7 : 2} /><label class="tick"><input type="checkbox" name="private" defaultChecked={a.private === 1} /> Keep it out of lists</label><p class="fine">{whose(a)}</p><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('forget_answer', { id: a.id }) }}>Forget it</button><button type="button" class="plain" onClick={() => setChanging(false)}>Back</button></div></form>
+      {changing ? <form onSubmit={(e) => { const d = formData(e); save(d.answer!, d.private === 'on') }}><Area label="Your answer" name="answer" defaultValue={a.answer} required rows={a.answer.length > STORY ? 7 : 2} /><label class="tick"><input type="checkbox" name="private" defaultChecked={a.private === 1} /> Keep it out of lists</label><p class="fine">{whose(a)}</p><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('forget_answer', { id: a.id }) }}>Forget it</button><button type="button" class="plain" onClick={() => setChanging(false)}>Back</button></div></form>
         : <><div class="said"><p>{a.private && !shown ? <button class="link" onClick={() => setShown(true)}>Hidden. Show it</button> : a.answer}</p>{unsure && <p class="fine">{whose(a)}</p>}</div>
           <div class="do">{unsure && <button class="small" disabled={busy} onClick={() => save(a.answer, a.private === 1)}>That's right</button>}<button class="link" aria-label={`Change: ${a.question}`} onClick={() => setChanging(true)}>Change</button></div></>}
       <Problem>{problem}</Problem>
@@ -63,8 +63,8 @@ export function Answers() {
       {!data ? <Loading /> : data.answers.length === 0 ? <p class="mute">The rest shows up here as you answer your agent's questions.</p> : <><input type="search" class="search" aria-label="Search your answers" placeholder="Search your answers" value={text} onInput={e => setText(e.currentTarget.value)} />{rows!.length === 0 && <p class="mute">No answer has that in it.</p>}
         <Group name={unsure.length === 1 ? 'Your agent filled this one in. Is it right?' : 'Your agent filled these in. Are they right?'} rows={unsure} unsure />
         <Group name="On nearly every form" rows={yours.filter(a => rank(a) < Infinity).sort((a, b) => rank(a) - rank(b))} />
-        <Group name="Asked now and then" rows={yours.filter(a => rank(a) === Infinity && a.answer.length <= LONG)} />
-        <Group name="Stories and longer answers" rows={yours.filter(a => rank(a) === Infinity && a.answer.length > LONG)} /></>}
+        <Group name="Asked now and then" rows={yours.filter(a => rank(a) === Infinity && a.answer.length <= STORY)} />
+        <Group name="Stories and longer answers" rows={yours.filter(a => rank(a) === Infinity && a.answer.length > STORY)} /></>}
     </main>
   )
 }
