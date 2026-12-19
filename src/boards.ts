@@ -7,7 +7,7 @@ export type FormQuestion = { question: string, required: boolean, kind: string, 
 export type Form = { title: string, questions: FormQuestion[], ai_lines: string[], open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
-const ATS: Ats[] = ['ashby', 'greenhouse', 'lever', 'workable']
+const ATS: Ats[] = ['ashby', 'greenhouse', 'workable', 'lever']
 const tidy = (slug: string) => slug.replace(/[-_.]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
 async function json(get: Fetch, url: string, init: RequestInit = {}): Promise<any | null> {
@@ -18,6 +18,13 @@ async function json(get: Fetch, url: string, init: RequestInit = {}): Promise<an
 }
 
 const enc = encodeURIComponent
+const LEVER_GAP = 1000
+let leverFree = 0
+async function leverTurn(): Promise<void> {
+  const wait = leverFree - Date.now()
+  leverFree = Math.max(Date.now(), leverFree) + LEVER_GAP
+  if (wait > 0) await new Promise(r => setTimeout(r, wait))
+}
 
 export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Listing[] | null> {
   if (ats === 'ashby') {
@@ -37,6 +44,7 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
     })
   }
   if (ats === 'lever') {
+    await leverTurn()
     const d = await json(get, `https://api.lever.co/v0/postings/${enc(board)}?mode=json`)
     if (d === null) return null
     return d.map((j: any): Listing => ({
@@ -50,6 +58,16 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
   return d.jobs.map((j: any): Listing => ({
     key: `workable:${j.shortcode}`, company: d.name ?? tidy(board), role: j.title.trim(), url: `https://apply.workable.com/${board}/j/${j.shortcode}/`, place: [j.city, j.state, j.country].filter(Boolean).join(', '), remote: j.telecommuting ?? null, posted: j.published_on ? `${j.published_on}T00:00:00.000Z` : null, pay: null, text: null,
   }))
+}
+
+export type Search = { title: string, place: string | null, links: { site: string, url: string }[] }
+export function searches(hunt: Hunt): Search[] {
+  const { titles, places, remote } = hunt.rules(), far = remote === 'only', near = places.find(p => !NOT_ENGLISH_REMOTE.test(p)) ?? null, place = far ? 'remote' : near
+  if (boards(hunt).length > 0 && pages(hunt).length === 0) return []
+  return titles.slice(0, 3).map(title => ({ title, place, links: [
+    { site: 'LinkedIn', url: `https://www.linkedin.com/jobs/search/?${new URLSearchParams({ keywords: title, ...(near ? { location: near } : {}), ...(far ? { f_WT: '2' } : {}), f_TPR: 'r604800' })}` },
+    { site: 'Indeed', url: `https://www.indeed.com/jobs?${new URLSearchParams({ q: title, ...(place ? { l: place } : {}), fromage: '7' })}` },
+  ] }))
 }
 
 export type Page = { id: number, company: string, url: string, added_at: string, looked_at: string | null }

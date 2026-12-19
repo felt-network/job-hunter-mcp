@@ -20,12 +20,13 @@ function About({ tab, i, counts }: { tab: string, i: Insights, counts: State['co
 }
 
 export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, open: number | null }) {
-  const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(false), [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
+  const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(query.has('add')), [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
+  useEffect(() => { if (query.has('add')) setAdding(true) }, [query.has('add')])
   useEffect(() => { const t = setTimeout(() => setText(typed), 180); return () => clearTimeout(t) }, [typed])
   const path = `/api/jobs?${new URLSearchParams(text ? { text } : { tab })}`
   const { data, error } = useData<{ rows: Job[], total: number }>(path), i = useData<Insights>('/api/insights').data
   useEffect(() => setMore([]), [path])
-  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.size ? `?${query}` : '', asked = new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.map(j => j.id)))
+  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.has('tab') ? `?tab=${tab}` : '', asked = new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.map(j => j.id)))
   const group = (j: Job): typeof GROUPS[number] => (next.has(j.id) ? 'Booked' : j.stage === 'offer' ? 'Offers' : j.stage === 'saved' ? 'Worth applying to' : j.stage === 'applied' ? 'Waiting to hear' : 'Talking')
   const parts: { name: string | null, rows: Job[] }[] = tab === 'open' && !text ? GROUPS.map(name => ({ name, rows: rows.filter(j => group(j) === name) })).filter(p => p.rows.length) : [{ name: null, rows }]
   const state = (j: Job) => {
@@ -53,7 +54,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
       )}
       {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
       {open !== null && <JobSheet id={open} s={s} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
-      {adding && <AddJob onClose={() => setAdding(false)} />}
+      {adding && <AddJob onClose={() => { setAdding(false); if (query.has('add')) go('/jobs') }} />}
     </main>
   )
 }

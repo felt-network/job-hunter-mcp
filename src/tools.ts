@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, rememberPosted, scan, searches } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
@@ -44,6 +44,8 @@ const listing = (l: Listing & { known?: string | null }, zone: string, full: boo
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
 const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
 
+const toSearch = (hunt: Hunt): string[] => { const all = searches(hunt); return all.length ? [`SEARCHES FOR THE PERSON TO OPEN. LinkedIn and Indeed don't allow programs, so don't open these yourself, even with a browser. They're on the dashboard too. Ask them to paste you anything that looks right:\n${list(all.flatMap(q => q.links.map(l => `${q.title}${q.place ? `, ${q.place}` : ''}, ${l.site}, this week: ${l.url}`)), '')}`] : [] }
+
 export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
@@ -72,6 +74,7 @@ export function todayText(c: Context): string {
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}`))
   const due = pagesDue(hunt)
   if (due.length) out.push(byHand(due))
+  out.push(...toSearch(hunt))
   const quiet = insights(hunt).quiet_after, n = hunt.tabCounts(quietBefore(now, quiet))
   out.push(`THE HUNT: ${n.saved} saved, ${n.waiting} applied and waiting, ${n.talking} talking, ${n.interviewing} interviewing, ${n.offer} offers. ${n.quiet} have gone quiet: no word for over ${quiet} days.`)
   if (rules.agent_applies === 'never') out.push('THEY SEND APPLICATIONS THEMSELVES. You find, check and prepare, and they press Submit. When they say one went out, log_event applied with their words.')
@@ -301,8 +304,8 @@ export function hunterServer(c: Context): McpServer {
       return out.join('\n\n')
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
-    const due = pagesDue(hunt), hand = due.length ? [byHand(due)] : []
-    if (boards(hunt).length === 0) return [...out, ...hand, ...(pages(hunt).length ? [] : ['No boards are being followed yet. Add companies by name, or the starter list on the dashboard\'s Setup page.'])].join('\n\n')
+    const due = pagesDue(hunt), hand = [...(due.length ? [byHand(due)] : []), ...toSearch(hunt)]
+    if (boards(hunt).length === 0) return [...out, ...hand, ...(pages(hunt).length ? [] : ['No boards are being followed yet. Add companies by name. If they want tech work, Setup on the dashboard has a starter list of tech companies. For any other work, the searches here and the careers pages of big local employers will find more.'])].join('\n\n')
     if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
     const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length} to look at.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)

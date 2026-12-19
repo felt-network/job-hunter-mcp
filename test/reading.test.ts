@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, fits, lookedAt, pages, pagesDue, readForm, readPosting, scan } from '../src/boards.ts'
+import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches } from '../src/boards.ts'
 import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
 import { ageOf, aiLines, boardOf, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
@@ -129,4 +129,18 @@ test('a job keeps the day it was first posted, from the scan or from a later one
   const { job: late } = hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: url(1) }, 'agent')
   assert.deepEqual([ageOf(late.posted!, hunt.now()), ageOf(hunt.job(early.id).posted!, hunt.now()).old], [{ days: 214, words: '7 months', old: true }, false])
   assert.deepEqual([0.2, 1, 13, 14, 59, 60, 900].map(d => ageOf(new Date(hunt.now().getTime() - d * 86_400_000).toISOString(), hunt.now()).words), ['a day', '1 day', '13 days', '2 weeks', '8 weeks', '2 months', '2 years'])
+})
+test('someone whose employers have no readable board gets searches to open, for their titles and town', () => {
+  const { hunt } = aHunt(), links = () => searches(hunt).map(q => [q.title, q.place, ...q.links.map(l => Object.fromEntries(new URL(l.url).searchParams))])
+  hunt.setRules({ titles: ['Forklift Operator'], places: ['Remote', 'Memphis, TN'], remote: 'any' })
+  assert.deepEqual(links(), [['Forklift Operator', 'Memphis, TN', { keywords: 'Forklift Operator', location: 'Memphis, TN', f_TPR: 'r604800' }, { q: 'Forklift Operator', l: 'Memphis, TN', fromage: '7' }]])
+  hunt.setRules({ places: ['United States'], remote: 'only' })
+  assert.deepEqual(links(), [['Forklift Operator', 'remote', { keywords: 'Forklift Operator', location: 'United States', f_WT: '2', f_TPR: 'r604800' }, { q: 'Forklift Operator', l: 'remote', fromage: '7' }]])
+  hunt.db.prepare("insert into boards (ats, board, added_at) values ('ashby', 'acme', '2026-03-01')").run()
+  assert.deepEqual(links(), [])
+})
+test('Lever is asked no more than once a second', async () => {
+  const at: number[] = [], get = (async () => { at.push(Date.now()); return new Response('[]') }) as typeof fetch
+  await Promise.all([readBoard(get, 'lever', 'a'), readBoard(get, 'lever', 'b')])
+  assert.ok(at[1]! - at[0]! >= 990, `${at[1]! - at[0]!} ms apart`)
 })

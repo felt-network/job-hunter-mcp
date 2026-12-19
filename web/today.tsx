@@ -129,10 +129,10 @@ function Waiting({ s }: { s: State }) {
 
 function ByHand({ s }: { s: State }) {
   const { run, busy, problem } = useAct()
-  if (s.pages_due.length === 0) return null
+  if (s.pages_due.length + s.searches.length === 0) return null
   return (
-    <section aria-labelledby="byhand"><h2 id="byhand">Careers pages to look at</h2><p class="fine">These sites only open for people. Found something? <a href="#/jobs">Add it in Jobs</a>.</p>
-      <ul class="then">{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem></section>
+    <section aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">These sites only open for people, so your agent can't. Found something? <a href="#/jobs?add">Add it</a>.</p>
+      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem></section>
   )
 }
 
