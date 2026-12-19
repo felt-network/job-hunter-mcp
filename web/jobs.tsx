@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
 import { byDay, clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
+import { Match, needsOf } from './match.tsx'
 import { NewMeeting } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
 
@@ -82,20 +83,11 @@ function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
 }
 
 type Need = { ask: string, have: string | null, must: boolean, fresh?: boolean }
-const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
 const changed = (j: Job): boolean => j.fit !== null && j.stage === 'saved' && needsOf(j).some(n => n.fresh)
 function Verdict({ j, brief }: { j: Job, brief?: boolean }) {
   if (!j.fit && !j.fit_why) return null
   if (changed(j)) return <><p><b>{FIT_NAME[j.fit!]}, before your change.</b> {j.fit_why}</p>{!brief && <p class="fine">Your agent judges it again next time it runs.</p>}</>
   return <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>
-}
-function Ask({ j, n }: { j: Job, n: Need }) {
-  const { run, busy, problem } = useAct(), [open, setOpen] = useState(false), say = (have: string | null) => { void run('have_it', { job_id: j.id, ask: n.ask, have }).then((r) => { if (r) setOpen(false) }) }
-  return (
-    <li class={n.have ? '' : n.must ? 'gap must' : 'gap'}><p><b>{n.ask}</b>{!n.have && !n.must && <span class="mute"> (nice to have)</span>}</p>
-      {open ? <form class="row" onSubmit={(e) => { say(formData(e).have!) }}><input name="have" aria-label={`What you have for: ${n.ask}`} placeholder="In a few words" defaultValue={n.have ?? ''} required autocomplete="off" /><button class="ink" disabled={busy}>Save</button>{n.have && <button type="button" disabled={busy} onClick={() => say(null)}>I don't have this</button>}<button type="button" class="plain" onClick={() => setOpen(false)}>Back</button></form>
-        : n.have ? <p>{n.have} <button class="link quiet" aria-label={`Change what you have for: ${n.ask}`} onClick={() => setOpen(true)}>Change</button></p> : <button class="link" onClick={() => setOpen(true)}>I do have this</button>}<Problem>{problem}</Problem></li>
-  )
 }
 function Gaps({ s }: { s: State }) {
   const { run, busy, problem } = useAct(), [open, setOpen] = useState<string | null>(null), shown = s.gaps.filter(g => g.jobs.length > 1).slice(0, 4)
@@ -111,16 +103,6 @@ function Gaps({ s }: { s: State }) {
 function Missing({ j }: { j: Job }) {
   const gaps = needsOf(j).filter(n => n.must && !n.have).map(n => n.ask)
   return j.needs ? <p class={gaps.length ? 'missing' : 'fine'}>{gaps.length ? <><b>Missing:</b> {gaps.join('; ')}. <a href={`#/jobs/${j.id}`} aria-label={`I do have ${gaps.length === 1 ? 'this' : 'some of these'}, for ${j.company}`}>I do have {gaps.length === 1 ? 'this' : 'some of these'}</a></> : 'You have everything they require.'}</p> : null
-}
-function Match({ j }: { j: Job }) {
-  const needs = needsOf(j), gaps = needs.filter(n => !n.have).sort((a, b) => Number(b.must) - Number(a.must)), met = needs.filter(n => n.have)
-  if (needs.length === 0) return null
-  return (
-    <div class="match">
-      {gaps.length > 0 && <><h4>Nothing you've said covers</h4><ul>{gaps.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></>}
-      {met.length > 0 && <><h4>You have</h4><ul>{met.map(n => <Ask key={n.ask} j={j} n={n} />)}</ul></>}
-    </div>
-  )
 }
 
 export function ToDecide({ s }: { s: State }) {

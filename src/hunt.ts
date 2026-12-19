@@ -283,6 +283,11 @@ export class Hunt {
     if (day < localDate(new Date(since), this.rules().time_zone)) throw new Refusal(`They can't have promised an answer by ${day}, which is before they said it.`)
     this.run('update jobs set hear_by = ? where id = ?', day, this.job(jobId).id)
   }
+  knowNothing(): { job: Job, starts: string | null }[] {
+    const next = new Map(this.meetings(this.stamp(), '2100-01-01T00:00:00.000Z').filter(m => m.state === 'booked').toReversed().map(m => [m.job_id, m.starts]))
+    return this.all<Job>(`select * from jobs where needs is null and stage in ('talking', 'interviewing', 'offer') order by last_at desc`)
+      .map(job => ({ job, starts: next.get(job.id) ?? null })).sort((a, b) => (a.starts ?? '9').localeCompare(b.starts ?? '9'))
+  }
   brokenWord(): { job: Job, person: string | null }[] {
     const ours = new Set([...this.openAsks().filter(a => a.kind === 'reply').flatMap(a => a.jobs.map(j => j.id)), ...this.repliesToSend().map(r => r.job.id), ...this.toNudge().map(n => n.job.id), ...this.upcomingJobs()])
     return this.all<Job>(`select * from jobs where hear_by < ? and stage in ('applied', 'talking', 'interviewing', 'offer') order by hear_by`, this.today())

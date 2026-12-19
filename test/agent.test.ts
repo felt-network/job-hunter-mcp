@@ -268,3 +268,18 @@ test('an application is doubted only when neither the page nor an email says it 
   assert.deepEqual(hunt.unconfirmed().map(j => j.company), ['Neither'])
   assert.match((await say('today')).text, /Neither, Welder.*the page showed: "The form closed"/)
 })
+test('a live conversation with nothing saved about what they ask for is named, and its posting is fetched when the notes are asked for', async () => {
+  const { hunt, say } = await anAgent({ 'boards/acme': { jobs: [{ id: 7, title: 'Sr. Agentic Welder', absolute_url: 'https://job-boards.greenhouse.io/acme/jobs/7', content: '&lt;p&gt;Steer three robots at once&lt;/p&gt;', location: { name: 'Remote' } }] } })
+  const put = (company: string, url?: string) => importData(hunt, { jobs: [{ company, role: 'Senior Welder', stage: 'interviewing', ...(url ? { url } : {}) }] })
+  put('Bolt'); put('Acme', 'https://job-boards.greenhouse.io/acme/jobs/7')
+  const id = hunt.allJobs().find(j => j.company === 'Acme')!.id, m = hunt.book({ title: 'Acme, robot interview', starts: '2026-03-05T11:00', minutes: 60, who: 'agent', job_id: id })
+  const { text } = await say('today')
+  assert.match(text, /NOTHING SAVED SAYS WHAT THEY ASK FOR[^]*Acme, Senior Welder[^\n]*They talk Thu, Mar 5[^]*Bolt/)
+  const notes = (await say('book', { id: m.id })).text
+  assert.match(notes, /CALLED "Sr\. Agentic Welder" NOW/)
+  assert.match(notes, /NOTHING SAVED SAYS WHAT THEY ASK FOR/)
+  assert.match(hunt.job(id).description!, /Steer three robots/)
+  await say('save_jobs', { jobs: [{ id, role: 'Sr. Agentic Welder', needs: [{ ask: 'Robots', have: null, must: true }] }] })
+  assert.doesNotMatch((await say('today')).text, /#\d+ Acme[^\n]*They talk/)
+  assert.match((await say('book', { id: m.id })).text, /WHERE THEY MATCH[^]*Robots/)
+})

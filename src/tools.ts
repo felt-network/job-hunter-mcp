@@ -6,7 +6,7 @@ import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { ageOf, catches, likeness, postingKey, postingOf } from './text.ts'
+import { fold, ageOf, catches, likeness, postingKey, postingOf } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
@@ -68,6 +68,8 @@ export function todayText(c: Context): string {
   part(`THE PERSON WANTS THESE PEOPLE NUDGED, once each. They went silent mid-conversation. Two or three plain lines that pick up where it stopped and ask one thing that's easy to answer. ${rules.agent_replies === 'asks' ? 'Put it to the person with ask_person, approve_reply' : 'Send it, then log_event follow_up'}:`, hunt.toNudge().map(n => `#${n.job.id} ${n.job.company}, ${n.job.role}: last word ${sayDay(n.job.last_at, zone)}${n.person ? `, with ${n.person}` : ''}. find_jobs with the id has what was said`))
   part('THEY SAID THEY\'D ANSWER BY NOW, AND NOTHING IS LOGGED. Look in the mailbox first. If nothing came, tell the person and offer to write one short, friendly note that asks where things stand. They can also press Nudge on the dashboard:', hunt.brokenWord().map(b => `${jobLine(b.job, zone)}${b.person ? `, with ${b.person}` : ''}`))
   part('HOW DID THESE GO? Ask them, and ask what questions came up. Then use book with went and asked: the notes for the next one are written from it:', hunt.unfinishedMeetings().map(m => meetingLine(m, zone)))
+  const blind = hunt.knowNothing()
+  part('IN CONVERSATION, AND NOTHING SAVED SAYS WHAT THEY ASK FOR, the soonest interview first. For the first few: book with a meeting\'s id, or scan_boards read with the link, gets the posting if it can be read; otherwise it\'s on the company\'s site or in the recruiter\'s email. Read it whole, then save_jobs with the id, description and needs:', blind.slice(0, 5).map(b => `${jobLine(b.job, zone)}${b.starts ? `. They talk ${sayWhen(b.starts, zone)}` : ''}${b.job.url ? `, ${b.job.url}` : '. No link saved either'}`))
   const soon = hunt.meetings(now.toISOString(), new Date(now.getTime() + 7 * 86_400_000).toISOString()).filter(m => m.state === 'booked')
   part('COMING UP:', soon.map(m => `${meetingLine(m, zone)}${m.link ? '' : '. NO LINK OR PHONE YET: get one'}${m.prep ? '' : '. NO NOTES YET: call book with this id alone to get what to write them from, then save them as prep'}`))
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
@@ -299,13 +301,20 @@ export function hunterServer(c: Context): McpServer {
     return [before.length ? `EARLIER ROUNDS HERE. Build on these, don't repeat them:\n${list(before.map(x => `${meetingLine(x, z0)}: ${x.outcome ?? ''}${x.asked ? `\n  They asked: ${x.asked}` : ''}`), '')}` : null,
       elsewhere.length ? `WHAT OTHERS HAVE ASKED THEM. The same questions come up again, the ones they found hard above all:\n${list(elsewhere.map(x => `${x.company}: ${x.asked}`), '')}` : null].filter(Boolean).join('\n\n') || null
   }
-  const notesFrom = (m: Meeting): string => {
-    const job = m.job_id === null ? null : hunt.job(m.job_id), z0 = zone()
+  const notesFrom = async (m: Meeting): Promise<string> => {
+    let job = m.job_id === null ? null : hunt.job(m.job_id), titled: string | null = null
+    const z0 = zone()
+    if (job?.url && !job.description) {
+      const l = await readPosting(get, job.url).catch(() => null)
+      if (l?.text) { rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
+    }
     return [`WRITE THE NOTES FOR ${meetingLine(m, z0)} from this, then save them with book, id ${m.id}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
       m.prep ? `The notes so far:\n${m.prep}` : null, askedBefore(m),
       job ? `WHAT HAS BEEN SAID:\n${list(hunt.jobEvents(job.id).filter(e => e.kind === 'reply' || e.kind === 'answered' || e.kind === 'note').map(e => `${sayDay(e.at, z0)}${e.person ? `, ${e.person}` : ''}: ${clip(e.text, 300)}`), 'nothing yet')}` : null,
+      titled ? `THE POSTING IS CALLED "${titled}" NOW, and it's saved here as "${job!.role}". Check which one the interview is for before you write a word. save_jobs with id ${job!.id} changes it.` : null,
+      job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
       job?.needs ? `WHERE THEY MATCH. Expect questions about the gaps, so give each one an honest line:\n${list(needsOf(job).map(needLine), '')}` : null,
-      job?.description ? theirs(job.description) : job ? 'The posting\'s text isn\'t saved. Find it before you write.' : null].filter(Boolean).join('\n\n')
+      job?.description ? theirs(job.description) : job ? 'The posting\'s text isn\'t saved and can\'t be read from here. Find it on the company\'s site or in what the recruiter sent, and save it with save_jobs, description.' : null].filter(Boolean).join('\n\n')
   }
   tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. With id alone: everything to write the person\'s notes from. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
     id: z.number().int().optional().describe('An existing meeting'), job_id: z.number().int().optional(), title: z.string().optional().describe('Needed for a new one. Company first: "Acme, technical interview"'), starts: z.string().optional().describe('Needed for a new one. 2026-03-04T15:00 in the person\'s time zone, or with an offset if the other side named another zone'), minutes: z.number().int().min(5).max(600).optional().describe('30 if left out'),
@@ -321,7 +330,7 @@ export function hunterServer(c: Context): McpServer {
       const { id: _, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, title, starts, ...rest } = a
       yes(said)
       const m = hunt.book({ ...rest, ...(said ? { anyway: said } : {}), title, starts, minutes: a.minutes ?? 30, who })
-      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${notesFrom(m)}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}`
+      return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${!m.prep ? `\n\n${await notesFrom(m)}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}`
     }
     if (a.cancel) { yes(a.said); const m = hunt.cancelMeeting(a.id, a.cancel, who); return `Cancelled. ${await pushed(m)}` }
     if (a.went) { const m = hunt.finishMeeting(a.id, 'done', a.went, who, a.asked, a.hear_by); return `Noted. ${meetingLine(m, zone())}\n${a.asked ? '' : 'What did they ask? Find out while it is fresh: book with this id, went and asked again.\n'}If a thank-you note is owed, send it today and log it as answered.` }
@@ -406,4 +415,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.23.0'
+export const VERSION = '0.24.0'
