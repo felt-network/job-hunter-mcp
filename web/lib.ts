@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { Ask, Answer, Busy, Fit, Hold, HuntEvent, Job, Meeting, Stage, Tab, Task } from '../src/hunt.ts'
+import type { Ask, Answer, Resume, Busy, Fit, Hold, HuntEvent, Job, Meeting, Stage, Tab, Task } from '../src/hunt.ts'
 import type { Page, Search } from '../src/boards.ts'
 import type { Insights } from '../src/insights.ts'
 import type { Rules } from '../src/rules.ts'
 
-export type { Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
+export type { Resume, Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
 export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
 export type State = {
   now: string, version: string, demo: boolean, set_up: boolean, agent_seen: boolean, asked: { company: string, title: string, at: string, asked: string, job_id: number | null }[], mail_read: string | null, hours_guessed: boolean, zone_doubt: { place: string, zone: string } | null, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], to_send: (Ask & { job: Job })[], to_apply: number[], to_nudge: number[], to_decide: { rows: Job[], total: number }, owed: (HuntEvent & { job: Job })[], unsettled: (HuntEvent & { job: Job })[], tasks: (Task & { job: Job })[], unfinished: Meeting[],

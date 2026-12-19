@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { basicRank } from '../src/basics.ts'
-import { type Answer, monthDay, useAct, useData } from './lib.ts'
+import { type Answer, monthDay, type Resume, useAct, useData } from './lib.ts'
 import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 
 const APPROVED = 'a draft you approved', LONG = 160
@@ -22,6 +22,18 @@ function Group({ name, rows, unsure }: { name: string, rows: Answer[], unsure?: 
   return rows.length === 0 ? null : <section class={unsure ? 'unsure' : ''}><h2>{name}</h2><ul class="answer-list">{rows.map(a => <Row key={a.id} a={a} {...(unsure ? { unsure } : {})} />)}</ul></section>
 }
 
+function YourResume({ resume }: { resume: Resume | null }) {
+  const [mode, setMode] = useState<'shut' | 'read' | 'replace'>('shut'), { run, busy, problem } = useAct()
+  const form = <form onSubmit={(e) => { void run('save_resume', { text: formData(e).text }).then((r) => { if (r) setMode('shut') }) }}><Area label="The text of it" name="text" required rows={10} hint="Is it a PDF or a Word file? Give the file to your agent instead and say: save my resume." /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button>{resume && <button type="button" class="plain" onClick={() => setMode('shut')}>Back</button>}</div></form>
+  return (
+    <section class="resume"><h2>Your resume</h2>
+      <p>{resume ? `Your agent judges jobs and fills in forms from this. Saved ${monthDay(resume.at)}${resume.by === 'you' ? '' : ' by your agent'}, ${resume.text.split(/\s+/).length.toLocaleString()} words.` : 'Keep it here and your agent has it in every chat. It judges jobs and fills in forms from it.'}</p>
+      {!resume || mode === 'replace' ? form : <div class="row"><button onClick={() => setMode(mode === 'read' ? 'shut' : 'read')}>{mode === 'read' ? 'Close it' : 'Read it'}</button><button onClick={() => setMode('replace')}>Replace it</button></div>}
+      {resume && mode === 'read' && <div class="posting">{resume.text}</div>}
+    </section>
+  )
+}
+
 type Missing = { question: string, hint: string | null, private: boolean }
 function Every({ missing }: { missing: Missing[] }) {
   const { run, busy, problem } = useAct()
@@ -37,7 +49,7 @@ function Every({ missing }: { missing: Missing[] }) {
 const AUTO: Record<string, string> = { 'Full name': 'name', Email: 'email', Phone: 'tel', 'Street address': 'street-address', 'Zip code': 'postal-code', Country: 'country-name' }
 
 export function Answers() {
-  const { data, error } = useData<{ answers: Answer[], missing: Missing[] }>('/api/answers'), [text, setText] = useState(''), [adding, setAdding] = useState(false), { run, busy, problem } = useAct()
+  const { data, error } = useData<{ answers: Answer[], missing: Missing[], resume: Resume | null }>('/api/answers'), [text, setText] = useState(''), [adding, setAdding] = useState(false), { run, busy, problem } = useAct()
   const rows = data?.answers.filter(a => `${a.question} ${a.private ? '' : a.answer}`.toLowerCase().includes(text.toLowerCase()))
   const unsure = rows?.filter(a => a.said_by !== 'you' && a.said_by !== APPROVED) ?? [], yours = rows?.filter(a => !unsure.includes(a)) ?? [], rank = (a: Answer) => basicRank(a.question)
   return (
@@ -46,6 +58,7 @@ export function Answers() {
       <p class="lede">What you've told your agent about yourself. It fills in forms from here, word for word, and doesn't ask you the same thing twice. If something is wrong, change it here.</p>
       {adding && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('save_answer', { question: d.question, answer: d.answer, private: d.private === 'on' }).then((r) => { if (r) setAdding(false) }) }}><Field label="Question, the way forms ask it" name="question" required /><Area label="Your answer" name="answer" required rows={3} /><label class="tick"><input type="checkbox" name="private" /> Keep it out of lists, like a phone number or address</label><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
       <Problem>{error}</Problem>
+      {data && <YourResume resume={data.resume} />}
       {data && data.missing.length > 0 && <Every missing={data.missing} />}
       {!data ? <Loading /> : data.answers.length === 0 ? <p class="mute">The rest shows up here as you answer your agent's questions.</p> : <><input type="search" class="search" aria-label="Search your answers" placeholder="Search your answers" value={text} onInput={e => setText(e.currentTarget.value)} />{rows!.length === 0 && <p class="mute">No answer has that in it.</p>}
         <Group name={unsure.length === 1 ? 'Your agent filled this one in. Is it right?' : 'Your agent filled these in. Are they right?'} rows={unsure} unsure />

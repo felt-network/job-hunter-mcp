@@ -12,7 +12,7 @@ const jobShape = z.object({
   added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
   events: z.array(z.object({ at: iso, kind: z.enum(KINDS), text: z.string(), person: z.string().optional(), who: z.string().optional(), needs_reply: z.boolean().optional(), settled: z.boolean().optional(), source_ref: z.string().optional() })).optional(),
 })
-export const fileShape = z.object({ jobs: z.array(jobShape), answers: z.array(z.object({ question: z.string(), answer: z.string(), private: z.boolean().optional(), said_by: z.string().optional() })).optional() })
+export const fileShape = z.object({ jobs: z.array(jobShape), answers: z.array(z.object({ question: z.string(), answer: z.string(), private: z.boolean().optional(), said_by: z.string().optional() })).optional(), resume: z.object({ text: z.string(), at: iso, by: z.string() }).optional() })
 export type ImportFile = z.input<typeof fileShape>
 export type ImportReport = { made: number, already: number, answers: number, skipped: string[] }
 
@@ -40,6 +40,7 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import'): Import
       out.made++
     }
   })
+  if (d.resume && !hunt.resume()) hunt.saveResume(d.resume.text, d.resume.by, d.resume.at)
   for (const a of d.answers ?? []) { hunt.saveAnswer({ question: a.question, answer: a.answer, said_by: a.said_by ?? 'you', ...(a.private === undefined ? {} : { private: a.private }) }); out.answers++ }
   return out
 }
@@ -135,6 +136,7 @@ export function exportJson(hunt: Hunt): ImportFile {
       events: hunt.jobEvents(j.id).map(e => ({ at: e.at, kind: e.kind, text: e.text, person: opt(e.person), who: e.who, needs_reply: e.needs_reply === 1 && e.answered_at === null, settled: e.kind === 'reply' && e.answered_at !== null ? true : undefined, source_ref: opt(e.source_ref) })),
     })),
     answers: hunt.answers().map(a => ({ question: a.question, answer: a.answer, private: a.private === 1, said_by: a.said_by })),
+    resume: opt(hunt.resume()),
   }
 }
 export const isOpen = (s: Stage): boolean => (OPEN_STAGES as readonly string[]).includes(s)

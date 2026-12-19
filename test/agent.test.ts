@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { basicRank } from '../src/basics.ts'
+import { exportJson, importData } from '../src/import.ts'
 import { needsOf } from '../src/hunt.ts'
 import { hunterServer } from '../src/tools.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
@@ -226,4 +227,16 @@ test('what the person says they don\'t have can\'t be claimed for them again', a
 test('answers sort by how often forms ask for them', () => {
   const asked = ['Portfolio link', 'What salary are you looking for?', 'Email', 'Full name']
   assert.deepEqual(asked.toSorted((a, b) => basicRank(a) - basicRank(b)), ['Full name', 'Email', 'What salary are you looking for?', 'Portfolio link'])
+})
+test('the resume is kept whole, told to every session, and not swapped for a rewrite', async () => {
+  const { hunt, say } = await anAgent(), cv = 'Rosa Delgado, welder. Bolt Steel, Ogden, 2019 to now: TIG and MIG, two night crews.'
+  assert.match((await say('today')).text, /THEIR RESUME ISN'T SAVED/)
+  await say('answers', { op: 'resume', answer: cv })
+  assert.match((await say('answers', { op: 'resume' })).text, /two night crews/)
+  assert.match((await say('today')).text, /THEIR RESUME is saved/)
+  assert.ok((await say('answers', { op: 'resume', answer: `${cv} Award-winning leader.` })).refused)
+  assert.equal(hunt.resume()?.text, cv)
+  const other = aHunt().hunt
+  importData(other, exportJson(hunt))
+  assert.deepEqual(other.resume(), hunt.resume())
 })

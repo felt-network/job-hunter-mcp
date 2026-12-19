@@ -35,6 +35,7 @@ export type HuntEvent = { id: number, job_id: number | null, at: string, logged_
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
+export type Resume = { text: string, at: string, by: string }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, asked: string | null,
@@ -109,6 +110,14 @@ export class Hunt {
   isSetUp(): boolean { return this.setting('rules') !== null }
   mailRead(): string | null { return this.setting('mail_read') }
   readMail(): void { this.set('mail_read', this.stamp()) }
+  resume(): Resume | null { const r = this.setting('resume'); return r === null ? null : JSON.parse(r) as Resume }
+  saveResume(text: string, by: string, at = this.stamp()): Resume {
+    const whole = text.trim()
+    if (whole.length < 40) throw new Refusal('That is too short to be a resume. Save the whole text, word for word.')
+    if (whole.length > 60_000) throw new Refusal('That is too long to be a resume. Save the text only, without the file around it.')
+    this.set('resume', JSON.stringify({ text: whole, at, by } satisfies Resume))
+    return this.resume()!
+  }
   agentSeen(): boolean { return this.setting('agent_seen') !== null }
   sawAgent(): void { if (!this.agentSeen()) this.set('agent_seen', this.now().toISOString()) }
   setRules(change: RulesChange): Rules {

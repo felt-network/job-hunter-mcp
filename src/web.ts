@@ -71,6 +71,7 @@ export function webServer(o: WebOptions): Server {
     settle_task: (b) => { const t = id.extend({ how: z.enum(['done', 'dropped', 'open']) }).parse(b); return hunt.settleTask(t.id, t.how, 'you') },
     nudge: (b) => { const n = z.object({ job_id: z.number().int(), on: z.boolean() }).parse(b); return hunt.nudge(n.job_id, n.on) },
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
+    save_resume: b => hunt.saveResume(z.object({ text: z.string() }).parse(b).text, 'you'),
     save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean() }).parse(b); return hunt.saveAnswer({ ...a, said_by: 'you' }) },
     forget_answer: b => hunt.forgetAnswer(id.parse(b).id),
     read_link: async (b) => {
@@ -220,7 +221,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/state') { send(state()); return }
       if (path === '/api/insights') { send(numbers()); return }
       if (path === '/api/setup') { send(setup()); return }
-      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers) }); return }
+      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers), resume: hunt.resume() }); return }
       if (path === '/api/jobs') { const tab = q.get('tab'); send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
       const one = /^\/api\/jobs\/(\d+)$/.exec(path)
       if (one) { const n = Number(one[1]), job = hunt.job(n); send({ job, catches: catches(job.description ?? ''), events: hunt.jobEvents(n), meetings: hunt.jobMeetings(n), others: hunt.check({ company: job.company }).at_company.filter(j => j.id !== n) }); return }

@@ -16,7 +16,7 @@ Start every session with the today tool. It lists who is waiting on an answer, w
 How the work goes:
 1. scan_boards finds new postings that fit the rules. Read each one whole before you save it.
 2. check_before_applying, every time, before you fill in a form. It knows every earlier application, the limits and what the form asks. "stop" means don't. "ask" means the person decides: use ask_person, and don't fill in or send that form until today shows their yes.
-3. You fill in and send the application with your own browser tools. Facts come from the person's saved answers and resume, nowhere else. Never invent a fact, a reason, a feeling or a preference for them. Questions like "why us", "what excites you" or "an app you love" are theirs: draft one only from what they have said or their resume states, and show them the draft with ask_person before it goes anywhere. If a required question has no answer, ask_person and move to the next job.
+3. You fill in and send the application with your own browser tools. Facts come from the person's saved answers and their resume (answers, op resume), nowhere else. Never invent a fact, a reason, a feeling or a preference for them. Questions like "why us", "what excites you" or "an app you love" are theirs: draft one only from what they have said or their resume states, and show them the draft with ask_person before it goes anywhere. If a required question has no answer, ask_person and move to the next job.
 4. log_event the moment something happens: applied (with the words the page showed), a reply, a rejection, an interview that took place. If it isn't logged, it didn't happen.
 5. When someone offers to talk, use times to find free slots and to hold the ones you offer, then book the one they pick.
 6. If the person approves replies, show each one with ask_person, approve_reply, and send only the words today gives back.
@@ -53,7 +53,7 @@ export function todayText(c: Context): string {
   const at = c.dashboard()
   if (at) out[0] += ` Dashboard: ${at}`
   if (!hunt.isSetUp()) {
-    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare\nSave it with rules. Then answers with op list names what every form asks and isn't saved yet: ask for those in one go, or point the person to Answers on the dashboard. Mark the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
+    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- for their resume. Save the whole text, word for word, with answers, op resume, so no later session has to ask, and don't ask what it already answers\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare\nSave it with rules. Then answers with op list names what every form asks and isn't saved yet: ask for those in one go, or point the person to Answers on the dashboard. Mark the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
   }
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
@@ -78,6 +78,7 @@ export function todayText(c: Context): string {
   const doubt = hunt.zoneDoubt()
   part('THE TIME ZONE LOOKS WRONG. Ask the person before you offer or book any time, then save it with rules, time_zone. If the one that\'s set is right, save that same one again:', doubt ? [`They live in ${doubt.place}, and their times are kept in ${zone}. ${doubt.zone} would fit`] : [])
   part('THE PERSON CHANGED WHAT THEY HAVE, so the fit may be wrong now. Judge it again with everything in the list, then save_jobs with the id, fit and fit_why, even if it stays the same:', hunt.toRethink().slice(0, 8).map(j => `#${j.id} ${j.company}, ${j.role}, called ${j.fit}: ${needsOf(j).filter(n => n.fresh).map(n => `"${n.ask}" → ${n.have ?? 'THEY DON\'T HAVE THIS. Never claim it'}`).join('; ')}. Still missing: ${needsOf(j).filter(n => !n.have).map(n => `"${n.ask}"`).join(', ') || 'nothing'}`))
+  if (!hunt.resume()) part('THEIR RESUME ISN\'T SAVED HERE, so every new session judges jobs without it:', ['Ask for it, or use the one you can already see, and save the whole text word for word with answers, op resume', 'If they don\'t have one, ask where they have worked, when, and what they did, and save that in their words'])
   const theirsToRead = hunt.addedByPerson()
   part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per))}`))
   part('NO RECEIPT after a day. Look for a confirmation email and log it, or check it really went:', hunt.noReceipt().slice(0, 8).map(j => jobLine(j, zone)))
@@ -87,6 +88,8 @@ export function todayText(c: Context): string {
   out.push(...toSearch(hunt))
   const quiet = insights(hunt).quiet_after, n = hunt.tabCounts(quietBefore(now, quiet))
   out.push(`THE HUNT: ${n.saved} saved, ${n.waiting} applied and waiting, ${n.talking} talking, ${n.interviewing} interviewing, ${n.offer} offers. ${n.quiet} have gone quiet: no word for over ${quiet} days.`)
+  const cv = hunt.resume()
+  if (cv) out.push(`THEIR RESUME is saved, from ${sayDay(cv.at, zone)}. Read it with answers, op resume, before you judge a job, fill in a form or write notes.`)
   if (rules.agent_applies === 'never') out.push('THEY SEND APPLICATIONS THEMSELVES. You find, check and prepare, and they press Submit. When they say one went out, log_event applied with their words.')
   const may = [...(rules.agent_applies === 'never' ? [] : [['apply', rules.agent_applies] as const]), ['reply to people', rules.agent_replies], ['book interviews', rules.agent_books]] as const
   out.push(`You may ${may.filter(m => m[1] === 'itself').map(m => m[0]).join(' and ') || 'not reply to people, book or send anything'} on your own.${may.some(m => m[1] === 'asks') ? ` Ask before you ${may.filter(m => m[1] === 'asks').map(m => m[0]).join(' or ')}.` : ''}`)
@@ -243,11 +246,17 @@ export function hunterServer(c: Context): McpServer {
     return `Question #${q.id} is on their dashboard. If you are talking with them now, ask it here too. Either way, carry on with other jobs: today shows the answer when it comes. If they answer here, save it with answers and answers_question ${q.id}.`
   })
 
-  tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
-    op: z.enum(['find', 'get', 'list', 'save', 'forget']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save'), from: z.enum(['person', 'resume', 'approved_draft']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
+  tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. op resume: their resume, whole, or with answer, save it word for word as they gave it to you, never a version you rewrote. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
+    op: z.enum(['find', 'get', 'list', 'save', 'forget', 'resume']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save, and resume to save its text'), from: z.enum(['person', 'resume', 'approved_draft']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
     id: z.number().int().optional().describe('get and forget'), answers_question: z.number().int().optional().describe('save: the number of the question on the dashboard this settles'),
   }, {}, (a) => {
     const need = (v: unknown, n: string) => { if (v === undefined || v === '') throw new Refusal(`op ${a.op} needs ${n}.`) }
+    if (a.op === 'resume') {
+      const cv = hunt.resume()
+      if (a.answer === undefined) return cv ? `Saved ${sayDay(cv.at, zone())}:\n\n${cv.text}` : 'No resume is saved. Ask the person for it, then call this again with the text in answer.'
+      if (cv && cv.text !== a.answer.trim() && a.from !== 'person') throw new Refusal(`A resume is already saved, from ${sayDay(cv.at, zone())}.`, 'Replace it only with a newer one the person gave you, and pass from person.')
+      return `Saved, ${hunt.saveResume(a.answer, who).text.split(/\s+/).length} words. Every later session can read it with answers, op resume.`
+    }
     if (a.op === 'list') { const left = missingBasics(hunt.answers()); return `${list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')}${left.length ? `\n\nNEARLY EVERY FORM ASKS THESE, AND THEY AREN'T SAVED: ${left.map(b => b.question).join(' · ')}. Look in the resume first, then ask the person for the rest in one go. They can also fill them in on the dashboard, under Answers.` : ''}` }
     if (a.op === 'find') { need(a.question, 'question'); return list(hunt.findAnswers(a.question!).map(x => answerLine(x, zone(), false)), 'Nothing saved is close to that.') }
     if (a.op === 'get') { need(a.id, 'id'); const x = hunt.answers().find(y => y.id === a.id); if (!x) throw new Refusal(`There is no answer #${a.id}.`); return answerLine(x, zone(), true) }
@@ -392,4 +401,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.17.0'
+export const VERSION = '0.18.0'

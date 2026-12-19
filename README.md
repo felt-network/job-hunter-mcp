@@ -61,7 +61,7 @@ codex mcp add job-hunter -- npx -y https://github.com/felt-network/job-hunter-mc
 }
 ```
 
-Then say **"set up my job hunt"**. Your agent asks what you want, when you can talk, and what it may do without asking you. The dashboard is at http://127.0.0.1:4747 while your agent is running. To keep it up all the time, run the same `npx` line with `serve` on the end.
+Then say **"set up my job hunt"** and give it your resume. It's kept, so every later chat has it too. Your agent asks what you want, when you can talk, and what it may do without asking you. The dashboard is at http://127.0.0.1:4747 while your agent is running. To keep it up all the time, run the same `npx` line with `serve` on the end.
 
 Already tracking your hunt? Bring in a spreadsheet, or `applications.md` from [career-ops](https://github.com/career-ops-hq/career-ops), from the Setup page.
 
@@ -100,7 +100,7 @@ Hospitals, insurers, schools, governments and most big employers use job sites t
 
 ## Your data
 
-It's one folder on your computer, `~/.job-hunter`. There's no account and no tracking, and nothing is sent to us.
+It's one folder on your computer, `~/.job-hunter`, your resume and answers included. There's no account and no tracking, and nothing is sent to us.
 
 - It talks to the job boards you follow and the calendar you connect. Your agent sees what it reads through the tools, and so does whoever runs your agent's model.
 - Calendar passwords are in `~/.job-hunter/credentials.json`, readable only by you (on Windows, that depends on your user folder being private, which is the default). They aren't encrypted. They're never shown to your agent or put in an export.
