@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
-import { addBoards, boards, pages, readPosting, scan } from '../src/boards.ts'
+import { addBoards, boards, dropMoved, pages, readPosting, scan } from '../src/boards.ts'
 import { openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
-import { fromPage, readRobots, siteHost, siteLinks } from '../src/site.ts'
+import { fromPage, namesThem, readRobots, siteHost, siteLinks } from '../src/site.ts'
 
 const NOW = new Date('2026-03-02T12:00:00Z')
 const markup = (title: string, city: string, more: object = {}) => `<html><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title, description: '<p>Run the floor.</p><ul><li>3 years as a manager</li></ul>', datePosted: '2026-02-20', hiringOrganization: { '@type': 'Organization', name: 'BIGDINER INC' }, jobLocation: { '@type': 'Place', address: { addressLocality: city, addressRegion: 'FL', addressCountry: 'US' } }, ...more })}</script></html>`
@@ -151,4 +151,13 @@ test('an address that now belongs to somebody else is left out, and a company th
   const renamed = await addBoards(hunt, [name], moved('https://www.brightsmiles.example.net/', '<html><h1>Bright Smiles</h1><p>Formerly Relax Dental.</p></html>'))
   assert.equal(renamed.missing.length, 0); assert.equal(pages(hunt).length, 1)
   assert.equal((await addBoards(hunt, [name], moved('https://careers.relaxdental.com/', '<html><h1>Work here</h1></html>'))).missing.length, 0)
+  assert.equal(pages(hunt).length, 1)
+  assert.deepEqual(await dropMoved(hunt, moved('https://www.relaxdental.com/', '<html><h1>Relax Dental</h1></html>')), [])
+  assert.match((await dropMoved(hunt, moved('https://lucky-slots.example.net/win', '<html><h1>Spin and win</h1></html>')))[0]!, /^Relax Dental: .* now goes to lucky-slots/)
+  assert.equal(pages(hunt).length, 0)
+})
+
+test('a short name has to stand on its own: UPS is not in "groups", and Gap is not in "big app"', () => {
+  for (const [page, company] of [['Spin and win. Join our groups today', 'UPS'], ['The big app for slots', 'Gap']] as const) assert.equal(namesThem(page, company), false, company)
+  for (const [page, company] of [['Careers at UPS', 'UPS'], ['Work at Gap Inc.', 'Gap'], ['Formerly Relaxation Dental Specialties.', 'Relaxationdentalspecialties'], ['The Home Depot careers', 'HomeDepot'], ['Jobs at AT&amp;T', 'AT&T'], ['Wendy’s is hiring', "Wendy's"]] as const) assert.equal(namesThem(page, company), true, company)
 })

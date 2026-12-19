@@ -156,7 +156,12 @@ type Anchor = { url: string, says: string }
 const anchors = (html: string, at: string): Anchor[] => [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)]
   .map(m => ({ url: plain(m[1] ?? m[3]!), says: plain((m[2] ?? '').replace(/<[^>]+>/g, ' ')) })).filter(a => URL.canParse(a.url, at)).map(a => ({ ...a, url: new URL(a.url, at).href.replace(/^http:/, 'https:') })).filter(a => a.url.startsWith('https:') && !NOT_FOR_THEM.test(`${new URL(a.url).pathname} ${a.says}`))
 export type Door = { board: { ats: Ats, board: string } | null, hosts: string[], page: string | null, stranger: string | null }
-const run = (t: string): string => fold(t).replace(/ /g, '')
+export const namesThem = (page: string, company: string): boolean => new RegExp(`(^| )${[...fold(company).replace(/ /g, '')].join(' ?')}( |$)`).test(fold(plain(page)))
+const strangerAt = (page: { at: string, text: string }, link: string, company: string): string | null => { const now = new URL(page.at).hostname; return family(now) !== family(new URL(link).hostname) && !VENDOR.test(now) && !namesThem(page.text, company) ? now : null }
+export async function movedTo(get: Fetch, link: string, company: string): Promise<string | null> {
+  try { const host = siteHost(link); if (!host || !(await robotsOf(get, host)).may(link)) return null; const page = await words(get, link); return page.text ? strangerAt(page, link, company) : null }
+  catch { return null }
+}
 export async function frontDoor(get: Fetch, link: string, company: string): Promise<Door> {
   const open = async (url: string) => { const host = siteHost(url); if (!host || !(await robotsOf(get, host)).may(url)) return null; const r = await words(get, url); return r.text ? r : null }
   const door: Door = { board: null, hosts: [], page: null, stranger: null }, hostOf = (u: string) => new URL(u).hostname
@@ -170,8 +175,8 @@ export async function frontDoor(get: Fetch, link: string, company: string): Prom
   try {
     const first = await open(link)
     if (!first) return door
-    const home = hostOf(first.at), list = anchors(first.text, first.at)
-    if (family(home) !== family(hostOf(link)) && !VENDOR.test(home) && !run(plain(first.text)).includes(run(company))) return { ...door, stranger: home }
+    const home = hostOf(first.at), list = anchors(first.text, first.at), stranger = strangerAt(first, link, company)
+    if (stranger) return { ...door, stranger }
     if (CAREERS_PATH.test(new URL(first.at).pathname) && look(list, home)) return door
     const ways = list.filter(a => CAREERS.test(a.says) || CAREERS_PATH.test(new URL(a.url).pathname) || CAREERS_HOST.test(hostOf(a.url))), way = ways.find(a => PLAINLY.test(a.says)) ?? ways.find(a => CAREERS.test(a.says) && a.says.length < 40) ?? ways[0]
     if (look(ways, home) || !way) return door

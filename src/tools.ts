@@ -4,7 +4,7 @@ import { SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextp
 import { z } from 'zod'
 import { PHONE_KEY } from './phone.ts'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
-import { appliedAt, linkOf, opened, addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
+import { appliedAt, linkOf, opened, addBoards, asksWhere, boards, dropBoard, dropMoved, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
@@ -559,7 +559,7 @@ const unkept = (prep: string): string => {
       return out.join('\n\n')
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
-    const due = pagesDue(hunt), hand = [...(due.length ? [byHand(due)] : []), ...toSearch(hunt)]
+    const moved = await dropMoved(hunt, get), due = pagesDue(hunt), hand = [...(moved.length ? [`Addresses that changed hands:\n${list(moved, '')}`] : []), ...(due.length ? [byHand(due)] : []), ...toSearch(hunt)]
     if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
     hunt.startLooking()
     const r = await scan(hunt, { limit: a.limit ?? 20, reuse: true, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)

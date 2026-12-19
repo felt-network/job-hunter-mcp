@@ -8,7 +8,7 @@ import { landOf, US } from './land.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
+import { frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
@@ -90,6 +90,13 @@ export const pages = (hunt: Hunt): Page[] => hunt.db.prepare('select * from page
 export const pagesDue = (hunt: Hunt): Page[] => { const before = new Date(hunt.now().getTime() - LOOK_EVERY * 86_400_000).toISOString(); return pages(hunt).filter(p => p.looked_at === null || p.looked_at < before).sort((a, b) => (a.looked_at ?? '').localeCompare(b.looked_at ?? '')) }
 export const lookedAt = (hunt: Hunt, id: number): boolean => hunt.db.prepare('update pages set looked_at = ? where id = ?').run(hunt.now().toISOString(), id).changes > 0
 export const dropPage = (hunt: Hunt, id: number): boolean => hunt.db.prepare('delete from pages where id = ?').run(id).changes > 0
+const handedOn = (company: string, link: string, now: string): string => `${company}: ${link} now goes to ${now}, a different site that never mentions them, so it was left out. Don't send anyone there. Find the address they use now`
+const AT_ONCE = 30
+export async function dropMoved(hunt: Hunt, get: Fetch): Promise<string[]> {
+  const out: string[] = []
+  await each(pagesDue(hunt).slice(0, AT_ONCE), 6, async (p) => { const now = await movedTo(get, p.url, p.company); if (now && dropPage(hunt, p.id)) out.push(handedOn(p.company, p.url, now)) })
+  return out
+}
 const hostName = (url: string): string => tidy(new URL(url).hostname.split('.').find(x => !/^(www|careers?|jobs?|apply|work)$/i.test(x))!)
 
 const read = new Map<string, string>()
@@ -117,7 +124,7 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       if (host && jobs) { readable('site', host, jobs); return }
       const door = await frontDoor(get, link.replace(/^http:/i, 'https:'), company), theirs = door.board && await readBoard(get, door.board.ats, door.board.board).catch(() => 'busy' as const)
       if (theirs) { readable(door.board!.ats, door.board!.board, theirs === 'busy' ? null : theirs.length); return }
-      if (door.stranger) { hunt.db.prepare('delete from pages where url = ?').run(link); missing.push(`${company}: ${link} now goes to ${door.stranger}, a different site that never mentions them, so it was left out. Don't send anyone there. Find the address they use now`); return }
+      if (door.stranger) { hunt.db.prepare('delete from pages where url = ?').run(link); missing.push(handedOn(company, link, door.stranger)); return }
       for (const h of door.hosts) { const n = h !== host && siteHost(`https://${h}/`) ? await trySite(hunt, get, h) : null; if (n) { readable('site', h, n); return } }
       const page = door.page ?? link
       hunt.db.prepare('delete from pages where company = ? collate nocase and url <> ?').run(company, page)
