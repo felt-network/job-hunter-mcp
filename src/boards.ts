@@ -1,6 +1,7 @@
+import ready from '../data/starter-boards.json' with { type: 'json' }
 import { basicAnswer, boxFor } from './basics.ts'
 import { closeness } from './closest.ts'
-import { shutsOut, stateNamed, statesIn } from './states.ts'
+import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, companyKey, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
@@ -42,7 +43,7 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
     const d = await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(board)}/jobs?content=true`)
     if (d === null) return null
     return d.jobs.map((j: any): Listing => {
-      const text = plain(j.content ?? ''), place = j.location?.name ?? ''
+      const text = plain(j.content ?? ''), place = (j.location?.name ?? '').replace(/\s*\|\s*-?\d+\.\d+/g, '')
       return { key: `greenhouse:${j.id}`, company: j.company_name ?? tidy(board), role: j.title.trim(), url: postingOf(j.absolute_url) ? j.absolute_url : `https://job-boards.greenhouse.io/${enc(board)}/jobs/${j.id}`, place, remote: /remote|anywhere/i.test(place) ? true : null, posted: j.first_published ?? null, pay: readPay(text), text }
     })
   }
@@ -128,6 +129,12 @@ async function each<T>(list: T[], at: number, run: (x: T) => Promise<void>): Pro
 }
 
 export type Board = { ats: Ats, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }
+export type Ready = 'tech' | 'everyday'
+export const READY: Record<Ready, number> = { tech: ready.tech.length, everyday: ready.everyday.length }
+export function follow(hunt: Hunt, which: Ready): number {
+  const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)')
+  return ready[which].reduce((n, [ats, board, company]) => n + Number(put.run(ats!, board!, company!, hunt.now().toISOString()).changes), 0)
+}
 export const boards = (hunt: Hunt): Board[] => hunt.db.prepare('select ats, board, company, read_at, jobs_seen, error from boards order by company collate nocase').all() as Board[]
 export const dropBoard = (hunt: Hunt, ats: string, board: string): boolean => hunt.db.prepare('delete from boards where ats = ? and board = ?').run(ats, board).changes > 0
 
@@ -141,8 +148,8 @@ const COUNTRIES = new Set([...Object.keys(WIDER), ...Object.values(WIDER).flat()
 const broadPlace = (p: string): boolean => COUNTRIES.has(fold(p)) || NOT_ENGLISH_REMOTE.test(p)
 function theirPlace(places: string[], at: string, remote: boolean): boolean {
   if (places.length === 0) return true
-  const here = !remote && places.some(p => !broadPlace(p)) && !at.split(/[;/•|]|\b(?:or|and)\b/).some(part => COUNTRIES.has(fold(part))) ? places.filter(p => !broadPlace(p)) : places, spot = ` ${fold(at)} `, states = statesIn(at)
-  return here.some((p) => { const state = stateNamed(p); return [fold(p), ...(WIDER[fold(p)] ?? [])].some(w => spot.includes(` ${w} `)) || (state !== null && states.has(state)) })
+  const here = !remote && places.some(p => !broadPlace(p)) && !at.split(/[;/•|]|\b(?:or|and)\b/).some(part => COUNTRIES.has(fold(part))) ? places.filter(p => !broadPlace(p)) : places, spot = ` ${fold(at)} `, coded = ` ${fold(inCodes(at))} `, states = statesIn(at)
+  return here.some((p) => { const state = stateNamed(p); return [fold(p), ...(WIDER[fold(p)] ?? [])].some(w => spot.includes(` ${w} `)) || (p.includes(',') && coded.includes(` ${fold(inCodes(p))} `)) || (state !== null && states.has(state)) })
 }
 
 export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): { ok: true, rank: number } | { ok: false, why: 'title' | 'skip word' | 'place' | 'pay' } {

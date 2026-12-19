@@ -1,6 +1,6 @@
 {
   "name": "job-hunter-mcp",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "description": "Let your own AI agent run your job hunt, and watch it work. An MCP server with a dashboard, calendar sync and rules the agent can't skip.",
   "type": "module",
   "license": "Parity-7.0.0",
@@ -9,7 +9,7 @@
   "bugs": "https://github.com/felt-network/job-hunter-mcp/issues",
   "keywords": ["mcp", "mcp-server", "job-search", "job-hunt", "application-tracker", "claude", "codex", "ai-agent", "caldav", "google-calendar"],
   "bin": { "job-hunter-mcp": "dist/cli.js" },
-  "files": ["dist", "data", "LICENSE.md", "NOTICES.md", "README.md", "PLAYBOOK.md"],
+  "files": ["dist", "LICENSE.md", "NOTICES.md", "README.md", "PLAYBOOK.md"],
   "engines": { "node": ">=22.13" },
   "scripts": {
     "build": "node scripts/build.mjs",

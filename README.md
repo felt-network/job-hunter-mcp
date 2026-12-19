@@ -97,7 +97,7 @@ Once it's connected, interviews go on with the link, your notes and a pop-up. Mo
 
 ## Finding jobs
 
-It reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with the list of tech companies that comes with it. For Ashby and Greenhouse it reads the application form too, before your agent opens it.
+It reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with a list that comes with it: tech companies, or clinics, shops, schools, hotels and more. For Ashby and Greenhouse it reads the application form too, before your agent opens it.
 
 Don't know who's hiring near you? The dashboard has a Companies search for each job title you want, in your town. Add one job you like, and it follows everything that employer posts. We tried it for an electrician, an HVAC tech, a forklift driver and a nurse, in one city each. It found local employers for all four, but no big hospitals.
 

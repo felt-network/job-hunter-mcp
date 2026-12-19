@@ -15,8 +15,8 @@ const open: ReturnType<typeof webServer>[] = []
 after(() => { for (const s of open) { s.close(); s.closeAllConnections() } })
 async function door(token: string | null, get?: typeof fetch) {
   const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
-  writeFileSync(join(home, 'index.html'), 'page'); writeFileSync(join(home, 'starter.json'), '{"boards":[]}')
-  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, starter: join(home, 'starter.json'), port: 1, host: '127.0.0.1', token, ...(get && { get }) })
+  writeFileSync(join(home, 'index.html'), 'page')
+  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, port: 1, host: '127.0.0.1', token, ...(get && { get }) })
   open.push(s)
   await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
   const port = (s.address() as AddressInfo).port
@@ -81,7 +81,7 @@ test('adding a job by its link follows everything that employer posts', async ()
 test('a dashboard steps aside for a newer copy of the same hunt, and for nothing else', async () => {
   const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
   let left = 0
-  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, starter: '', port: 1, host: '127.0.0.1', token: null, home, stepAside: () => { left++ } })
+  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, port: 1, host: '127.0.0.1', token: null, home, stepAside: () => { left++ } })
   open.push(s); await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
   const port = (s.address() as AddressInfo).port, ask = (b: object, h = {}) => fetch(`http://127.0.0.1:${port}/api/step-aside`, { method: 'POST', headers: { ...json, ...h }, body: JSON.stringify(b) }).then(r => r.status)
   assert.deepEqual([await ask({ version: '0.0.1', home }), await ask({ version: VERSION, home }), await ask({ version: '99.0.0', home: '/elsewhere' }), await ask({ version: '99.0.0', home }, { origin: 'https://evil.test' }), left], [409, 409, 409, 403, 0])

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { addBoards, fits, follow, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -342,4 +342,17 @@ test('a scan gives the undecided ones first and new ones only in the places left
   assert.deepEqual(await go({ limit: 2 }), [2, 0, 1])
   assert.deepEqual(await go({ limit: 4 }), [3, 1, 0])
   assert.deepEqual(await go({ titles: ['Welder'] }), [2, 1, 2])
+})
+test('a town is the same town with its state in letters or in full, and accounting is not account sales', () => {
+  const { hunt } = aHunt(), fit = (role: string, place: string) => fits(hunt, { role, place, remote: null, pay: null } as never).ok
+  hunt.setRules({ titles: ['Teacher'], places: ['Columbus, OH'], remote: 'any' })
+  assert.deepEqual(['Columbus, Ohio', 'Columbus, Ohio, United States', 'Columbus, OH 43215', 'Columbus, GA', 'Dublin, Ohio'].map(p => fit('Assistant Teacher', p)), [true, true, true, false, false])
+  hunt.setRules({ titles: ['Accounting Manager'], places: [] })
+  assert.deepEqual(['Accounting Manager', 'Senior Accounting Manager', 'Key Account Manager'].map(r => fit(r, 'Remote')), [true, true, false])
+})
+test('the lists that come with it hold employers once each, and following one twice adds nothing', () => {
+  const { hunt } = aHunt(), n = follow(hunt, 'everyday')
+  assert.ok(n === READY.everyday && n >= 60)
+  assert.equal(follow(hunt, 'everyday'), 0)
+  assert.equal(follow(hunt, 'tech'), READY.tech)
 })

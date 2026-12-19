@@ -27,7 +27,7 @@ const HELP = `job-hunter-mcp ${VERSION}
   --host H     answer on another address than this computer. Needs JOB_HUNTER_TOKEN to be set`
 
 const here = dirname(fileURLToPath(import.meta.url))
-const assets = join(here, 'web'), starter = join(here, '..', 'data', 'starter-boards.json')
+const assets = join(here, 'web')
 
 export async function main(argv: string[]): Promise<void> {
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: 'string' }, home: { type: 'string' }, host: { type: 'string' }, csv: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
@@ -58,7 +58,7 @@ export async function main(argv: string[]): Promise<void> {
   const start = async (): Promise<Web | null> => {
     if (port !== 0 && await portTaken(port, host)) return null
     const stepAside = () => { quietUntil = Date.now() + 5000; running?.close(); running = null }
-    const s = webServer({ hunt, sync, vault, assets, starter, port, host, token, demo, home, stepAside })
+    const s = webServer({ hunt, sync, vault, assets, port, host, token, demo, home, stepAside })
     return new Promise((done, fail) => {
       s.once('error', (e: NodeJS.ErrnoException) => { s.close(); if (e.code === 'EADDRINUSE') done(null); else fail(e) })
       s.listen(port, host, () => { done({ url: `http://${isLoopback(host) ? '127.0.0.1' : host}:${port}`, close: () => { s.close(); s.closeAllConnections() } }) })

@@ -3,7 +3,7 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } 
 const p = JSON.parse(readFileSync('package.json', 'utf8'))
 rmSync('desktop', { recursive: true, force: true })
 mkdirSync('desktop')
-for (const d of ['dist', 'data']) cpSync(d, `desktop/${d}`, { recursive: true })
+cpSync('dist', 'desktop/dist', { recursive: true })
 for (const f of ['LICENSE.md', 'NOTICES.md']) copyFileSync(f, `desktop/${f}`)
 copyFileSync('docs/icon.png', 'desktop/icon.png')
 writeFileSync('desktop/package.json', JSON.stringify({ name: p.name, version: p.version, type: p.type, license: p.license }, null, 2))

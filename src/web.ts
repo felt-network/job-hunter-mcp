@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard, dropPage, lookedAt, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
 import { calendarFile } from './calendar/ics.ts'
@@ -18,7 +18,7 @@ import { missingBasics } from './basics.ts'
 import { boardOf, catches, readPay } from './text.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
-export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
+export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, port: number, host: string, token: string | null, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
@@ -58,7 +58,7 @@ export function webServer(o: WebOptions): Server {
   const held = () => hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
-    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), starter: JSON.parse(readFileSync(o.starter, 'utf8')).boards.length as number, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
+    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -122,11 +122,7 @@ export function webServer(o: WebOptions): Server {
     add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
     looked_page: b => lookedAt(hunt, id.parse(b).id),
     drop_page: b => dropPage(hunt, id.parse(b).id),
-    starter_boards: () => {
-      const list = JSON.parse(readFileSync(o.starter, 'utf8')).boards as [string, string, string][]
-      const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)')
-      return { added: list.reduce((n, [ats, board, company]) => n + Number(put.run(ats, board, company, hunt.now().toISOString()).changes), 0) }
-    },
+    starter_boards: b => ({ added: follow(hunt, z.object({ which: z.enum(['tech', 'everyday']) }).parse(b).which) }),
     drop_board: (b) => { const x = z.object({ ats: z.string(), board: z.string() }).parse(b); return dropBoard(hunt, x.ats, x.board) },
     import: (b) => { const { text, ...how } = z.object({ text: z.string(), look: z.boolean().optional(), day_first: z.boolean().optional() }).parse(b); return importText(hunt, text, how) },
   }

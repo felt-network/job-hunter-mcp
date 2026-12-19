@@ -7,6 +7,7 @@ export function statesIn(s: string): Set<string> {
   const t = s.replace(/\bwash\w*,?\s+d\.?\s?c\b\.?/gi, 'district of columbia')
   return new Set([...[...t.matchAll(/\b[A-Z]{2}\b/g)].map(m => m[0]).filter(c => CODES.has(c)), ...[...t.matchAll(LONG)].map(m => NAMES[m[1]!.toLowerCase()]!)])
 }
+export const inCodes = (place: string): string => place.replace(LONG, n => NAMES[n.toLowerCase()]!)
 export const stateNamed = (place: string): string | null => NAMES[place.trim().toLowerCase()] ?? (CODES.has(place.trim()) ? place.trim() : null)
 export const stateOf = (place: string): string | null => { const after = place.split(',').slice(1).join(',') || place; return [...statesIn(after)][0] ?? null }
 
