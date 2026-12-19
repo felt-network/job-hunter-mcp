@@ -14,7 +14,7 @@ import { exportCsv, exportJson, importText } from './import.ts'
 import { sayRead } from './text.ts'
 import { hunterServer, todayText, VERSION } from './tools.ts'
 import { phone, PHONE_KEY } from './phone.ts'
-import { askAside, isLoopback, portTaken, webServer } from './web.ts'
+import { askAside, isLoopback, type Neighbour, portTaken, webServer } from './web.ts'
 
 const HELP = `job-hunter-mcp ${VERSION}
 
@@ -27,22 +27,31 @@ const HELP = `job-hunter-mcp ${VERSION}
   job-hunter-mcp restore F  puts a backup back, in place of what is here
   job-hunter-mcp today      what the agent would read right now
 
-  --port N     the dashboard's port, 4747 if left out
+  --port N     the dashboard's port, and no other
+  --from-port N  where to start looking for a free one, 4747 if left out
   --home DIR   where the data lives, ~/.job-hunter if left out
   --host H     answer on another address than this computer. Needs JOB_HUNTER_TOKEN to be set`
 
 const here = dirname(fileURLToPath(import.meta.url))
 const assets = join(here, 'web')
 
+const PORT = 'dashboard_port', STEPS = 60
+async function findPort(o: { first: number, saved: number | null, fixed: boolean, host: string, token: string | null, home: string }): Promise<{ port: number, there: Neighbour }> {
+  const look = async (port: number): Promise<{ port: number, there: Neighbour, free: boolean }> => (port === 0 || !await portTaken(port, o.host) ? { port, there: null, free: true } : { port, there: await askAside(port, o.token, o.home), free: false })
+  const ports = o.fixed ? [o.first] : [...new Set([o.saved ?? o.first, ...Array.from({ length: STEPS }, (_, i) => o.first + i).filter(p => p <= 65535)])]
+  for (const p of ports) { const at = await look(p); if (at.free || at.there === 'staying' || at.there === 'stepping aside') return at }
+  return await look(o.first)
+}
+
 export async function main(argv: string[]): Promise<void> {
-  const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: 'string' }, home: { type: 'string' }, host: { type: 'string' }, csv: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
+  const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: 'string' }, home: { type: 'string' }, host: { type: 'string' }, 'from-port': { type: 'string' }, csv: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
   const command = positionals[0] ?? 'mcp'
   if (v.help || command === 'help') { console.log(HELP); return }
   if (v.version) { console.log(VERSION); return }
   const demo = command === 'demo'
   const home = demo ? mkdtempSync(join(tmpdir(), 'job-hunter-demo-')) : resolve(homeAt(v.home ?? homeDir()))
-  const port = Number(v.port ?? process.env.JOB_HUNTER_PORT ?? (demo ? 4748 : 4747)), host = v.host ?? process.env.JOB_HUNTER_HOST ?? '127.0.0.1', token = process.env.JOB_HUNTER_TOKEN || null
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`${v.port ?? process.env.JOB_HUNTER_PORT} is not a port.`)
+  const chosen = v.port ?? process.env.JOB_HUNTER_PORT, first = Number(chosen ?? v['from-port'] ?? (demo ? 4748 : 4747)), host = v.host ?? process.env.JOB_HUNTER_HOST ?? '127.0.0.1', token = process.env.JOB_HUNTER_TOKEN || null
+  if (!Number.isInteger(first) || first < 0 || first > 65535) throw new Error(`${chosen ?? v['from-port']} is not a port.`)
   if (!isLoopback(host) && token === null) throw new Error('Answering on another address would let anyone who can reach it read your job hunt. Set JOB_HUNTER_TOKEN to a long random string first.')
   const hunt = new Hunt(openHunt(home)), vault = new Vault(home), sync = new CalendarSync(hunt, vault)
   if (demo) fillDemo(hunt)
@@ -71,6 +80,9 @@ export async function main(argv: string[]): Promise<void> {
   if (command === 'today') { console.log(todayText({ hunt, sync, who: 'agent', dashboard: () => null })); return }
   if (!['mcp', 'serve', 'demo'].includes(command)) throw new Error(`There is no "${command}" command.\n\n${HELP}`)
 
+  const { port, there } = await findPort({ first, saved: Number(hunt.setting(PORT)) || null, fixed: chosen !== undefined || first === 0, host, token, home })
+  if (chosen === undefined && there !== 'another hunt') hunt.set(PORT, port === first ? null : String(port))
+
   type Web = { url: string, close: () => void }
   let running: Web | null = null, quietUntil = 0
   const start = async (): Promise<Web | null> => {
@@ -84,7 +96,7 @@ export async function main(argv: string[]): Promise<void> {
   }
   const openTo = demo || !isLoopback(host) || port === 0 ? undefined : phone(port, { get: () => hunt.setting(PHONE_KEY), set: k => hunt.set(PHONE_KEY, k) }, (at, key) => webServer({ hunt, sync, vault, assets, port, host: at, token: key, home, on_phone: true }))
   running = await start()
-  const other = running ? null : await askAside(port, token, home)
+  const other = running || there === 'another hunt' ? null : await askAside(port, token, home).then(o => (o === 'another hunt' ? null : o))
   for (let i = 0; other === 'stepping aside' && !running && i < 60; i++) { await new Promise(r => setTimeout(r, 50)); running = await start() }
   if (running) await openTo?.check()
   let trying = false
@@ -95,7 +107,7 @@ export async function main(argv: string[]): Promise<void> {
     console.log(demo ? `A made-up hunt is at ${web.url}\nPress Ctrl C to end it.` : `Dashboard: ${web.url}${token ? '/?token=(your JOB_HUNTER_TOKEN)' : ''}\nMCP: ${web.url}/mcp`)
     return
   }
-  if (!running && other === null) console.error(`job-hunter-mcp: port ${port} is taken by another program, so there is no dashboard. Set JOB_HUNTER_PORT to another one.`)
+  if (!running && other === null) console.error(`job-hunter-mcp: port ${port} is taken by another program, so there is no dashboard. Set JOB_HUNTER_PORT to another one, or leave it out.`)
   const server = hunterServer({ hunt, sync, who: 'agent', dashboard: () => (running || other !== null ? `http://127.0.0.1:${port}` : null) })
   const stop = () => { clearInterval(keep); running?.close(); openTo?.close(); process.exit(0) }
   process.stdin.on('end', stop); process.stdin.on('close', stop)

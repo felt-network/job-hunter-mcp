@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url)), running: ChildProcess[] = []
+after(() => { for (const p of running) p.kill() })
+
+const freePort = (): Promise<number> => new Promise((done) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address() as { port: number }; s.close(() => done(port)) }) })
+
+async function copy(folder: string, base: number) {
+  const p = spawn(process.execPath, [CLI, '--home', folder, '--from-port', String(base)], { stdio: ['pipe', 'pipe', 'ignore'] }), waiting = new Map<number, (text: string) => void>()
+  running.push(p)
+  let left = '', id = 0
+  p.stdout.on('data', (d: Buffer) => { const lines = (left + d).split('\n'); left = lines.pop()!; for (const l of lines) { const m = JSON.parse(l) as { id: number, result?: { content?: { text: string }[] } }; waiting.get(m.id)?.(m.result?.content?.[0]?.text ?? '') } })
+  const ask = (method: string, params: object) => new Promise<string>((done) => { waiting.set(++id, done); p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`) })
+  await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  const tool = (name: string, args: object = {}) => ask('tools/call', { name, arguments: args })
+  const page = async () => /Dashboard: (http:\/\/127\.0\.0\.1:\d+)/.exec(await tool('today'))?.[1] ?? null
+  return { tool, page, stop: () => new Promise<void>((r) => { p.once('exit', () => r()); p.stdin.end() }) }
+}
+const names = async (page: string): Promise<string[]> => ((await (await fetch(`${page}/api/answers`)).json()) as { answers: { answer: string }[] }).answers.map(a => a.answer)
+
+test('two people\'s hunts on one computer each get their own page, and keep its address', async () => {
+  const base = await freePort(), folders = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'jh-two-')))
+  const [ana, ben] = [await copy(folders[0]!, base), await copy(folders[1]!, base)]
+  await ana.tool('answers', { op: 'save', question: 'Full name', answer: 'Ana', from: 'person' }); await ben.tool('answers', { op: 'save', question: 'Full name', answer: 'Ben', from: 'person' })
+  const [hers, his] = [await ana.page(), await ben.page()]
+  assert.equal(hers, `http://127.0.0.1:${base}`); assert.notEqual(his, null); assert.notEqual(his, hers)
+  assert.deepEqual([await names(hers!), await names(his!)], [['Ana'], ['Ben']])
+
+  await ana.stop(); await ben.stop()
+  const benFirst = await copy(folders[1]!, base), anaSecond = await copy(folders[0]!, base)
+  assert.deepEqual([await benFirst.page(), await anaSecond.page()], [his, hers])
+  assert.deepEqual([await names(hers!), await names(his!)], [['Ana'], ['Ben']])
+})
+
+test('a second agent on the same hunt is sent to the page that is already open', async () => {
+  const base = await freePort(), folder = mkdtempSync(join(tmpdir(), 'jh-one-'))
+  const [first, second] = [await copy(folder, base), await copy(folder, base)]
+  assert.deepEqual([await first.page(), await second.page()], [`http://127.0.0.1:${base}`, `http://127.0.0.1:${base}`])
+})
+
+test('a port another program has is stepped past', async () => {
+  const taken = createServer(s => s.destroy()); await new Promise<void>((r) => { taken.listen(0, '127.0.0.1', () => r()) })
+  const base = (taken.address() as { port: number }).port, only = await copy(mkdtempSync(join(tmpdir(), 'jh-past-')), base), page = await only.page()
+  assert.notEqual(page, null); assert.notEqual(page, `http://127.0.0.1:${base}`)
+  await new Promise<void>((r) => { taken.close(() => r()) })
+})

@@ -1,6 +1,6 @@
 import { DOCX, resumeFile, resumeName } from './docx.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createProbe } from 'node:net'
@@ -194,7 +194,7 @@ export function webServer(o: WebOptions): Server {
       res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-cache' }).end(calendarFile(hunt.meetings(from, '2100-01-01T00:00:00.000Z'), 'Job hunt', Math.floor(hunt.now().getTime() / 60_000) % 1_000_000))
       return
     }
-    if (path === '/api/hello') { send({ app: 'job-hunter-mcp', version: VERSION }); return }
+    if (path === '/api/hello') { send({ app: 'job-hunter-mcp', version: VERSION, ...(o.home ? { hunt: huntAt(o.home) } : {}) }); return }
     if (!allowed(req, url, res)) return
     if (o.on_phone && AT_THE_COMPUTER.test(path)) throw new Http(403, 'Do this one at the computer.')
     if (path === '/mcp') {
@@ -303,14 +303,17 @@ export const portTaken = (port: number, host: string): Promise<boolean> => new P
   const s = createProbe()
   s.once('error', () => done(true)); s.listen(port, host, () => { s.close(() => done(false)) })
 })
-export async function askAside(port: number, token: string | null, home: string): Promise<'stepping aside' | 'staying' | null> {
+export const huntAt = (home: string): string => createHash('sha256').update(home).digest('hex').slice(0, 16)
+export type Neighbour = 'stepping aside' | 'staying' | 'another hunt' | null
+export async function askAside(port: number, token: string | null, home: string): Promise<Neighbour> {
   const at = `http://127.0.0.1:${port}`, signal = () => AbortSignal.timeout(1500)
   try {
-    const hello = await (await fetch(`${at}/api/hello`, { signal: signal() })).json() as { app?: string, version?: string }
+    const hello = await (await fetch(`${at}/api/hello`, { signal: signal() })).json() as { app?: string, version?: string, hunt?: string }
     if (hello.app !== 'job-hunter-mcp') return null
+    if (hello.hunt && hello.hunt !== huntAt(home)) return 'another hunt'
     if (!hello.version || !newer(VERSION, hello.version)) return 'staying'
     const r = await fetch(`${at}/api/step-aside`, { method: 'POST', signal: signal(), headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ version: VERSION, home }) })
-    return r.ok ? 'stepping aside' : 'staying'
+    return r.ok ? 'stepping aside' : hello.hunt ? 'staying' : 'another hunt'
   }
   catch { return null }
 }
