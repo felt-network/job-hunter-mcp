@@ -390,7 +390,10 @@ test('every employer that wrote is checked against the hunt at once', async () =
   assert.match(gone!, /^NOT HERE, 1\.[^\n]*\n- Birchway$/)
   assert.match(close!, /\n- Pepper: #\d+ Pepper Auditors, Clerk$/)
   assert.match(unsent!, /SENT:\n- #\d+ Oakline, Driver$/)
-  assert.match(here!, /^HERE, 1\.[^\n]*\n- #\d+ Fernhill, Inc\., Cook, [^\n]+$/)
+  assert.match(here!, /^HERE, 1, [^\n]*\n- #1 Fernhill, Inc\., Cook, sent [^\n]+, no answer yet$/)
+  hunt.log({ job_id: 1, kind: 'rejected', text: 'We have recently filled this role', who: 'agent' })
+  assert.match((await say('find_jobs', { companies: ['Fernhill'] })).text, /Cook, sent [^\n]+, they said no$/)
+  assert.match(hunt.check({ company: 'Fernhill', role: 'Baker' }).reasons.join(' '), /Cook \(sent [^)]+, they said no\)/)
   assert.match((await say('find_jobs', { companies: ['Fernhill'] })).text, /^Every company on the list is here/)
 })
 test('a job they were turned down for can be saved again, and says so', async () => {

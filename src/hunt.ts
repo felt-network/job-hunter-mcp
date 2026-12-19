@@ -379,7 +379,7 @@ export class Hunt {
     const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)
     if (recent.length >= rules.per_company) worse('stop', `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
-    else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (${day(j.applied_at!)}, now ${j.stage})`).join('; ')}.`)
+    else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}.`)
     const theirs = this.room(n.company, n.limit ?? (same?.description ? limitIn(same.description) : null))
     if (theirs && !same?.applied_at) { if (theirs.opens) worse('stop', this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
     const undated = atCompany.filter(j => j.stage === 'applied' && j.applied_at === null && j.id !== same?.id)
@@ -929,5 +929,7 @@ export class Hunt {
   version(): number { return (this.db.prepare('pragma data_version').get() as { data_version: number }).data_version }
 }
 
+const STANDS: Record<Stage, string> = { saved: 'not sent', applied: 'no answer yet', talking: 'they wrote back', interviewing: 'interviewing', offer: 'an offer', accepted: 'accepted', rejected: 'they said no', withdrawn: 'pulled out', closed: 'closed', skipped: 'skipped' }
+export const stands = (j: Pick<Job, 'stage'>): string => STANDS[j.stage]
 export const LAST_WORD = `update jobs set last_at = coalesce((select max(at) from events e where e.job_id = jobs.id and e.kind not in ('saved', 'note')), (select max(at) from events e where e.job_id = jobs.id), added_at) where id = ?`
 const addIso = (iso: string, days: number): string => new Date(new Date(iso).getTime() + days * 86_400_000).toISOString()
