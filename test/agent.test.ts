@@ -240,3 +240,16 @@ test('the resume is kept whole, told to every session, and not swapped for a rew
   importData(other, exportJson(hunt))
   assert.deepEqual(other.resume(), hunt.resume())
 })
+test('a missing receipt is flagged only where the site usually sends one, once the mailbox is read', async () => {
+  const { hunt, say, clock } = await anAgent()
+  for (const [site, heard] of [['boards.greenhouse.io', 11], ['jobs.ashbyhq.com', 6]] as const) for (let i = 0; i < 12; i++) {
+    const { job } = hunt.saveJob({ company: `${site} ${i}`, role: 'Welder', url: site.startsWith('jobs') ? `https://${site}/co${i}/00000000-0000-4000-8000-0000000000${10 + i}` : `https://${site}/co${i}/jobs/90000${10 + i}` }, 'agent')
+    await say('log_event', { events: [{ job_id: job.id, kind: 'applied', text: 'Application sent' }] })
+    if (i < heard) await say('log_event', { events: [{ job_id: job.id, kind: 'receipt', text: 'We got it' }] })
+  }
+  clock.now = new Date(Date.parse(clock.now) + 2 * 86_400_000).toISOString()
+  assert.doesNotMatch((await say('today')).text, /NOTHING EVER CONFIRMED IT/)
+  await say('log_event', { events: [], mailbox_read: true })
+  assert.deepEqual(hunt.unconfirmed().map(x => [x.job.company, x.heard, x.of]), [['boards.greenhouse.io 11', 11, 12]])
+  assert.match((await say('today')).text, /greenhouse got back to them on 11 of 12/)
+})

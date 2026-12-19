@@ -16,7 +16,7 @@ This is the routine job-hunter-mcp was built around. Your agent gets the short v
 Have your agent do this each weekday morning. If it can run on a schedule, use that.
 
 1. **Read `today`.** It puts people first. Anyone waiting for an answer gets one before any new application goes out.
-2. **Read the inbox.** Log each reply, rejection and receipt against its job. A receipt matters: it's how you know an application really went.
+2. **Read the inbox.** Log each reply, rejection and receipt against its job. Receipts matter: plenty of sites never send one, and logging those that come is how it learns when silence is odd.
 3. **Scan for new postings.** Apply the day they go up where you can.
 4. **Check, then apply.** `check_before_applying` every time. Read the form's small print too.
 5. **Put questions on the dashboard, not in the way.** One missing answer should hold up one job, never the day.

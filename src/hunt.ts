@@ -23,6 +23,8 @@ const holdsUp = (fit: Fit | null | undefined, needs: Need[]): void => {
   const gap = needs.filter(n => n.must && !n.have)
   if (fit === 'strong' && gap.length) throw new Refusal(`Strong means they have every must-have, and nothing is beside ${gap.map(n => `"${n.ask}"`).join(', ')}.`, 'Call it good or a stretch, or say what they have for it.')
 }
+export const ENOUGH = 10
+const USUAL = 0.8
 const NOT_MINE = 'No, I don\'t have this.'
 const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
 
@@ -655,9 +657,13 @@ export class Hunt {
     else if (how === 'waiting') this.run('update events set needs_reply = 1 where id = ?', id)
     else this.run('update events set answered_at = at where id = ?', id)
   }
-  noReceipt(): Job[] {
-    const dayAgo = new Date(this.clock().getTime() - 86_400_000).toISOString(), monthAgo = new Date(this.clock().getTime() - 14 * 86_400_000).toISOString()
-    return this.all(`select * from jobs j where stage = 'applied' and applied_at < ? and applied_at > ? and not exists (select 1 from events e where e.job_id = j.id and e.kind in ('receipt','reply')) order by applied_at desc`, dayAgo, monthAgo)
+  unconfirmed(): { job: Job, site: string, heard: number, of: number }[] {
+    const day = 86_400_000, now = this.clock().getTime(), read = this.mailRead()
+    const sent = this.all<Job & { heard: number }>(`select j.*, exists (select 1 from events e where e.job_id = j.id and e.kind in ('receipt','reply','interviewed','offer','rejected')) heard from jobs j where applied_at < ? and applied_at > ? order by applied_at desc`, new Date(now - day).toISOString(), new Date(now - 14 * day).toISOString())
+    const siteOf = (j: Job): string => (j.posting_key === null ? '' : j.posting_key.split(/[:/]/)[0]!), tally = new Map<string, { heard: number, of: number }>()
+    for (const j of sent) { const t = tally.get(siteOf(j)) ?? { heard: 0, of: 0 }; tally.set(siteOf(j), { heard: t.heard + j.heard, of: t.of + 1 }) }
+    return sent.filter(j => !j.heard && j.stage === 'applied' && siteOf(j) !== '' && read !== null && read > j.applied_at!)
+      .map(job => ({ job, site: siteOf(job), ...tally.get(siteOf(job))! })).filter(x => x.of < ENOUGH || x.heard / x.of >= USUAL).sort((a, b) => Number(b.of >= ENOUGH) - Number(a.of >= ENOUGH))
   }
   recent(limit: number): (HuntEvent & { company: string | null, role: string | null })[] {
     return this.all(`select e.*, j.company, j.role from events e left join jobs j on j.id = e.job_id where e.kind <> 'receipt' order by e.at desc, e.id desc limit ?`, limit)

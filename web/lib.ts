@@ -8,7 +8,7 @@ export type { Resume, Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting
 export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
 export type State = {
   now: string, version: string, demo: boolean, set_up: boolean, agent_seen: boolean, asked: { company: string, title: string, at: string, asked: string, job_id: number | null }[], mail_read: string | null, hours_guessed: boolean, zone_doubt: { place: string, zone: string } | null, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], to_send: (Ask & { job: Job })[], to_apply: number[], to_nudge: number[], to_decide: { rows: Job[], total: number }, owed: (HuntEvent & { job: Job })[], unsettled: (HuntEvent & { job: Job })[], tasks: (Task & { job: Job })[], unfinished: Meeting[],
-  meetings: (Meeting & { job: Job | null })[], holds: (Hold & { company: string | null })[], recent: (HuntEvent & { company: string | null, role: string | null })[], no_receipt: number, calendar: CalStatus, boards: number, pages_due: Page[], searches: Search[],
+  meetings: (Meeting & { job: Job | null })[], holds: (Hold & { company: string | null })[], recent: (HuntEvent & { company: string | null, role: string | null })[], calendar: CalStatus, boards: number, pages_due: Page[], searches: Search[],
 }
 export type Setup = { url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, pages: Page[], boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], starter: number, home: string | null, feeds: string[] }
 
