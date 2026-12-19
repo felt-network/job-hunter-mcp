@@ -55,7 +55,7 @@ function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
   const { run, busy, problem } = useAct(), [talked, setTalked] = useState(false)
   return (
     <li class="ask">
-      <h3>{talked ? `How did ${m.title} go?` : `Did ${m.title} happen?`}</h3>
+      <h3>{m.title}: {talked ? 'how did it go?' : 'did it happen?'}</h3>
       <p>{shortDay(m.starts)} at {clock(m.starts)}.{talked && ' Write down what they asked while you remember it. Your notes for the next interview are made from it.'}</p>
       {talked ? <form class="went" onSubmit={(e) => { const d = formData(e); void run('finish_meeting', { id: m.id, how: 'done', text: d.text, asked: d.asked, hear_by: d.hear_by }) }}>
         <Area label="What did they ask?" name="asked" rows={4} hint="One on each line. Say if one was hard." /><Field label="How did it go?" name="text" autocomplete="off" /><Field label="When did they say you'd hear?" name="hear_by" type="date" hint="If they said. Nobody is nudged before then." />
