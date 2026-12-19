@@ -90,14 +90,14 @@ Interviews go on with the link, your notes and a pop-up. Move or delete one on y
 
 For Ashby and Greenhouse postings it also reads the application form before your agent opens it: which questions you've already answered, which ones need you, and any line that says not to use AI.
 
-## The thirteen tools
+## The fourteen tools
 
 | Tool | |
 |---|---|
 | `today` | What to do next, most urgent first |
 | `scan_boards` | New postings that fit |
 | `check_before_applying` | Go, ask or stop |
-| `find_jobs` `save_jobs` `log_event` | The history of every job |
+| `find_jobs` `save_jobs` `log_event` `take_back` | The history of every job |
 | `ask_person` `answers` | Questions for you, and what you've said |
 | `times` `book` `calendar` | Arranging to talk |
 | `insights` | What's working |

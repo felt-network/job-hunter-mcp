@@ -93,3 +93,38 @@ test('nothing is offered or booked on a day off', () => {
   assert.deepEqual(hunt.freeTimes({ minutes: 30, from: '2026-03-05', to: '2026-03-05' }), [])
   assert.throws(() => hunt.book({ title: 'Acme', starts: '2026-03-05T11:00', minutes: 30, who: 'agent' }), /day off/)
 })
+test('an interview written down late does not reopen a job they already said no to', () => {
+  const { hunt, clock } = aHunt()
+  const job = sent(hunt, 'Acme', 'Engineer')
+  clock.now = '2026-03-20T16:00:00.000Z'
+  hunt.log({ job_id: job.id, kind: 'rejected', text: 'They went with someone else.', who: 'agent' })
+  clock.now = '2026-03-22T16:00:00.000Z'
+  assert.equal(hunt.log({ job_id: job.id, kind: 'interviewed', text: 'We talked.', at: '2026-03-10T10:00', who: 'agent' }).job.stage, 'rejected')
+  assert.equal(hunt.log({ job_id: job.id, kind: 'reply', text: 'Our first choice fell through.', who: 'agent' }).job.stage, 'talking')
+})
+test('taking back a wrong entry puts the job where it would have been, and an agent leaves a note', () => {
+  const { hunt, clock } = aHunt()
+  const job = sent(hunt, 'Acme', 'Engineer')
+  clock.now = '2026-03-05T16:00:00.000Z'
+  const reply = hunt.log({ job_id: job.id, kind: 'reply', text: 'Can we talk?', person: 'Ann', needs_reply: true, who: 'agent' })
+  assert.equal(hunt.owedReplies().length, 1)
+  assert.equal(hunt.takeBack(reply.event, 'agent', 'It was about another company').stage, 'applied')
+  assert.equal(hunt.owedReplies().length, 0)
+  assert.match(hunt.jobEvents(job.id).map(e => e.text).join('\n'), /Took back "reply".*Can we talk\?.*another company/)
+  const first = hunt.jobEvents(job.id).find(e => e.kind === 'applied')!
+  const undone = hunt.takeBack(first.id, 'you')
+  assert.equal(undone.stage, 'saved'); assert.equal(undone.applied_at, null); assert.equal(undone.proof, null)
+  assert.equal(hunt.jobEvents(job.id).filter(e => e.kind === 'note').length, 1)
+})
+test('taking back an answer makes the person owed one again, and what the app wrote can\'t be taken back', () => {
+  const { hunt, clock } = aHunt()
+  const job = sent(hunt, 'Acme', 'Engineer')
+  clock.now = '2026-03-05T16:00:00.000Z'
+  hunt.log({ job_id: job.id, kind: 'reply', text: 'Can we talk?', needs_reply: true, who: 'agent' })
+  clock.now = '2026-03-05T17:00:00.000Z'
+  const answer = hunt.log({ job_id: job.id, kind: 'answered', text: 'Yes, Tuesday.', who: 'agent' })
+  assert.equal(hunt.owedReplies().length, 0)
+  hunt.takeBack(answer.event, 'you')
+  assert.equal(hunt.owedReplies().length, 1)
+  assert.throws(() => hunt.takeBack(hunt.jobEvents(job.id).find(e => e.kind === 'saved')!.id, 'you'), /written by the app/)
+})

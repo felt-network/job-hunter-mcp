@@ -59,8 +59,10 @@ function AddJob({ onClose }: { onClose: () => void }) {
 const SAY: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'They confirmed they got it', reply: 'They wrote', answered: 'Answered', follow_up: 'Nudged them', interviewed: 'Interview', offer: 'Offer', accepted: 'Accepted', rejected: 'They said no', withdrawn: 'Pulled out', closed: 'Posting closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
 const BY: Record<string, string> = { you: 'you', agent: 'your agent', calendar: 'your calendar', import: 'import' }
 
+const LOGGED = new Set<string>(['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note'])
+
 export function JobSheet({ id, now, onClose, onOther }: { id: number, now: string, onClose: () => void, onOther: (id: number) => void }) {
-  const { data, error } = useData<{ job: Job, events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), { run, busy, problem } = useAct()
+  const { data, error } = useData<{ job: Job, events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [sure, setSure] = useState<number | null>(null), { run, busy, problem } = useAct()
   if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
   if (!data || data.job.id !== id) return null
   const { job: j, events, others } = data
@@ -75,7 +77,7 @@ export function JobSheet({ id, now, onClose, onOther }: { id: number, now: strin
         <Pick label="What happened" name="kind" options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', 'I applied']] as [string, string][]), ['reply', 'They wrote to me'], ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone'], ...(j.applied_at ? [] : [['skipped', 'I don\'t want this one']] as [string, string][])]} />
         <Area label="In a line or two" name="text" required rows={2} /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
       <h3>The story so far</h3>
-      <ol class="story">{[...events].reverse().map(e => <li class={`k-${e.kind}`}><p><b>{SAY[e.kind]}</b>{e.person && `, ${e.person}`}{e.needs_reply === 1 && !e.answered_at && <span class="tag you">waiting {since(e.at, now)}</span>}</p>{e.text && <p>{without(e.text, j.company)}</p>}<p class="fine">{shortDay(e.at)}, {clock(e.at)}, written down by {BY[e.who] ?? e.who}</p></li>)}</ol>
+      <ol class="story">{[...events].reverse().map(e => <li class={`k-${e.kind}`}><p><b>{SAY[e.kind]}</b>{e.person && `, ${e.person}`}{e.needs_reply === 1 && !e.answered_at && <span class="tag you">waiting {since(e.at, now)}</span>}</p>{e.text && <p>{without(e.text, j.company)}</p>}<p class="fine">{shortDay(e.at)}, {clock(e.at)}, written down by {BY[e.who] ?? e.who}{LOGGED.has(e.kind) && <> <button class="link" disabled={busy} onClick={() => setSure(sure === e.id ? null : e.id)}>That's wrong</button></>}</p>{sure === e.id && <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('take_back', { id: e.id }).then((r) => { if (r) setSure(null) }) }}>Remove this entry</button><button onClick={() => setSure(null)}>Keep it</button></div>}</li>)}</ol>{mode === 'read' && <Problem>{problem}</Problem>}
       {others.length > 0 && <><h3>Also at {j.company}</h3><ul class="then">{others.map(o => <li><button class="link" onClick={() => onOther(o.id)}>{o.role}</button><span>{STAGE_NAME[o.stage]}</span></li>)}</ul></>}
       {j.description && <details><summary>The posting, as it was when it was saved</summary><div class="posting">{j.description}</div></details>}
       <p class="fine">{count(events.length, 'entry', 'entries')}. Job #{j.id}, if you want to tell your agent about it.</p>

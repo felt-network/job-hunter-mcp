@@ -48,6 +48,11 @@ const STAGE_AFTER: Partial<Record<AnyKind, Stage>> = {
 const DEPTH: Record<Stage, number> = { saved: 0, skipped: 0, closed: 0, applied: 1, talking: 2, interviewing: 3, offer: 4, accepted: 5, rejected: 9, withdrawn: 9 }
 const ENDS = new Set<AnyKind>(['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'])
 
+const step = (stage: Stage, kind: AnyKind): Stage => {
+  const next = STAGE_AFTER[kind]
+  return next && (ENDS.has(kind) || DEPTH[next] > DEPTH[stage] || (DEPTH[stage] === 9 && DEPTH[next] >= 2) || stage === 'closed' || stage === 'skipped') ? next : stage
+}
+
 const overlaps = (a: { starts: string, ends: string }, starts: string, ends: string, gap = 0): boolean =>
   new Date(a.starts).getTime() - gap * 60_000 < new Date(ends).getTime() && new Date(a.ends).getTime() + gap * 60_000 > new Date(starts).getTime()
 
@@ -217,9 +222,24 @@ export class Hunt {
         this.run(`update holds set state = 'released' where job_id = ? and state = 'offered'`, job.id)
       }
       if (e.kind === 'applied' || ENDS.has(e.kind)) this.run(`update asks set dropped_at = ? where answered_at is null and dropped_at is null and choices = ? and id in (select ask_id from ask_jobs where job_id = ?)`, this.stamp(), APPROVE, job.id)
-      const next = STAGE_AFTER[e.kind]
-      if (next && (ENDS.has(e.kind) || DEPTH[next] > DEPTH[job.stage] || (DEPTH[job.stage] === 9 && DEPTH[next] >= 2) || ['closed', 'skipped'].includes(job.stage))) this.run('update jobs set stage = ? where id = ?', next, job.id)
+      const endedLater = this.jobEvents(job.id).some(x => x.at > at && STAGE_AFTER[x.kind] === job.stage && ENDS.has(x.kind))
+      if (!endedLater) this.run('update jobs set stage = ? where id = ?', step(job.stage, e.kind), job.id)
       return { event, job: this.job(job.id) }
+    })
+  }
+
+  takeBack(id: number, who: string, why = ''): Job {
+    const e = this.one<HuntEvent>('select * from events where id = ?', id), zone = this.rules().time_zone
+    if (!e || e.job_id === null) throw new Refusal(`There is no entry #${id}.`, 'find_jobs with a job id shows the number of every entry.')
+    if (!(EVENT_KINDS as readonly string[]).includes(e.kind)) throw new Refusal(`Entry #${id} was written by the app itself.`, 'Change or cancel the meeting with book instead.')
+    const job = this.job(e.job_id)
+    return inTx(this.db, () => {
+      this.run('delete from events where id = ?', id)
+      if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null where id = ?', job.id)
+      if (e.kind === 'answered') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
+      if (STAGE_AFTER[e.kind]) this.run('update jobs set stage = ? where id = ?', this.jobEvents(job.id).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), job.id)
+      if (who !== 'you') this.addEvent({ job_id: job.id, at: this.stamp(), kind: 'note', text: `Took back "${e.kind}" from ${sayWhen(e.at, zone)}, which said: ${e.text}${why ? `. Why: ${why}` : ''}`, who })
+      return this.job(job.id)
     })
   }
 

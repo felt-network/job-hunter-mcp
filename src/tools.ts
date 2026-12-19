@@ -106,7 +106,7 @@ export function hunterServer(c: Context): McpServer {
     if (a.id !== undefined) {
       const j = hunt.job(a.id), z0 = zone()
       return [jobLine(j, z0), j.url, j.source ? `Found on ${j.source}` : null, j.fit_why ? `Why it fits: ${j.fit_why}` : null, j.proof ? `Proof it was sent: ${j.proof}` : null,
-        `History:\n${list(hunt.jobEvents(j.id).map(e => `${sayWhen(e.at, z0)}, ${e.kind}${e.person ? ` (${e.person})` : ''}: ${e.text}${e.needs_reply && !e.answered_at ? ' [WAITING FOR AN ANSWER]' : ''}`), 'nothing yet')}`,
+        `History:\n${list(hunt.jobEvents(j.id).map(e => `entry #${e.id}, ${sayWhen(e.at, z0)}, ${e.kind}${e.person ? ` (${e.person})` : ''}: ${e.text}${e.needs_reply && !e.answered_at ? ' [WAITING FOR AN ANSWER]' : ''}`), 'nothing yet')}`,
         hunt.jobMeetings(j.id).length ? `Meetings:\n${list(hunt.jobMeetings(j.id).map(m => `${meetingLine(m, z0)}${m.link ? `, ${m.link}` : ''}${m.outcome ? `. ${m.outcome}` : ''}`), '')}` : null,
         j.description ? theirs(j.description) : null].filter(Boolean).join('\n\n')
     }
@@ -165,6 +165,10 @@ export function hunterServer(c: Context): McpServer {
     if (unasked) hunt.sentUnasked(a.job_id)
     return `Logged. ${jobLine(r.job, zone())}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? '\nThey are waiting. If they want to talk, use times next.' : ''}`
   })
+
+  tool('take_back', 'Take back an entry', 'Remove something log_event wrote that was wrong: the wrong job, the wrong kind, or a thing that never happened. The job goes back to where it would have been, and a note says what was removed. find_jobs with a job id shows the number of every entry.', {
+    entry: z.number().int(), why: z.string().describe('What was wrong with it'),
+  }, { destructiveHint: true }, a => `Taken back. ${jobLine(hunt.takeBack(a.entry, who, a.why), zone())}`)
 
   tool('ask_person', 'Ask the person', 'Put a question only the person can answer on their dashboard, with the jobs waiting on it. Ask once: the answer is saved for every later form. Look in answers and the resume first. Never ask for a password here. To get a yes or no on one application, pass approve_job and nothing else.', {
     question: z.string().optional().describe('One question, worded so it can be answered in a line. Quote the form if the wording matters'), why: z.string().optional().describe('What is waiting on it'), choices: z.array(z.string()).min(2).max(6).optional().describe('If it is a choice'), jobs: z.array(z.number().int()).optional().describe('Ids of the jobs waiting on it'),
@@ -308,4 +312,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.1.1'
+export const VERSION = '0.1.2'
