@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
+import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { atLength } from '../src/text.ts'
-import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
+import { Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -166,7 +166,7 @@ function InPlay({ s }: { s: State }) {
     if (going.has(j.id)) return <span class="mute">Approved, not sent yet</span>
     if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
     if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${lower(dayWord(t.due, s.now))}` : 'Yours to do'}</b>
-    if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
+    if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {atTime(m)}</span>
     if (asked.has(j.id)) return <b>They wrote last, {since(j.last_at, s.now)} ago</b>
     if (j.hear_by) return <span class="mute">You should hear by {byDay(j.hear_by, s.now)}</span>
     return <span class="mute">Their turn{j.last_at !== j.added_at && `, ${since(j.last_at, s.now)}`}</span>
@@ -272,7 +272,7 @@ const taskFor = (t: State['tasks'][number]): string => `${small(t.what)}${t.what
 function dueToday(s: State): string[] {
   const today = dateKey(s.now), late = overdue(s), draft = s.asks.filter(a => a.kind === 'reply'), who = [...new Set([...draft.map(a => a.jobs[0]?.company ?? a.to_whom ?? 'Someone'), ...late.map(o => o.job.company)])]
   return [
-    ...s.meetings.filter(m => dateKey(m.starts) === today).map(m => `${m.title} at ${clock(m.starts)}`),
+    ...s.meetings.filter(m => dateKey(m.starts) === today).map(m => `${m.title} at ${atTime(m)}`),
     ...s.tasks.filter(t => t.due && dateKey(t.due) <= today).map(t => `${taskFor(t)} (${t.due! < s.now ? 'was due' : 'due'} ${dateKey(t.due!) === today ? 'at' : lower(dayWord(t.due!, s.now))}${dateKey(t.due!) === today ? ` ${clock(t.due!)}` : ''})`),
     ...who.map(w => `an answer to ${w}`),
   ]
@@ -290,7 +290,7 @@ function GotRight({ s }: { s: State }) {
   const { run, busy, problem } = useAct(), shown = s.unsure.slice(0, AT_ONCE), one = shown.length === 1, left = s.unsure.length - shown.length
   return (
     <li class="ask"><h3>{one ? 'Did your agent get this right?' : 'Did your agent get these right?'}</h3><p>{shown.every(a => a.from === 'your resume') ? `It took ${one ? 'this' : 'these'} from your resume` : `You didn't say ${one ? 'this' : 'these'} yourself`}, and employers will see {one ? 'it' : 'them'} on forms.</p>
-      <dl class="right">{shown.map(a => <div key={a.id}><dt>{a.question}</dt><dd>{a.answer ?? <a href="#/answers">Private. Look at it in Answers</a>}</dd></div>)}</dl>
+      <dl class="right">{shown.map(a => <div key={a.id}><dt>{a.question}</dt><dd>{a.answer ?? <a href="#/answers">Private. Look at it in Answers</a>}{a.note && <p class="fine">Only your agent sees: {a.note}</p>}</dd></div>)}</dl>
       <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('confirm_answers', { ids: shown.map(a => a.id) }) }}>{one ? 'That\'s right' : shown.length === 2 ? 'Both are right' : `All ${shown.length} are right`}</button><a class="button" href="#/answers">Change {one ? 'it' : 'one'}</a></div>{left > 0 && <p class="fine">Then {left} more.</p>}<Problem>{problem}</Problem></li>
   )
 }
@@ -330,11 +330,11 @@ export function Today({ s }: { s: State }) {
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>
                 {next
-                  ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{clock(next.starts)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}
+                  ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{atTime(next)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}<Doubt m={next} />
                       {next.link ? <Where at={next.link} /> : <p>No link yet. Your agent has been told to get one.</p>}
                       {next.prep && <details><summary>Your notes for it</summary><Prep text={next.prep} /></details>}</div>
                   : <p class="mute">Nothing is booked in the next two weeks.</p>}
-                {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {clock(m.starts)}</span></li>)}</ul>}
+                {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {atTime(m)}</span></li>)}</ul>}
               </section>
               <Held s={s} />
               <ByHand s={s} />

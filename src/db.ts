@@ -103,6 +103,8 @@ alter table jobs add column own text;
 create table site_posts (url text primary key, host text not null, listing text not null) strict;
 `, `
 alter table answers add column note text;
+`, `
+alter table meetings add column not_confirmed text;
 `]
 
 export type Db = DatabaseSync

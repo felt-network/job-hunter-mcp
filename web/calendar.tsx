@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { addDays, DAY_KEYS, hoursOn, localTime, sideBySide, type Span, stretches, wallToUtc, weekday } from '../src/time.ts'
-import { type Busy, clock, dateKey, type Hold, type Meeting, monthDay, type State, useAct, useData } from './lib.ts'
+import { atTime, type Busy, clock, dateKey, type Hold, type Meeting, monthDay, type State, useAct, useData } from './lib.ts'
 import { type Kept, KeptFree, MeetingSheet, NewMeeting } from './meeting.tsx'
 import { Loading, Problem } from './ui.tsx'
 
@@ -46,7 +46,7 @@ export function Calendar({ s }: { s: State }) {
                 {[
                   ...data.busy.filter(b => !b.all_day && on(b, d)).map(b => ({ at: b.starts, el: <div class={`box busy${short(b)}`} title={b.title} style={place(b, d)}><b>{b.title}</b><span>{clock(b.starts)}</span></div> })),
                   ...data.holds.filter(h => on(h, d)).map(h => ({ at: h.starts, el: <button class={`box hold${short(h)}`} style={place(h, d)} onClick={() => setHeld(h)}><b>{[h.company, h.person].filter(Boolean).join(', ')}</b><span>{clock(h.starts)}<span class="says">, kept free</span></span></button> })),
-                  ...data.meetings.filter(m => on(m, d)).map(m => ({ at: m.starts, el: <button class={`box meet${short(m)}${m.state !== 'booked' ? ' past' : ''}`} style={place(m, d)} onClick={() => setOpen(m.id)}><b>{m.title}</b><span>{clock(m.starts)}</span></button> })),
+                  ...data.meetings.filter(m => on(m, d)).map(m => ({ at: m.starts, el: <button class={`box meet${short(m)}${m.state !== 'booked' ? ' past' : m.not_confirmed ? ' maybe' : ''}`} title={`${m.title}, ${atTime(m)}`} style={place(m, d)} onClick={() => setOpen(m.id)}><b>{m.title}</b><span>{atTime(m)}</span></button> })),
                 ].sort((a, b) => a.at.localeCompare(b.at)).map(x => x.el)}
                 {data.busy.length + data.holds.length + data.meetings.length > 0 && !all.some(x => on(x, d)) && dues(d).length === 0 && <span class="nothing">Nothing on</span>}
               </div>

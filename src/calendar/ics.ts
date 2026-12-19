@@ -1,5 +1,6 @@
 import ICAL from 'ical.js'
 import type { Busy, Meeting } from '../hunt.ts'
+import { onCalendar } from './link.ts'
 
 const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d+/, '')
 const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n')
@@ -21,10 +22,10 @@ export const meetingText = (m: Meeting): string => [m.link ? `Join: ${m.link}` :
 export function eventLines(m: Meeting, sequence: number): string[] {
   const text = meetingText(m)
   return [
-    'BEGIN:VEVENT', `UID:${m.uid}`, `DTSTAMP:${stamp(m.made_at)}`, `SEQUENCE:${sequence}`, `DTSTART:${stamp(m.starts)}`, `DTEND:${stamp(m.ends)}`, `SUMMARY:${esc(m.title)}`,
+    'BEGIN:VEVENT', `UID:${m.uid}`, `DTSTAMP:${stamp(m.made_at)}`, `SEQUENCE:${sequence}`, `DTSTART:${stamp(m.starts)}`, `DTEND:${stamp(m.ends)}`, `SUMMARY:${esc(onCalendar(m))}`,
     ...(text ? [`DESCRIPTION:${esc(text)}`] : []), ...(m.link ? [`LOCATION:${esc(m.link)}`, ...(/^https?:\/\//.test(m.link) ? [`URL:${m.link}`] : [])] : []),
     `STATUS:${m.state === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'}`,
-    ...(JSON.parse(m.alerts) as number[]).flatMap(min => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(m.title)}`, `TRIGGER:-PT${min}M`, 'END:VALARM']),
+    ...(JSON.parse(m.alerts) as number[]).flatMap(min => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(onCalendar(m))}`, `TRIGGER:-PT${min}M`, 'END:VALARM']),
     'END:VEVENT',
   ]
 }

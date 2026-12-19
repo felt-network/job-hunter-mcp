@@ -127,3 +127,5 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 .working .practice { margin: 1rem 0 1.2rem; }
 .leak { font-weight: 650; border-left: 3px solid var(--ask, #fc0); padding-left: .7rem; margin-top: .4rem; }
 .first-ask { max-width: 60ch; margin-top: .5rem; } .elsewhere { margin-top: 2rem; font-weight: 650; }
+.doubt { border-left: 3px solid var(--you); padding-left: .75rem; margin: .75rem 0; }
+.box.meet.maybe { background: var(--meet-soft); color: var(--meet); border: 2px solid var(--meet); }

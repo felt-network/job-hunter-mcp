@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { onCalendar } from '../src/calendar/link.ts'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { basicRank } from '../src/basics.ts'
 import { exportJson, importData } from '../src/import.ts'
@@ -54,6 +55,23 @@ test('when bookings need a yes, booking, moving and cancelling are all refused w
   assert.ok(!(await say('book', { id: 1, prep: 'Read their blog' })).refused)
   clock.now = '2026-03-05T20:00:00.000Z'
   assert.ok(!(await say('book', { id: 1, went: 'Well' })).refused)
+})
+test('a time the other side never agreed to says so to the agent, the calendar and the story, until they confirm or it moves', async () => {
+  const { hunt, say } = await anAgent()
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY }, 'agent'), b = { job_id: job.id, title: 'Acme, first call', starts: '2026-03-05T11:00', not_confirmed: 'He said Thursday, no time yet' }
+  assert.match((await say('book', { ...b, said: 'ok' })).text, /HAVEN'T CONFIRMED THIS TIME: He said Thursday/)
+  assert.match((await say('today')).text, /HAVEN'T CONFIRMED/)
+  assert.equal(onCalendar(hunt.meeting(1)), 'Acme, first call (time not confirmed)')
+  assert.match(hunt.jobEvents(job.id).find(e => e.kind === 'booked')!.text, /haven't confirmed that time/)
+  await say('book', { id: 1, prep: 'Read their blog' })
+  assert.ok(hunt.meeting(1).not_confirmed)
+  await say('book', { id: 1, not_confirmed: '' })
+  assert.equal(hunt.meeting(1).not_confirmed, null)
+  assert.equal(onCalendar(hunt.meeting(1)), 'Acme, first call')
+  assert.match(hunt.jobEvents(job.id).map(e => e.text).join(), /they confirmed/)
+  hunt.changeMeeting(1, { not_confirmed: 'Moved, waiting on them', who: 'agent' })
+  hunt.changeMeeting(1, { starts: '2026-03-05T12:00', who: 'agent' })
+  assert.equal(hunt.meeting(1).not_confirmed, null)
 })
 test('the form check shows what is answered, what is missing, and a line that forbids AI', async () => {
   const { hunt, say } = await anAgent(form([field('LinkedIn'), field('Phone'), field('Why us?'), field('Pronouns', false)], '<p>Please answer in your own words.</p>'))

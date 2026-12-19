@@ -15,6 +15,11 @@ export function Where({ at }: { at: string }) {
   return <p>{at}{place.kind !== 'words' && <> <a href={place.href} {...(place.kind === 'map' ? { target: '_blank', rel: 'noreferrer' } : {})}>{place.kind === 'map' ? 'Directions' : 'Call'}</a></>}</p>
 }
 
+export function Doubt({ m }: { m: Meeting }) {
+  const { run, busy, problem } = useAct()
+  return m.not_confirmed === null ? null : <div class="doubt"><p><b>They haven't confirmed this time.</b> {m.not_confirmed}</p><p><button class="link" disabled={busy} onClick={() => { void run('change_meeting', { id: m.id, not_confirmed: '' }) }}>They confirmed {clock(m.starts)}</button></p><Problem>{problem}</Problem></div>
+}
+
 export function Prep({ text }: { text: string }) {
   const { first, more } = readNotes(text)
   return <div class="prep"><Blocks of={first} />{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
@@ -51,6 +56,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id:
   return (
     <Sheet title={m.title} sub={`${weekdayName(m.starts)}, ${shortDay(m.starts).split(', ').at(-1)} at ${clock(m.starts)}, ${minutes} minutes`} onClose={onClose}>
       {mode === 'read' && <>
+        {ahead && <Doubt m={m} />}
         {m.with_whom && <p>With {m.with_whom}</p>}
         {m.link && <Where at={m.link} />}
         {ahead && loose && <ToGoogle m={m} />}

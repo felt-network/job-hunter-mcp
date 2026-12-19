@@ -49,7 +49,7 @@ export const APPROVED_DRAFT = 'a draft you approved'
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number, about: string | null, note: string | null }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
-  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null,
+  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null, not_confirmed: string | null,
 }
 export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released' }
 export type Busy = { cal: string, uid: string, starts: string, ends: string, title: string, all_day: number }
@@ -776,7 +776,7 @@ export class Hunt {
     return out
   }
 
-  book(b: { title: string, starts: string, minutes: number, who: string, job_id?: number, kind?: string, link?: string, with_whom?: string, prep?: string, anyway?: string }): Meeting {
+  book(b: { title: string, starts: string, minutes: number, who: string, job_id?: number, kind?: string, link?: string, with_whom?: string, prep?: string, not_confirmed?: string, anyway?: string }): Meeting {
     const rules = this.rules(), zone = rules.time_zone
     if (b.job_id !== undefined) this.job(b.job_id)
     const at = parseWhen(b.starts, zone), starts = at.toISOString(), ends = new Date(at.getTime() + b.minutes * 60_000).toISOString()
@@ -787,11 +787,11 @@ export class Hunt {
     if (why.length && !b.anyway) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. Nothing was booked.`, 'If the person says yes to it anyway, book again with said set to their words.')
     const job = b.job_id === undefined || past ? null : this.job(b.job_id), prep = b.prep?.trim() || job?.notes || null, own = b.prep?.trim() ? this.ownAfter({ text: job?.notes ?? null, own: job?.own ?? null }, b.prep, b.who) : job?.own ?? null
     return inTx(this.db, () => {
-      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, own, alerts, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,?,'booked',?,'${past ? 'none' : 'pending'}')`,
-        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, prep, own, JSON.stringify(rules.alerts), this.stamp())
+      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, own, alerts, not_confirmed, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,?,?,'booked',?,'${past ? 'none' : 'pending'}')`,
+        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, prep, own, JSON.stringify(rules.alerts), past ? null : b.not_confirmed?.trim() || null, this.stamp())
       if (b.job_id !== undefined) {
         if (!past) this.run('update jobs set notes = null, own = null where id = ?', b.job_id)
-        this.addEvent({ job_id: b.job_id, at: past ? starts : this.stamp(), kind: past ? 'note' : 'booked', text: `${b.title.trim()}, ${past ? `was due ${sayWhen(starts, zone)}. Nobody has said whether it happened` : sayWhen(starts, zone)}${b.anyway && why.length ? `. You were asked first, and said: "${b.anyway}"` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
+        this.addEvent({ job_id: b.job_id, at: past ? starts : this.stamp(), kind: past ? 'note' : 'booked', text: `${b.title.trim()}, ${past ? `was due ${sayWhen(starts, zone)}. Nobody has said whether it happened` : sayWhen(starts, zone)}${!past && b.not_confirmed?.trim() ? `. They haven't confirmed that time: ${b.not_confirmed.trim()}` : ''}${b.anyway && why.length ? `. You were asked first, and said: "${b.anyway}"` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
         if (!past) for (const h of this.holds()) if (h.job_id === b.job_id) this.run('update holds set state = ? where id = ?', overlaps(h, starts, ends) ? 'taken' : 'released', h.id)
         this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', this.stamp(), b.job_id, past ? starts : this.stamp())
         const job = this.job(b.job_id)
@@ -802,7 +802,7 @@ export class Hunt {
     })
   }
 
-  changeMeeting(id: number, c: { title?: string, starts?: string, minutes?: number, link?: string, with_whom?: string, prep?: string, anyway?: string, who: string }): Meeting {
+  changeMeeting(id: number, c: { title?: string, starts?: string, minutes?: number, link?: string, with_whom?: string, prep?: string, not_confirmed?: string, anyway?: string, who: string }): Meeting {
     const m = this.meeting(id), zone = this.rules().time_zone
     if (m.state === 'cancelled') throw new Refusal(`Meeting #${id} was cancelled. Book a new one.`)
     const length = new Date(m.ends).getTime() - new Date(m.starts).getTime()
@@ -813,11 +813,13 @@ export class Hunt {
       const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { meeting: id, job: m.job_id })]
       if (why.length) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. The meeting stays at ${sayWhen(m.starts, zone)}.`, 'If the person says yes to it anyway, try again with said set to their words.')
     }
+    const doubt = c.not_confirmed !== undefined ? c.not_confirmed.trim() || null : c.starts ? null : m.not_confirmed
     const own = c.prep === undefined ? m.own : this.ownAfter({ text: m.prep, own: m.own }, c.prep, c.who)
     return inTx(this.db, () => {
-      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, own = ?, state = 'booked', cal_state = 'pending' where id = ?`,
-        c.title ?? m.title, starts, ends, c.link ?? m.link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, own, id)
+      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, own = ?, not_confirmed = ?, state = 'booked', cal_state = 'pending' where id = ?`,
+        c.title ?? m.title, starts, ends, c.link ?? m.link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, own, doubt, id)
       if (moved && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'moved', text: `${c.title ?? m.title} moved from ${sayWhen(m.starts, zone)} to ${sayWhen(starts, zone)}`, who: c.who })
+      else if (m.not_confirmed && !doubt && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'note', text: `${c.title ?? m.title}: they confirmed ${sayWhen(starts, zone)}`, who: c.who })
       return this.meeting(id)
     })
   }

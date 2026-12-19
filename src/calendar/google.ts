@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Busy, Meeting } from '../hunt.ts'
 import { meetingText } from './ics.ts'
+import { onCalendar } from './link.ts'
 import type { Calendar, Found } from './sync.ts'
 
 export type GoogleLogin = { kind: 'google', client_id: string, client_secret: string, refresh_token: string, calendar: string, name: string }
@@ -72,7 +73,7 @@ export class Google implements Calendar {
   }
   async save(m: Meeting): Promise<string> {
     const body = {
-      summary: m.title, description: meetingText(m), ...(m.link ? { location: m.link } : {}), start: { dateTime: m.starts }, end: { dateTime: m.ends },
+      summary: onCalendar(m), description: meetingText(m), ...(m.link ? { location: m.link } : {}), start: { dateTime: m.starts }, end: { dateTime: m.ends },
       reminders: { useDefault: false, overrides: (JSON.parse(m.alerts) as number[]).map(minutes => ({ method: 'popup', minutes })) },
     }
     const change = async (id: string) => { await this.ok(await this.call('PATCH', `${this.cal}/${encodeURIComponent(id)}`, { ...body, status: 'confirmed' }), 'changing the event'); return id }

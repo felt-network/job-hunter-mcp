@@ -1,7 +1,7 @@
 import { Answered, AskCard, type Done } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
-import { byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
+import { atTime, byDay, clock, count, dateKey, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
 import { NewMeeting, Notes } from './meeting.tsx'
 import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
@@ -40,7 +40,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
     : [{ name: null, rows }]
   const state = (j: Job) => {
     const m = next.get(j.id)
-    if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
+    if (m) return <><span class="tag meet">{shortDay(m.starts)}, {atTime(m)}</span></>
     return <>{(text || tab === 'ended' || tab === 'open' && j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b>  : j.stage === 'applied' ? j.applied_at ? `sent ${monthDay(j.applied_at)}` : '' : tab === 'rejected' && !text && j.applied_at && j.last_at === j.applied_at ? `sent ${monthDay(j.applied_at)}` : tab === 'rejected' && !text && j.applied_at ? `no ${after(j)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
   return (

@@ -63,7 +63,7 @@ export function Curve({ curve }: { curve: Insights['curve'] }) {
         {Array.from({ length: Math.floor(last / step) + 1 }, (_, i) => i * step).map(d => <text x={X(d)} y={H - 8} class="tick" text-anchor={d === 0 ? 'start' : X(d) > w - 20 ? 'end' : 'middle'}>{d === 0 ? 'Sent' : d}</text>)}
         {curve.half !== null && mark(curve.half, 'half are in', 'start')}{curve.most !== null && curve.most !== curve.half && mark(curve.most, '9 in 10 are in', 'end')}
       </svg>}
-      <Table head={['By day', 'Share of all applications that had heard back']} rows={curve.points.slice(1).map(p => [p.day, pct(p.share)])} />
+      <Table head={['By day', 'Share that hear back by then, judged from the ones that old']} rows={curve.points.slice(1).map(p => [p.day, pct(p.share)])} />
     </div>
   )
 }
