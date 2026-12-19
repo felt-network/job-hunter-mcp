@@ -70,6 +70,11 @@ alter table jobs drop column high;
 `, `
 alter table jobs add column posted text;
 alter table seen add column posted text;
+`, `
+create table tasks (
+  id integer primary key, job_id integer not null references jobs(id) on delete cascade, what text not null, due text, minutes integer, link text,
+  made_at text not null, done_at text, dropped_at text
+) strict;
 `]
 
 export type Db = DatabaseSync

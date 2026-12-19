@@ -47,7 +47,7 @@ export function webServer(o: WebOptions): Server {
     const now = hunt.now(), day = 86_400_000
     return {
       now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
-      owed: hunt.owedReplies(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
+      owed: hunt.owedReplies(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
   }
@@ -65,6 +65,8 @@ export function webServer(o: WebOptions): Server {
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
     reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
     decide: (b) => { const d = z.object({ job_id: z.number().int(), say: z.enum(['Apply', 'Skip']).nullable() }).parse(b); return hunt.decide(d.job_id, d.say) },
+    add_task: (b) => { const t = z.object({ job_id: z.number().int(), what: z.string(), due: z.string().optional(), link: z.string().optional() }).parse(b); if (t.link && !URL.canParse(t.link)) throw new Refusal('That link isn\'t a web address.'); return hunt.addTask(t) },
+    settle_task: (b) => { const t = id.extend({ how: z.enum(['done', 'dropped', 'open']) }).parse(b); return hunt.settleTask(t.id, t.how, 'you') },
     nudge: (b) => { const n = z.object({ job_id: z.number().int(), on: z.boolean() }).parse(b); return hunt.nudge(n.job_id, n.on) },
     drop_ask: b => hunt.dropAsk(id.parse(b).id),
     save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean() }).parse(b); return hunt.saveAnswer({ ...a, said_by: 'you' }) },

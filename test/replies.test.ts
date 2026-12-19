@@ -72,3 +72,16 @@ test('a nudge is asked for by the person, done once, and dropped if they write f
   const never = hunt.saveJob({ company: 'Beta', role: 'Engineer' }, 'agent').job
   assert.throws(() => hunt.nudge(never.id, true), /nobody to nudge/)
 })
+test('something only the person can do stays until they do it, whatever else is said', () => {
+  const { hunt, job, later } = waiting(), open = () => hunt.openTasks().map(t => [t.what, t.due])
+  const t = hunt.addTask({ job_id: job.id, what: 'Record the video interview', due: '2026-03-08' })
+  assert.deepEqual(open(), [['Record the video interview', '2026-03-09T05:59:00.000Z']])
+  assert.equal(hunt.addTask({ job_id: job.id, what: 'Record the video interview', due: '2026-03-08T17:00', minutes: 30 }).id, t.id)
+  later('2026-03-05T16:00:00.000Z')
+  hunt.log({ job_id: job.id, kind: 'answered', text: 'Will do, thanks.', who: 'agent' })
+  assert.deepEqual(open(), [['Record the video interview', '2026-03-08T23:00:00.000Z']])
+  hunt.settleTask(t.id, 'done', 'you'); assert.equal(open().length, 0); assert.equal(hunt.jobEvents(job.id).at(-1)!.text, 'Done: Record the video interview')
+  hunt.settleTask(t.id, 'open', 'you'); assert.equal(open().length, 1); assert.equal(hunt.jobEvents(job.id).at(-1)!.kind, 'answered')
+  hunt.log({ job_id: job.id, kind: 'rejected', text: 'No.', who: 'agent' }); assert.equal(open().length, 0)
+  assert.throws(() => hunt.addTask({ job_id: job.id, what: 'Test' }), /nothing is owed/)
+})

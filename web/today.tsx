@@ -46,6 +46,25 @@ function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {
   return <li class="done" role="status"><p>{d.question} <b>{d.answer}</b></p><button class="link" disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>
 }
 
+const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${dayWord(t.due, now).replace(/^(To|Yes)/, m => m.toLowerCase())} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.`)
+function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, onDone: (t: State['tasks'][number]) => void }) {
+  const { run, busy, problem } = useAct(), settle = (how: 'done' | 'dropped') => { void run('settle_task', { id: t.id, how }).then((r) => { if (r) onDone(t) }) }
+  const close = t.due !== null && Date.parse(t.due) - Date.parse(now) < 48 * 3_600_000
+  return (
+    <li class="ask">
+      <h3>{t.what}, for {t.job.company}</h3>
+      <p>{close ? <b>{dueText(t, now)}</b> : dueText(t, now)}</p>
+      <div class="row">{t.link && /^https?:/.test(t.link) && <a class="button ink" href={t.link} target="_blank" rel="noreferrer">Open it</a>}<button disabled={busy} onClick={() => settle('done')}>I did it</button><a class="button plain" href={`#/jobs/${t.job.id}`}>See the job</a></div>
+      <Problem>{problem}</Problem>
+      <p class="fine"><button class="link" disabled={busy} onClick={() => settle('dropped')}>Not doing this</button></p>
+    </li>
+  )
+}
+function Settled({ t, onUndo }: { t: State['tasks'][number], onUndo: () => void }) {
+  const { run, busy, problem } = useAct()
+  return <li class="done" role="status"><p>{t.what}, for {t.job.company}. <b>Off your list</b></p><button class="link" disabled={busy} onClick={() => { void run('settle_task', { id: t.id, how: 'open' }).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>
+}
+
 function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState('')
   return (
@@ -94,15 +113,16 @@ const SILENT = 10
 function InPlay({ s }: { s: State }) {
   const talking = useData<{ rows: Job[], total: number }>('/api/jobs?tab=talking'), meeting = useData<{ rows: Job[], total: number }>('/api/jobs?tab=interviewing'), offer = useData<{ rows: Job[], total: number }>('/api/jobs?tab=offer')
   if (!talking.data || !meeting.data || !offer.data) return null
-  const owed = new Map(s.owed.map(o => [o.job.id, o])), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m]))
-  const turn = (j: Job) => (owed.has(j.id) ? 0 : next.has(j.id) ? 1 : 2), soonest = (j: Job) => owed.get(j.id)?.at ?? next.get(j.id)?.starts ?? ''
+  const owed = new Map(s.owed.map(o => [o.job.id, o])), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m])), task = new Map([...s.tasks].reverse().map(t => [t.job.id, t]))
+  const turn = (j: Job) => (owed.has(j.id) || task.has(j.id) ? 0 : next.has(j.id) ? 1 : 2), soonest = (j: Job) => owed.get(j.id)?.at ?? task.get(j.id)?.due ?? next.get(j.id)?.starts ?? ''
   const all = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => turn(a) - turn(b) || soonest(a).localeCompare(soonest(b)) || b.last_at.localeCompare(a.last_at))
   const silent = all.filter(j => turn(j) === 2 && !going.has(j.id) && daysSince(j.last_at, s.now) >= SILENT), rows = all.filter(j => !silent.includes(j))
   if (all.length === 0) return null
   const where = (j: Job) => {
-    const o = owed.get(j.id), m = next.get(j.id)
+    const o = owed.get(j.id), m = next.get(j.id), t = task.get(j.id)
     if (going.has(j.id)) return <span class="mute">Your reply is about to go out</span>
     if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
+    if (t) return <b>{t.due ? `Yours, ${t.due < s.now ? 'was due' : 'due'} ${dayWord(t.due, s.now)}` : 'Yours to do'}</b>
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
     return <span class="mute">Their turn, {since(j.last_at, s.now)}</span>
   }
@@ -173,13 +193,13 @@ export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
   return (!sending && s.rules.agent_replies === 'asks') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
-const cards = (s: State): number => s.asks.filter(a => a.kind !== 'apply').length + s.unfinished.length + overdue(s).length
+const cards = (s: State): number => s.asks.filter(a => a.kind !== 'apply').length + s.unfinished.length + overdue(s).length + s.tasks.length
 export const yoursNow = (s: State): number => cards(s) + Number(s.to_decide.total > 0)
 
 export function Today({ s }: { s: State }) {
-  const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([])
+  const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), [settled, setSettled] = useState<State['tasks']>([])
   const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
-  const main = yours > 0 || done.length > 0 || s.to_decide.rows.length > 0
+  const main = yours > 0 || done.length + settled.length > 0 || s.to_decide.rows.length > 0
   const empty = !s.set_up && Object.values(s.counts).every(n => n === 0)
   const say = empty ? 'Let\'s get your hunt going.' : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
   const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
@@ -189,7 +209,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length > 0) && <ul>{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.tasks.map(t => <TaskCard key={`t${t.id}`} t={t} now={s.now} onDone={x => setSettled([...settled.filter(y => y.id !== x.id), x])} />)}{settled.filter(x => !s.tasks.some(t => t.id === x.id)).map(t => <Settled key={`x${t.id}`} t={t} onUndo={() => setSettled(settled.filter(x => x.id !== t.id))} />)}{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

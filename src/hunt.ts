@@ -24,6 +24,7 @@ export type Job = {
   fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
+export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
@@ -43,6 +44,8 @@ export type NewJob = {
 }
 export type Check = { verdict: 'go' | 'ask' | 'stop', reasons: string[], same_posting: Job | null, at_company: Job[] }
 
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/
+const isOpen = (s: Stage): boolean => (OPEN_STAGES as readonly string[]).includes(s)
 const asMoment = (d: string): string => (d.length === 10 ? `${d}T12:00:00.000Z` : d)
 
 export class Refusal extends Error {
@@ -374,6 +377,32 @@ export class Hunt {
         if (ask.answer === 'Skip') for (const j of this.askJobs(id)) if (j.stage === 'skipped') this.unskip(j.id)
       }
       else if (ask.kind === 'question') this.run('delete from answers where question = ? and answer = ? and said_at >= ?', ask.question, ask.answer!, ask.answered_at!)
+    })
+  }
+  addTask(t: { job_id: number, what: string, due?: string, minutes?: number, link?: string }): Task {
+    const job = this.job(t.job_id)
+    if (t.what.trim() === '') throw new Refusal('Say what they want done.')
+    if (!isOpen(job.stage)) throw new Refusal(`${job.company} is marked ${job.stage}, so nothing is owed there.`)
+    const due = t.due ? (DAY_ONLY.test(t.due.trim()) ? new Date(parseWhen(addDays(t.due.trim(), 1), this.rules().time_zone).getTime() - 60_000) : parseWhen(t.due, this.rules().time_zone)).toISOString() : null
+    const old = this.openTasks().find(x => x.job_id === t.job_id && likeness(x.what, t.what) >= 0.8)
+    if (old) { this.run('update tasks set what = ?, due = coalesce(?, due), minutes = coalesce(?, minutes), link = coalesce(?, link) where id = ?', t.what.trim(), due, t.minutes ?? null, t.link ?? null, old.id); return this.task(old.id) }
+    return this.task(this.run('insert into tasks (job_id, what, due, minutes, link, made_at) values (?,?,?,?,?,?)', t.job_id, t.what.trim(), due, t.minutes ?? null, t.link ?? null, this.stamp()))
+  }
+  private task(id: number): Task {
+    const t = this.one<Task>('select * from tasks where id = ?', id)
+    if (!t) throw new Refusal(`There is no task #${id}.`)
+    return t
+  }
+  openTasks(): (Task & { job: Job })[] {
+    return this.all<Task>('select * from tasks where done_at is null and dropped_at is null order by due is null, due, id').map(t => ({ ...t, job: this.job(t.job_id) })).filter(t => isOpen(t.job.stage))
+  }
+  settleTask(id: number, how: 'done' | 'dropped' | 'open', who: string): Task {
+    const t = this.task(id), now = this.stamp()
+    return inTx(this.db, () => {
+      if (how === 'done' && t.done_at === null) this.addEvent({ job_id: t.job_id, at: now, kind: 'note', text: `Done: ${t.what}`, who })
+      if (how === 'open' && t.done_at !== null) this.run(`delete from events where job_id = ? and kind = 'note' and at = ? and text = ?`, t.job_id, t.done_at, `Done: ${t.what}`)
+      this.run('update tasks set done_at = ?, dropped_at = ? where id = ?', how === 'done' ? t.done_at ?? now : null, how === 'dropped' ? now : null, id)
+      return this.task(id)
     })
   }
   dropAsk(id: number): void { this.run('update asks set dropped_at = ? where id = ? and answered_at is null', this.stamp(), id) }
