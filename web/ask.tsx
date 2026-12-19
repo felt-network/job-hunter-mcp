@@ -5,17 +5,19 @@ import { Problem } from './ui.tsx'
 
 export type Done = { id: number, question: string, answer: string }
 const shortChoices = (a: State['asks'][number]): boolean => { const c = a.choices ? JSON.parse(a.choices) as string[] : []; return c.length > 0 && c.length <= 4 && c.every(x => x.length <= 18) && c.join('').length <= 40 }
-export const isQuick = (a: State['asks'][number]): boolean => a.kind === 'question' && a.said.length === 0 && a.question.length <= 110 && a.why.length <= 130 && shortChoices(a)
+const ROW = { tap: 170, typed: 110, why: 130 }
+export const isQuick = (a: State['asks'][number]): boolean => a.kind === 'question' && a.said.length === 0 && a.why.length <= ROW.why && (a.choices === null ? a.question.length <= ROW.typed && !atLength(a.question) : a.question.length <= ROW.tap && shortChoices(a))
 export function AskCard({ a, now, here, quick, fold, onDone }: { a: State['asks'][number], now: string, here?: boolean, quick?: boolean, fold?: boolean, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
   const at = [...new Set(a.jobs.map(j => j.company))], only = a.kind === 'question' && at.length === 1 && aboutThem(a.question, at[0]!) ? at[0]! : null
   const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
   const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
   const names = a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>), drop = <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button>
-  if (quick && choices && !own) return (
+  const line = <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class={quick ? '' : 'ink'} disabled={busy}>{quick ? 'Save' : 'Answer'}</button></form>
+  if (quick) return (
     <li class="quick"><h3 id={`ask${a.id}`}>{a.question}</h3>
-      <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}</div>
-      <p class="fine">{a.jobs.length > 0 && <>{names}. </>}{a.why} <button class="link" onClick={() => setOwn(true)}>Say it my way</button> {drop}</p><Problem>{problem}</Problem></li>
+      {choices && !own ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}</div> : line}
+      <p class="fine">{a.jobs.length > 0 && <>{names}. </>}{a.why} {choices && !own && <><button class="link" onClick={() => setOwn(true)}>Say it my way</button> </>}{drop}</p><Problem>{problem}</Problem></li>
   )
   const body = (
     <>
@@ -23,13 +25,13 @@ export function AskCard({ a, now, here, quick, fold, onDone }: { a: State['asks'
       {choices && !own
         ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}</div>
         : atLength(a.question) ? <form class="long" onSubmit={(e) => { e.preventDefault(); answer(text) }}><textarea aria-labelledby={`ask${a.id}`} rows={2} value={text} onInput={e => setText(e.currentTarget.value)} required /><div class="row"><button class="ink" disabled={busy}>Save it</button></div></form>
-        : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}
+        : line}
       <Problem>{problem}</Problem>
       <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
     </>
   )
   if (fold) return <li class="fold"><details name="asks"><summary><h3 id={`ask${a.id}`}>{a.question}</h3>{at.length > 0 && !(at.length === 1 && a.question.includes(at[0]!)) && <span class="fine">{at.length > 2 ? `${at[0]} and ${at.length - 1} more` : at.join(' and ')}</span>}</summary>{body}</details></li>
-  return <li class={quick ? 'quick' : 'ask'}><h3 id={`ask${a.id}`}>{a.question}</h3>{body}</li>
+  return <li class="ask"><h3 id={`ask${a.id}`}>{a.question}</h3>{body}</li>
 }
 
 export function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {

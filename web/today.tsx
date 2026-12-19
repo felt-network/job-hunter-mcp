@@ -253,7 +253,7 @@ const byJob = (list: About[]): About[][] => {
 }
 const single = (a: State['asks'][number]): Job | null => (a.jobs.length === 1 ? a.jobs[0]! : null)
 const quickOnes = (s: State): State['asks'] => {
-  const busy = new Set([...s.tasks.map(t => t.job.id), ...s.unfinished.map(m => m.job_id), ...s.asks.filter(a => a.kind === 'reply' || !isQuick(a)).map(a => single(a)?.id)]), q = s.asks.filter(a => isQuick(a) && !busy.has(single(a)?.id ?? null))
+  const busy = new Set([...s.tasks.map(t => t.job.id), ...s.unfinished.map(m => m.job_id), ...s.asks.filter(a => a.kind === 'reply').map(a => single(a)?.id)]), q = s.asks.filter(a => isQuick(a) && !busy.has(single(a)?.id ?? null))
   return q.length > 1 ? q : []
 }
 const FOLD_OVER = 2
