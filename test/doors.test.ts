@@ -78,6 +78,7 @@ test('a dashboard steps aside for a newer copy of the same hunt, and for nothing
   assert.deepEqual([await ask({ version: '0.0.1', home }), await ask({ version: VERSION, home }), await ask({ version: '99.0.0', home: '/elsewhere' }), await ask({ version: '99.0.0', home }, { origin: 'https://evil.test' }), left], [409, 409, 409, 403, 0])
   assert.equal(await ask({ version: '99.0.0', home }), 200)
   await new Promise(r => setTimeout(r, 30)); assert.equal(left, 1)
-  assert.equal(await askAside(port, null, home), 'staying'); assert.equal(await portTaken(port), true)
+  assert.equal(await askAside(port, null, home), 'staying'); assert.equal(await portTaken(port, '127.0.0.1'), true)
+  await new Promise<void>((r) => { s.close(() => r()); s.closeAllConnections() }); assert.equal(await portTaken(port, '127.0.0.1'), false)
   assert.deepEqual([newer('0.10.0', '0.9.9'), newer('0.7.0', '0.7.0'), newer('0.7.1', '0.7.0'), newer('1.0.0', '0.9.0'), newer('0.9.0', '1.0.0')], [true, false, true, true, false])
 })

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { companyKey, likeness, postingKey } from './text.ts'
-import { addDays, DAY_KEYS, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
+import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
 export const DONE_STAGES = ['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'] as const
@@ -93,11 +93,16 @@ export class Hunt {
     const saved = this.setting('rules')
     return saved === null ? firstRules(this.systemZone) : rulesSchema.parse({ ...firstRules(this.systemZone), ...JSON.parse(saved) })
   }
+  hoursGuessed(): boolean { return !this.isSetUp() || this.setting('hours_guessed') !== null }
   isSetUp(): boolean { return this.setting('rules') !== null }
   setRules(change: RulesChange): Rules {
-    const now = this.rules(), next = rulesSchema.parse({ ...now, ...change, hours: { ...now.hours, ...change.hours } })
+    const now = this.rules(), given = Object.entries(change.hours ?? {}).filter(([, h]) => h !== undefined) as [DayKey, { from?: string, until?: string } | null][]
+    const next = rulesSchema.parse({ ...now, ...change, hours: { ...now.hours, ...Object.fromEntries(given.map(([k, h]) => [k, h && { ...(now.hours[k] ?? firstRules(now.time_zone).hours.mon), ...h }])) } })
     for (const k of DAY_KEYS) { const h = next.hours[k]; if (h && h.from >= h.until) throw new Refusal(`Interviews can't start at ${h.from} and be over by ${h.until}.`) }
     if (DAY_KEYS.every(k => next.hours[k] === null)) throw new Refusal('At least one day needs interview hours.')
+    const whole = given.length > 0 && given.every(([, h]) => h === null || (h.from !== undefined && h.until !== undefined))
+    if (whole) this.set('hours_guessed', null)
+    else if (!this.isSetUp()) this.set('hours_guessed', '1')
     this.set('rules', JSON.stringify(next))
     return next
   }
@@ -471,6 +476,7 @@ export class Hunt {
 
   holdTimes(h: { person: string, job_id?: number, slots: { starts: string, minutes: number }[] }): Hold[] {
     if (h.job_id !== undefined) this.job(h.job_id)
+    if (this.hoursGuessed()) throw new Refusal('Nobody has said both how early and how late they can talk, so nothing can be offered yet.', 'Ask them. Save both ends with rules, hours, then hold these.')
     const zone = this.rules().time_zone
     const rows = h.slots.map(s => { const at = parseWhen(s.starts, zone); return { starts: at.toISOString(), ends: new Date(at.getTime() + s.minutes * 60_000).toISOString() } })
     for (const r of rows) {

@@ -2,7 +2,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { connect } from 'node:net'
+import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
@@ -47,7 +47,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), hours_guessed: hunt.hoursGuessed(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()),
       owed: hunt.owedReplies(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
@@ -250,9 +250,9 @@ export function webServer(o: WebOptions): Server {
 }
 
 export const newer = (a: string, b: string): boolean => { const x = a.split('.').map(Number), y = b.split('.').map(Number), i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i]! > (y[i] ?? 0) }
-export const portTaken = (port: number): Promise<boolean> => new Promise((done) => {
-  const c = connect({ port, host: '127.0.0.1' }), end = (is: boolean) => { c.destroy(); done(is) }
-  c.once('connect', () => end(true)); c.once('error', () => end(false)); c.setTimeout(1000, () => end(true))
+export const portTaken = (port: number, host: string): Promise<boolean> => new Promise((done) => {
+  const s = createProbe()
+  s.once('error', () => done(true)); s.listen(port, host, () => { s.close(() => done(false)) })
 })
 export async function askAside(port: number, token: string | null, home: string): Promise<'stepping aside' | 'staying' | null> {
   const at = `http://127.0.0.1:${port}`, signal = () => AbortSignal.timeout(1500)

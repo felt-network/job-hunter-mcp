@@ -5,7 +5,7 @@ import { fillDemo } from '../src/demo.ts'
 import { Hunt } from '../src/hunt.ts'
 import { firstRules } from '../src/rules.ts'
 import { localTime, parseWhen, wallToUtc } from '../src/time.ts'
-import { aHunt, anOldFile, ZONE } from './helpers.ts'
+import { aHunt, anOldFile, NOW, ZONE } from './helpers.ts'
 
 test('a clock time becomes the right moment on both sides of the clocks changing', () => {
   assert.equal(wallToUtc('2026-03-07', '10:00', ZONE).toISOString(), '2026-03-07T17:00:00.000Z')
@@ -69,4 +69,17 @@ test('the made-up hunt opens on any day of the year, with nothing on an afternoo
     assert.equal(rows.length, 4)
     for (const x of rows) assert.deepEqual(hunt.outsideHours(x.starts, x.ends), [])
   }
+})
+test('hours nobody has said are only a guess, and no time is offered on a guess', () => {
+  const hunt = new Hunt(openDb(':memory:'), () => new Date(NOW), ZONE), slots = [{ starts: '2026-03-05T11:00', minutes: 30 }]
+  hunt.setRules({ name: 'Sam', titles: ['Accountant'] })
+  assert.equal(hunt.hoursGuessed(), true)
+  assert.throws(() => hunt.holdTimes({ person: 'Ann', slots }), /how early and how late/)
+  hunt.setRules({ hours: { thu: { until: '11:30' } } })
+  assert.deepEqual([hunt.rules().hours.thu, hunt.hoursGuessed()], [{ from: '09:00', until: '11:30' }, true])
+  hunt.setRules({ hours: { mon: { from: '08:00', until: '11:00' } } }); hunt.setRules({ name: 'Samantha' })
+  assert.equal(hunt.hoursGuessed(), false)
+  assert.equal(hunt.holdTimes({ person: 'Ann', slots }).length, 1)
+  const before = anOldFile(7, (db) => { db.prepare("insert into settings (key, value) values ('rules', ?)").run(JSON.stringify({ ...hunt.rules() })) })
+  assert.equal(new Hunt(openDb(before), () => new Date(NOW), ZONE).hoursGuessed(), false)
 })

@@ -6,11 +6,13 @@ const zone = z.string().refine(isZone, 'Use a time zone name like America/Denver
 
 const open = z.object({ from: clock, until: clock }).nullable()
 const hours = z.object({ sun: open, mon: open, tue: open, wed: open, thu: open, fri: open, sat: open })
+const part = z.object({ from: clock.optional(), until: clock.optional() }).nullable().optional()
+const someHours = z.object({ sun: part, mon: part, tue: part, wed: part, thu: part, fri: part, sat: part })
 
 export const rulesShape = {
   name: z.string().describe('What to call the person'),
   time_zone: zone.describe('The person\'s time zone, like America/Denver'),
-  hours: hours.describe('When they can do interviews each day, in their time zone: { wed: { from: "10:00", until: "12:30" } }. null means none that day. Give only the days that change. If they want a day kept light or an afternoon free, shorten it here, because a note isn\'t enforced'),
+  hours: hours.describe('When they can do interviews each day, in their time zone: { wed: { from: "13:00", until: "15:30" } }. null means none that day. Give only the days that change. If they want a day kept light or an afternoon free, shorten it here, because a note isn\'t enforced. Write only what they said: for "before 11" give until and leave from out, and then ask how early'),
   days_off: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-12-25')).describe('Dates with no interviews: holidays, travel, appointments that take the day'),
   start_on: z.union([z.literal(15), z.literal(30), z.literal(60)]).describe('Interviews start on these minute marks: 30 means :00 or :30'),
   gap_minutes: z.number().int().min(0).max(240).describe('Empty minutes kept before and after every interview'),
@@ -33,14 +35,14 @@ export const rulesShape = {
 export const rulesSchema = z.object(rulesShape)
 export type Rules = z.infer<typeof rulesSchema>
 export const floorFor = (r: Pick<Rules, 'pay_floor' | 'hourly_floor'>, per: string | null | undefined): number | null => (per === 'hour' ? r.hourly_floor : r.pay_floor)
-export const changeShape = { ...rulesSchema.partial().shape, hours: hours.partial().optional().describe(rulesShape.hours.description!) }
+export const changeShape = { ...rulesSchema.partial().shape, hours: someHours.optional().describe(rulesShape.hours.description!) }
 export const changeSchema = z.object(changeShape)
 export type RulesChange = z.infer<typeof changeSchema>
 
 export const sameHours = (days: number[], from: string, until: string): Rules['hours'] => Object.fromEntries(DAY_KEYS.map((k, i) => [k, days.includes(i) ? { from, until } : null])) as Rules['hours']
 
 export const firstRules = (timeZone: string): Rules => ({
-  name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '10:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
+  name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '09:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
   pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', never: [],
   agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', notes: [],
 })

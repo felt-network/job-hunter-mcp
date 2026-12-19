@@ -55,7 +55,7 @@ export async function main(argv: string[]): Promise<void> {
   type Web = { url: string, close: () => void }
   let running: Web | null = null, quietUntil = 0
   const start = async (): Promise<Web | null> => {
-    if (port !== 0 && await portTaken(port)) return null
+    if (port !== 0 && await portTaken(port, host)) return null
     const stepAside = () => { quietUntil = Date.now() + 5000; running?.close(); running = null }
     const s = webServer({ hunt, sync, vault, assets, starter, port, host, token, demo, home, stepAside })
     return new Promise((done, fail) => {

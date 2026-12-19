@@ -77,7 +77,7 @@ function CalendarPart({ s, now }: { s: SetupData, now: string }) {
 
 const DAYS: [DayKey, string][] = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']]
 function WeekHours({ r }: { r: Rules }) {
-  const [week, setWeek] = useState(() => DAYS.map(([k, name]) => ({ k, name, on: r.hours[k] !== null, ...(r.hours[k] ?? { from: '10:00', until: '17:00' }) })))
+  const [week, setWeek] = useState(() => DAYS.map(([k, name]) => ({ k, name, on: r.hours[k] !== null, ...(r.hours[k] ?? { from: '09:00', until: '17:00' }) })))
   const put = (k: DayKey, x: Partial<typeof week[number]>) => setWeek(week.map(d => (d.k === k ? { ...d, ...x } : d)))
   const on = week.filter(d => d.on), lead = on[0], uneven = on.some(d => d.from !== lead!.from || d.until !== lead!.until)
   return (
@@ -119,7 +119,7 @@ const MAY: [string, string][] = [['asks', 'Ask me each time'], ['itself', 'Go ah
 const REMOTE: [string, string][] = [['any', 'Doesn\'t matter'], ['prefer', 'Remote first'], ['only', 'Remote only']]
 const START: [string, string][] = [['60', 'The hour'], ['30', 'The hour or half hour'], ['15', 'Any quarter hour']]
 const named = (of: [string, string][], v: string) => of.find(x => x[0] === v)![1]
-function RulesPart({ r }: { r: Rules }) {
+function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
   const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string, also: [string, string][] = []) => <Rule label={label} now={named([...MAY, ...also], r[name])} save={d => ({ [name]: d[name] })}><Pick label={label} name={name} value={r[name]} options={[...MAY, ...also]} /></Rule>
   const many = (name: 'titles' | 'skip_words' | 'never' | 'notes', label: string, none: string, hint: string) => <Rule label={label} now={name === 'notes' && r.notes.length ? r.notes.join('\n') : said(r[name], none)} save={d => ({ [name]: lines(d[name]!) })}><Area label={label} name={name} defaultValue={r[name].join('\n')} rows={Math.min(12, r[name].length + 3)} hint={hint} /></Rule>
   const floor = [r.pay_floor !== null && `${r.pay_floor.toLocaleString('en-US')} a year`, r.hourly_floor !== null && `${r.hourly_floor.toLocaleString('en-US', Number.isInteger(r.hourly_floor) ? {} : { minimumFractionDigits: 2 })} an hour`].filter(Boolean).join(', or ')
@@ -135,7 +135,7 @@ function RulesPart({ r }: { r: Rules }) {
       <h3>What your agent may do</h3>
       {may('agent_applies', 'Send applications', [['never', 'I send them myself']])}{may('agent_replies', 'Answer people')}{may('agent_books', 'Book interviews')}
       <h3>When you can talk</h3>
-      <Rule label="Hours" now={sayHours(r)} save={d => ({ hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])) })}><WeekHours r={r} /></Rule>
+      <Rule label="Hours" now={`${sayHours(r)}${guessed ? '\nThat\'s a guess. Nobody is offered a time until you or your agent sets it.' : ''}`} save={d => ({ hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])) })}><WeekHours r={r} /></Rule>
       <Rule label="Days off" now={said(r.days_off.map(dayName), 'None')} save={d => ({ days_off: lines(d.days_off!) })}><DaysOff days={r.days_off} /></Rule>
       <Rule label="Around each one" now={`Start on ${named(START, String(r.start_on)).toLowerCase()}, ${count(r.gap_minutes, 'minute')} free before and after`} save={d => ({ start_on: Number(d.start_on), gap_minutes: Number(d.gap_minutes) })}><div class="pair"><Pick label="Start on" name="start_on" value={String(r.start_on)} options={START} /><Field label="Minutes free before and after" name="gap_minutes" type="number" min={0} max={240} defaultValue={String(r.gap_minutes)} /></div></Rule>
       <Rule label="Pop-ups" now={r.alerts.length ? `${r.alerts.join(' and ')} minutes before` : 'None'} save={d => ({ alerts: (d.alerts ?? '').split(/[^\d]+/).filter(Boolean).map(Number) })}><Field label="Minutes before" name="alerts" defaultValue={r.alerts.join(', ')} hint="More than one is fine: 30, 10" /></Rule>
@@ -181,6 +181,6 @@ function DataPart({ s }: { s: SetupData }) {
 export function Setup({ s, part }: { s: State, part: string | null }) {
   const { data, error } = useData<SetupData>('/api/setup'), ready = data !== null
   useEffect(() => { if (part && ready) document.getElementById(part)?.scrollIntoView() }, [part, ready])
-  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{!s.set_up && <Connect s={data} />}<RulesPart r={s.rules} /><CalendarPart s={data} now={s.now} /><BoardsPart s={data} />{s.set_up && <Connect s={data} />}<DataPart s={data} /></>}</main>
+  return <main class="setup"><h1>Setup</h1><Problem>{error}</Problem>{!data ? !error && <Loading /> : <>{!s.set_up && <Connect s={data} />}<RulesPart r={s.rules} guessed={s.hours_guessed} /><CalendarPart s={data} now={s.now} /><BoardsPart s={data} />{s.set_up && <Connect s={data} />}<DataPart s={data} /></>}</main>
 }
 export { Copy }

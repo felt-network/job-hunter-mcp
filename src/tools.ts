@@ -242,7 +242,7 @@ export function hunterServer(c: Context): McpServer {
     for (const f of free) { const last = runs.at(-1), day = sayDay(f.starts, z0); if (last?.day === day && Date.parse(f.starts) - Date.parse(last.to) === step * 60_000) last.to = f.starts; else runs.push({ day, from: f.starts, to: f.starts }) }
     const days = new Map<string, string[]>()
     for (const r of runs) { const t = r.from === r.to ? at(r.from) : `any start from ${at(r.from)} to ${at(r.to)}`; const l = days.get(r.day); if (l) l.push(t); else days.set(r.day, [t]) }
-    return `Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
+    return `${hunt.hoursGuessed() ? 'THEIR HOURS ARE PARTLY A GUESS. Ask how early and how late they can talk, and save both ends with rules, before you offer anyone a time.\n\n' : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
   tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
@@ -328,7 +328,7 @@ export function hunterServer(c: Context): McpServer {
     if (add_note) change.notes = [...(change.notes ?? hunt.rules().notes), add_note]
     if (grants.length) change.notes = [...(change.notes ?? now.notes), `Said when letting the agent act on its own (${grants.map(g => g.slice(6)).join(', ')}): "${said}"`]
     const r = Object.keys(change).length ? hunt.setRules(change) : now
-    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, hours: sayHours(r) }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
+    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, hours: `${sayHours(r)}${hunt.hoursGuessed() ? '. PARTLY A GUESS: ask how early and how late they can talk, and whether any day is different. Nothing can be offered until you save both ends' : ''}` }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
   })
 
   const prompt = (name: string, title: string, description: string, words: string) => server.registerPrompt(name, { title, description }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: words } }] }))
@@ -338,4 +338,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.7.0'
+export const VERSION = '0.8.0'

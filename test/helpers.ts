@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS, openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
+import { sameHours } from '../src/rules.ts'
 
 export const ZONE = 'America/Denver'
 export const NOW = '2026-03-04T16:00:00.000Z'
 export function aHunt(at = NOW): { hunt: Hunt, clock: { now: string } } {
   const clock = { now: at }, hunt = new Hunt(openDb(':memory:'), () => new Date(clock.now), ZONE)
-  hunt.setRules({ name: 'Sam', agent_applies: 'itself', titles: ['Product Engineer'], remote: 'any' })
+  hunt.setRules({ name: 'Sam', agent_applies: 'itself', titles: ['Product Engineer'], remote: 'any', hours: sameHours([1, 2, 3, 4, 5], '10:00', '17:00') })
   return { hunt, clock }
 }
 export const ASHBY = 'https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555'
