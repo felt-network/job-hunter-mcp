@@ -258,9 +258,13 @@ export function hunterServer(c: Context): McpServer {
     return [...out.map(o => o.line), ...(mailbox_read ? ['Mailbox marked as read up to now.'] : [])].join('\n')
   })
 
-  tool('take_back', 'Take back an entry', 'Remove something log_event wrote that was wrong: the wrong job, the wrong kind, or a thing that never happened. The job goes back to where it would have been, and a note says what was removed. find_jobs with a job id shows the number of every entry.', {
-    entry: z.number().int(), why: z.string().describe('What was wrong with it'),
-  }, { destructiveHint: true }, a => `Taken back. ${jobLine(hunt.takeBack(a.entry, who, a.why), zone())}`)
+  tool('take_back', 'Take back an entry', 'Put right something log_event wrote. With instead: the entry stays, with its day and kind, and reads what you give. Without: it is removed, because it was the wrong job, the wrong kind or never happened, the job goes back to where it would have been, and a note says what was removed. find_jobs with a job id shows the number of every entry.', {
+    entry: z.number().int(), why: z.string().optional().describe('To remove it: what was wrong with it'), instead: z.string().optional().describe('To fix its words: what it should say, whole'),
+  }, { destructiveHint: true }, (a) => {
+    if (a.instead !== undefined) return `It reads right now. ${jobLine(hunt.reword(a.entry, a.instead), zone())}`
+    if (!a.why) throw new Refusal('Say what was wrong with it, or give the right words in instead.')
+    return `Taken back. ${jobLine(hunt.takeBack(a.entry, who, a.why), zone())}`
+  })
 
   tool('ask_person', 'Ask the person', 'Put a question only the person can answer on their dashboard, with the jobs waiting on it. Ask once: the answer is saved for every later form. Look in answers and the resume first. Don\'t ask about a gap in the needs of a saved job: their dashboard already does. In a chat, just say it. Never ask for a password here. To get a yes or no on one application, pass approve_job and nothing else. To get a reply approved, pass approve_reply: they read it, change it if they like, and today gives you the final words to send.', {
     question: z.string().optional().describe('One question, worded so it can be answered in a line. Quote the form if the wording matters'), why: z.string().optional().describe('What is waiting on it'), choices: z.array(z.string()).min(2).max(6).optional().describe('If it is a choice'), jobs: z.array(z.number().int()).optional().describe('Ids of the jobs waiting on it'),
@@ -458,4 +462,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.36.0'
+export const VERSION = '0.37.0'

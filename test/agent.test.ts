@@ -316,3 +316,11 @@ test('what was said in the person\'s name is kept, shown, and handed to whoever 
   assert.match((await say('book', { id: m.id })).text, /ALREADY BEEN TOLD[^]*Desired salary: \$60,000/)
   assert.deepEqual(exportJson(hunt).jobs[0]!.told, told)
 })
+test('an entry with the wrong words can be put right without losing its day', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id, { event } = hunt.log({ job_id: id, kind: 'applied', text: 'founded 2008', at: '2026-03-01T09:00', who: 'agent' }), before = hunt.jobEvents(id).find(e => e.id === event)!
+  assert.match((await say('take_back', { entry: event })).text, /Say what was wrong/)
+  assert.match((await say('take_back', { entry: event, instead: 'Thank you for applying.' })).text, /reads right now/)
+  assert.deepEqual({ ...hunt.jobEvents(id).find(e => e.id === event) }, { ...before, text: 'Thank you for applying.' })
+  assert.deepEqual([hunt.job(id).proof, hunt.job(id).stage, hunt.jobEvents(id).filter(e => e.kind === 'note').length], ['Thank you for applying.', 'applied', 0])
+  assert.throws(() => hunt.reword(event, '  '), /what it should read/); assert.throws(() => hunt.reword(9999, 'x'), /no entry/)
+})

@@ -384,6 +384,18 @@ export class Hunt {
     })
   }
 
+  reword(id: number, text: string): Job {
+    const e = this.one<HuntEvent>('select * from events where id = ?', id), words = text.trim()
+    if (!e || e.job_id === null) throw new Refusal(`There is no entry #${id}.`, 'find_jobs with a job id shows the number of every entry.')
+    if (!(EVENT_KINDS as readonly string[]).includes(e.kind)) throw new Refusal(`Entry #${id} was written by the app itself.`, 'Change or cancel the meeting with book instead.')
+    if (words === '') throw new Refusal('Say what it should read.')
+    return inTx(this.db, () => {
+      this.run('update events set text = ? where id = ?', words, id)
+      if (e.kind === 'applied') this.run('update jobs set proof = ? where id = ?', words, e.job_id)
+      return this.job(e.job_id!)
+    })
+  }
+
   takeBack(id: number, who: string, why = ''): Job {
     const e = this.one<HuntEvent>('select * from events where id = ?', id), zone = this.rules().time_zone
     if (!e || e.job_id === null) throw new Refusal(`There is no entry #${id}.`, 'find_jobs with a job id shows the number of every entry.')
