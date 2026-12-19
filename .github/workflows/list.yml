@@ -2,6 +2,11 @@ name: list
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -11,7 +16,7 @@ permissions:
   contents: read
   id-token: write
 env:
-  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
   MCP_PUBLISHER_VERSION: v1.8.41
 jobs:
   list:

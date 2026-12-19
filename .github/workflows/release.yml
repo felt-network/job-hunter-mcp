@@ -1,0 +1,66 @@
+name: release
+run-name: release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version in package.json, like 0.100.1
+        required: true
+      title:
+        description: The title of the release
+        required: true
+      notes:
+        description: What changed, in words the person using it would use
+        required: true
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      TITLE: ${{ inputs.title }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tests passed on this commit
+        run: |
+          set -euo pipefail
+          for _ in $(seq 80); do
+            said=$(gh run list -w test -c "$GITHUB_SHA" -L 1 --json conclusion --jq '.[0].conclusion // ""')
+            [ -n "$said" ] && break
+            sleep 15
+          done
+          echo "test: ${said:-no answer}"
+          [ "$said" = success ]
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+      - run: bun install --frozen-lockfile
+      - run: bun run desktop
+      - name: It is the version it was called
+        run: '[ "$(node dist/cli.js --version)" = "$VERSION" ]'
+      - name: Publish
+        run: |
+          set -euo pipefail
+          npm pack
+          mv "job-hunter-mcp-$VERSION.tgz" job-hunter-mcp.tgz
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" job-hunter-mcp.tgz job-hunter.mcpb --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md"
+  list:
+    needs: publish
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/list.yml
+    with:
+      tag: v${{ inputs.version }}
