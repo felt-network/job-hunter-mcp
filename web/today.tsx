@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
-import { atLength } from '../src/text.ts'
+import { atLength, isRecorded } from '../src/text.ts'
 import { Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
@@ -30,7 +30,7 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
   )
 }
 
-const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${lower(dayWord(t.due, now))} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.`)
+const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${lower(dayWord(t.due, now))} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.${!t.minutes && isRecorded(t.what) ? ' They don\'t say how long it takes.' : ''}`)
 function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, onDone: (t: State['tasks'][number]) => void }) {
   const { run, busy, problem } = useAct(), settle = (how: 'done' | 'dropped') => { void run('settle_task', { id: t.id, how }).then((r) => { if (r) onDone(t) }) }
   const close = t.due !== null && Date.parse(t.due) - Date.parse(now) < 48 * 3_600_000
@@ -38,7 +38,7 @@ function TaskCard({ t, now, onDone }: { t: State['tasks'][number], now: string, 
     <li class="ask">
       <h3>{t.what}<span class="co">, for {t.job.company}</span></h3>
       <p>{close ? <b>{dueText(t, now)}</b> : dueText(t, now)}</p>
-      {t.notes && <details class="notes"><summary>Your notes for it</summary><Notes id={t.id} act="note_task" text={t.notes} />{/interview/i.test(t.what) && <Practice what={`my ${t.job.company} interview`} />}<TheyAsk id={t.job.id} /></details>}
+      {t.notes && <details class="notes"><summary>Your notes for it</summary><Notes id={t.id} act="note_task" text={t.notes} />{isRecorded(t.what) && <Practice what={`my ${t.job.company} interview`} />}<TheyAsk id={t.job.id} /></details>}
       <div class="row">{t.link && /^https?:/.test(t.link) && <a class="button ink" href={t.link} target="_blank" rel="noreferrer">Open it</a>}<button disabled={busy} onClick={() => settle('done')}>I did it</button><a class="button plain" href={`#/jobs/${t.job.id}`}>See the job</a></div>
       <Problem>{problem}</Problem>
       <p class="fine"><button class="link" disabled={busy} onClick={() => settle('dropped')}>Not doing this</button></p>

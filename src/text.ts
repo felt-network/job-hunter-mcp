@@ -11,6 +11,7 @@ export const companyKey = (name: string): string => {
 const WHY = /\b(why|interest(s|ed)?|excit\w+|motivat\w+|resonat\w+|mission|draws?|drew|attract\w*|appeal\w*|stands? out)\b/i
 export const named = (s: string, company: string): boolean => ` ${fold(s.replace(/['’]s\b/g, ''))} `.includes(` ${fold(company)} `)
 export const aboutThem = (question: string, company: string | null = null): boolean => WHY.test(question) && (/\b(us|our|we|here|this (role|company|team|position|job|opportunity|organi[sz]ation|school|hospital|practice))\b/.test(question) || (company !== null && named(question, company)))
+export const isRecorded = (what: string): boolean => /\binterview\b|\bon camera\b|\b(video|voice) (answers?|screen\w*|questions?|call)\b/i.test(what)
 export const aboutOffice = (question: string): boolean => /\b(on[- ]?site|in[- ]person|hybrid|commut(e|ing)|relocat\w*|days? (a|per) week|(?<!microsoft |ms |post |back |front )offices?(?! (manager|suite|assistant|365|administrator|software|skills)))\b/i.test(question)
 const OPEN = /^\W*(please )?(what|why|how|describe|tell|explain|share|walk)\b/i, YES_OR_NO = /^\W*(do|does|did|are|is|was|were|have|has|can|could|will|would|may|should)\b/i
 const YEARS = /\b(how many|number of|total) years\b|\byears of\b.{0,60}\bexperience\b/i, YEARS_SAID = new Set('how many number of total years year experience do you have the a an in with your what is are as been working work worked professional hands on relevant using and or for'.split(' '))

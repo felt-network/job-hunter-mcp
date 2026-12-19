@@ -448,6 +448,19 @@ test('notes for a first talk need an answer to "tell me about yourself", and a s
   assert.doesNotMatch((await say('book', { id: m.id, prep: 'What they do:\n- Gates.' })).text, /NO OPENER/)
 })
 
+test('a recorded interview gets an opener and says how long it takes, and a take-home needs neither', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
+  await say('log_event', { events: [{ job_id: id, kind: 'reply', text: 'Record a video interview', needs_reply: false, to_do: { what: 'Record the video interview' } }] })
+  const t = hunt.openTasks()[0]!.id, how = (await say('book', { task: t })).text
+  assert.match(how, /NOBODY IS THERE TO ASK[^]*never a guess/); assert.match(how, /THIS IS THEIR FIRST TALK WITH ACME/)
+  assert.match((await say('book', { task: t, prep: 'What this is:\n- A short recording.' })).text, /NO OPENER/)
+  assert.match((await say('today')).text, /NO ANSWER TO "TELL US ABOUT YOURSELF"/)
+  assert.doesNotMatch((await say('book', { task: t, prep: 'If they say "tell us about yourself":\n- "I weld gates."' })).text, /NO OPENER/)
+  hunt.settleTask(t, 'done', 'you')
+  await say('log_event', { events: [{ job_id: id, kind: 'reply', text: 'Weld a test piece', needs_reply: false, to_do: { what: 'Weld a test piece' } }] })
+  assert.doesNotMatch((await say('book', { task: hunt.openTasks()[0]!.id })).text, /NOBODY IS THERE|FIRST TALK/)
+})
+
 test('the least they would take never goes in an answer, and a note for the agent says it is not for the form', async () => {
   const { hunt, say } = await anAgent()
   assert.match((await say('answers', { op: 'save', question: 'Desired salary', answer: 'Target $80,000, floor $60,000', from: 'person' })).text, /tell an employer the least/)
