@@ -4,7 +4,7 @@ import { closeness } from './closest.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, companyKey, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, type AiRule, aiRules, type Ats, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -295,8 +295,28 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
 const HEARD = /\bhow did you (first )?(hear|learn|find)\b|\bwhere did you (first )?(hear|learn|find)\b/i
 const FILE = /\b(resume|cv|curriculum vitae|cover letter)\b/i
 type Match = { answer: string | null, from: string | null, sure: boolean }
-export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null, company: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null })[] {
-  const saved = hunt.answersFor(company)
+export type Hint = { say: string, theirs: boolean }
+const AGREE = /\b(i|you) (hereby )?(certify|acknowledge|agree|confirm|consent|understand|attest|affirm|have read)\b|\b(acknowledg\w+|certification|privacy (notice|policy|statement)|processing of personal data)\b/i
+const LATEST = /^(what is |who is |please (list|provide|enter|share) )?(your |the name of your )?(most recent|current|last|present|current or most recent|most recent or current|most recent current)( or (most recent|current|last|previous))? (employer|company|job title|title|position|role|job)( name)?( here)?$|^current company name$/
+const WORKED = /\b(employ(ed|ee|ment)|work(ed|ing)?)\b/, NOT_THEM = /\b(relati(ve|on)\w*|relationship|family|spouse|partner|refer\w*|know|anyone|years|experience|engage|authori\w+|legally|eligib\w+|sponsor\w*|willing|interview\w*|essential functions|compete|clearance|outside|government|procurement|official)\b/
+const WEIGHTY = /\b(arbitrat\w+|facial|voiceprint|biometric\w*|record(ing)?|transcrib\w+)\b/i
+const NEVER = /^(no\b|none\b|never\b|not (an? )?\b|i have (not|never)\b|i am not\b|n ?a$)/
+export function hintFor(q: FormQuestion, company: string | null, resume: string | null): Hint | null {
+  const asked = fold(q.question), boxes = q.choices.map(b => ({ b, f: fold(b) }))
+  if (boxes.some(x => /\bhuman\b/.test(x.f)) && boxes.some(x => /\b(ai|bot|automated)\b/.test(x.f))) return { theirs: true, say: 'THIS ONE IS THEIRS. It asks whether a person or a program is filling this in, so the person answers it themselves. Never tick it for them' }
+  if (WEIGHTY.test(q.question) && (boxes.length === 1 || AGREE.test(q.question))) return { theirs: false, say: 'ASK THEM. It gives something up: being recorded, a face or voice scan, or going to court. Show them the words first' }
+  if (boxes.length === 1) return { theirs: false, say: `one box, "${boxes[0]!.b.slice(0, 80)}". Read what it agrees to, then tick it` }
+  if (LATEST.test(asked)) return { theirs: false, say: 'on their resume, the job at the top' }
+  const them = company === null ? '' : words(company)[0] ?? ''
+  if (resume !== null && them.length > 2 && WORKED.test(asked) && !NOT_THEM.test(asked) && /^(have|are|were|did|do) you\b/.test(asked) && (words(asked).includes(them) || /\b(here|with us|for us|this company|our company)\b/.test(asked))) {
+    if (named(resume, company!)) return { theirs: false, say: `their resume names ${company}, so read it and answer from that` }
+    const no = boxes.filter(x => NEVER.test(x.f))
+    return { theirs: false, say: `No. Their resume doesn't name ${company}${no.length === 1 ? `, so "${no[0]!.b.slice(0, 80)}"` : ''}` }
+  }
+  return AGREE.test(q.question) && (boxes.length === 0 || boxes.some(x => /^(yes|i (agree|acknowledge|confirm|consent|accept)|agree|acknowledge|confirm|accept)/.test(x.f))) && q.question.length > 25 && !/\?\s*\*?$/.test(q.question.trim()) ? { theirs: false, say: 'a statement to agree to. Read all of it, agree only if it is true of them, and ask them about anything unusual' } : null
+}
+export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null, company: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null, hint: Hint | null })[] {
+  const saved = hunt.answersFor(company), resume = hunt.resume()?.text ?? null
   const ours = (q: FormQuestion, about: string | null) => about !== null || !aboutThem(q.question, company)
   const match = (q: FormQuestion): Match => {
     if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
@@ -307,7 +327,7 @@ export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string
   }
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
     const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), m = file ? { answer: null, from: null, sure: false } : match(q)
-    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null }
+    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : hintFor(q, company, resume) }
   })
 }
 

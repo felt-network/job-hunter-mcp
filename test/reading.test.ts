@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, fits, follow, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -355,4 +355,19 @@ test('the lists that come with it hold employers once each, and following one tw
   assert.ok(n === READY.everyday && n >= 60)
   assert.equal(follow(hunt, 'everyday'), 0)
   assert.equal(follow(hunt, 'tech'), READY.tech)
+})
+test('a form question nobody should be asked gets a hint instead, and the ones that are theirs stay theirs', () => {
+  const resume = 'Dana Reyes. Charge nurse at Mercy, 2019 to now. Uses Epic.', q = (question: string, ...choices: string[]) => hintFor({ question, required: true, kind: 'x', choices }, 'Samsara', resume)
+  const says = (question: string, ...choices: string[]) => q(question, ...choices)?.say ?? null
+  assert.match(says('Have you previously worked at Samsara?', 'Yes, as a full-time employee', 'Yes, as a contractor', 'No')!, /^No\..*so "No"$/)
+  assert.match(says('Have you ever been employed here?', 'I have not been employed here', 'I have')!, /"I have not been employed here"/)
+  assert.match(says('Please list your most recent employer')!, /resume/)
+  assert.match(says('Privacy policy', 'Acknowledge')!, /one box/)
+  assert.match(says('I certify that everything in this application is true and complete.', 'Yes', 'No')!, /only if it is true/)
+  for (const x of ['Are you engaged in any outside employment you would continue if hired by Samsara?', 'Do you have relatives employed at Samsara?', 'Are you authorized to work for Samsara in the US?', 'Have you worked as a government official involved with Samsara?', 'Why do you want to work at Samsara?']) assert.equal(says(x, 'Yes', 'No'), null, x)
+  assert.match(says('Do you consent to us recording and transcribing your interviews?', 'Yes', 'No')!, /^ASK THEM/)
+  assert.match(says('Agreement to Arbitrate', 'I agree')!, /^ASK THEM/)
+  assert.deepEqual([q('Which best describes you?', 'I am an AI or automated program', 'I am a human being')?.theirs, q('Which best describes you?', 'Nurse', 'Doctor')], [true, null])
+  assert.match(hintFor({ question: 'Have you ever worked at Epic?', required: true, kind: 'x', choices: ['Yes', 'No'] }, 'Epic', resume)!.say, /names Epic/)
+  assert.equal(hintFor({ question: 'Have you ever worked at Epic?', required: true, kind: 'x', choices: ['Yes', 'No'] }, 'Epic', null), null)
 })
