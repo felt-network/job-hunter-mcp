@@ -4,7 +4,7 @@
 
 It works with the agent you already have: Claude, Claude Code, Codex, Cursor or your own. Your agent does the reading and the writing. This gives it a memory, rules it can't skip and your calendar, and gives you one page that says what needs you today. It's all kept in one folder on your computer.
 
-![Today: an exercise due, a reply to a recruiter ready to send, questions waiting for an answer, and the next interview](docs/today.png)
+<p align="center"><img src="docs/together.gif" width="480" alt="Maya asks her agent whether a job is worth applying to. It finds one thing missing and saves the job as a stretch. She fills the gap in on her page. In a new chat the agent has noticed, and calls it a strong fit. She presses Apply."><br><sub>A real run in a made-up hunt. The agent's own words, shortened.</sub></p>
 
 Look around in a made-up hunt first. Nothing to set up, nothing kept:
 
@@ -12,7 +12,9 @@ Look around in a made-up hunt first. Nothing to set up, nothing kept:
 npx -y https://github.com/felt-network/job-hunter-mcp/releases/latest/download/job-hunter-mcp.tgz demo
 ```
 
-That needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun.sh) works too (tried on 1.4; 1.3 is too old).
+That needs [Node](https://nodejs.org) 22.13 or newer. A recent [Bun](https://bun.sh) works too (tried on 1.4; 1.3 is too old). You land on this page:
+
+![Today: an exercise due, a reply to a recruiter ready to send, questions waiting for an answer, and the next interview](docs/today.png)
 
 ## See where you match before you spend an evening on it
 
