@@ -114,22 +114,25 @@ function Unsettled({ s }: { s: State }) {
   )
 }
 
-const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'Receipt', reply: 'Reply', answered: 'Answered', follow_up: 'Nudged', interviewed: 'Interviewed', offer: 'Offer', accepted: 'Accepted', rejected: 'No', withdrawn: 'Pulled out', closed: 'Closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
+const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'Receipt', reply: 'Reply', answered: 'Answered', follow_up: 'Nudged', interviewed: 'Interviewed', offer: 'Offer', accepted: 'Accepted', rejected: 'Said no', withdrawn: 'Pulled out', closed: 'Closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
 
-function SavedRow({ list }: { list: State['recent'] }) {
-  const each = [...new Map(list.map(e => [e.company, e])).values()], shown = each.slice(0, 5)
-  return list.length === 0 ? null : <li class="k-saved"><span class="verb">Saved</span><span>{count(list.length, 'job')}: {shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{each.length > shown.length && `, and ${each.length - shown.length} more`}</span></li>
+const isQuiet = (e: State['recent'][number]) => e.kind === 'saved' || e.kind === 'applied' || e.kind === 'skipped' || e.kind === 'closed' || (e.kind === 'rejected' && e.got_to === 'form')
+function Together({ list, kind }: { list: State['recent'], kind: string }) {
+  const [all, setAll] = useState(false), each = [...new Map(list.filter(e => isQuiet(e) && e.kind === kind && e.company).map(e => [e.company, e])).values()], shown = all ? each : each.slice(0, 6)
+  return each.length === 0 ? null : <li class={`k-${kind}`}><span class="verb">{VERB[kind]}</span><span>{shown.map((e, i) => <>{i > 0 && ', '}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{each.length > shown.length && <> <button class="link" onClick={() => setAll(true)}>and {each.length - shown.length} more</button></>}</span></li>
 }
 function Feed({ s }: { s: State }) {
+  const [days4, setDays4] = useState(false)
   const days = new Map<string, State['recent']>()
   for (const e of s.recent) { const d = dayWord(e.at, s.now); const l = days.get(d); if (l) l.push(e); else days.set(d, [e]) }
   if (days.size === 0) return null
   return (
     <section aria-labelledby="feed">
       <h2 id="feed">What's been happening</h2>
-      {[...days].slice(0, 4).map(([d, list]) => (
-        <div class="feed-day"><h3>{d}</h3><ul class="feed"><SavedRow list={list.filter(e => e.kind === 'saved')} />{list.filter(e => e.kind !== 'saved').slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}</ul></div>
+      {[...days].slice(0, days4 ? 4 : 2).map(([d, list]) => (
+        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.filter(e => !isQuiet(e)).slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}{['applied', 'saved', 'rejected', 'closed', 'skipped'].map(k => <Together key={k} list={list} kind={k} />)}</ul></div>
       ))}
+      {!days4 && days.size > 2 && <p class="earlier"><button class="link" onClick={() => setDays4(true)}>The days before</button></p>}
     </section>
   )
 }

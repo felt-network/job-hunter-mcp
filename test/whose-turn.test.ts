@@ -84,3 +84,13 @@ test('saying a booked interview happened finishes that meeting instead of making
   assert.deepEqual(hunt.jobMeetings(job.id).map(m => [m.title, m.state, m.asked]), [['Acme, first call', 'done', 'Shifts?']])
   assert.deepEqual([hunt.job(job.id).hear_by, hunt.jobEvents(job.id).filter(e => e.kind === 'interviewed').length], ['2026-03-09', 1])
 })
+test('what has been happening says when a no came after a talk, and leaves notes on the job', () => {
+  const { hunt } = aHunt(), [a, b] = ['Acme', 'Beta'].map(company => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id)
+  for (const job_id of [a!, b!]) hunt.log({ job_id, kind: 'applied', text: 'Thank you for applying.', at: '2026-03-01T09:00', who: 'agent' })
+  hunt.log({ job_id: a!, kind: 'interviewed', text: 'You talked', at: '2026-03-02T09:00', who: 'agent' })
+  hunt.log({ job_id: a!, kind: 'note', text: 'A note', who: 'agent' })
+  for (const job_id of [a!, b!]) hunt.log({ job_id, kind: 'rejected', text: 'Not this time', at: '2026-03-03T09:00', who: 'agent' })
+  const r = hunt.recent(50)
+  assert.deepEqual(r.filter(e => e.kind === 'rejected').map(e => [e.company, e.got_to]).sort(), [['Acme', 'talked'], ['Beta', 'form']])
+  assert.ok(r.every(e => e.kind !== 'note'))
+})

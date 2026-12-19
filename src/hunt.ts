@@ -763,8 +763,8 @@ export class Hunt {
     return this.all<Job>(`select * from jobs j where stage = 'applied' and applied_at < ? and applied_at > ? and not exists (select 1 from events e where e.job_id = j.id and e.kind in ('receipt','reply')) order by applied_at desc`, [new Date(now - day).toISOString(), read].sort()[0]!, new Date(now - 14 * day).toISOString())
       .filter(j => !saysItArrived(j.proof ?? ''))
   }
-  recent(limit: number): (HuntEvent & { company: string | null, role: string | null })[] {
-    return this.all(`select e.*, j.company, j.role from events e left join jobs j on j.id = e.job_id where e.kind <> 'receipt' and e.who <> 'import' order by e.at desc, e.id desc limit ?`, limit)
+  recent(limit: number): (HuntEvent & { company: string | null, role: string | null, got_to: GotTo | null })[] {
+    return this.all(`select e.*, j.company, j.role, case when e.kind = 'rejected' then (select ${GOT_TO} from jobs where jobs.id = e.job_id) end got_to from events e left join jobs j on j.id = e.job_id where e.kind not in ('receipt', 'note') and e.who <> 'import' order by e.at desc, e.id desc limit ?`, limit)
   }
   countsBy(): Record<Stage, number> {
     const out = Object.fromEntries(STAGES.map(s => [s, 0])) as Record<Stage, number>
