@@ -90,15 +90,16 @@ const SIGN: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR' }
 
 export type Pay = { min: number, max: number, currency: string, per: 'year' | 'hour' }
 
-export function readPay(text: string): Pay | null {
+export function readPay(words: string): Pay | null {
+  const text = words.replace(/\b(USD|GBP|EUR)\s?(?=\d)/g, (_, c: string) => Object.keys(SIGN).find(k => SIGN[k] === c)!)
   for (const m of text.matchAll(new RegExp(PAY, 'g'))) {
     const num = (raw: string, k: string | undefined) => Number(raw.replace(/[,.](?=\d{3}\b)/g, '')) * (k ? 1000 : 1)
     const top = m[4] === undefined ? undefined : num(m[4], m[5])
     const low = num(m[2]!, m[3] ?? (top !== undefined && num(m[2]!, undefined) < 1000 && m[5] ? 'k' : undefined))
     const high = top ?? low
-    const near = text.slice(m.index, m.index + m[0].length + 24)
+    const near = text.slice(m.index, m.index + m[0].length + 24), before = text.slice(Math.max(0, m.index - 24), m.index)
     if (high >= 20_000 && high <= 2_000_000) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'year' }
-    if (high >= 10 && high <= 600 && /hour|\/\s?hr|hourly/i.test(near)) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'hour' }
+    if (high >= 10 && high <= 600 && (/hour|\/\s?hr/i.test(near) || /hourly|per hour/i.test(before))) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'hour' }
   }
   return null
 }

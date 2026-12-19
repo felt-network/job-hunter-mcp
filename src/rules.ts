@@ -15,7 +15,8 @@ export const rulesShape = {
   start_on: z.union([z.literal(15), z.literal(30), z.literal(60)]).describe('Interviews start on these minute marks: 30 means :00 or :30'),
   gap_minutes: z.number().int().min(0).max(240).describe('Empty minutes kept before and after every interview'),
   alerts: z.array(z.number().int().min(0).max(10080)).max(5).describe('Calendar pop-ups, in minutes before the start'),
-  pay_floor: z.number().int().min(0).nullable().describe('Lowest yearly pay worth applying for, or null for no floor'),
+  pay_floor: z.number().int().min(0).nullable().describe('Lowest yearly pay worth applying for, or null for no floor. Only checked against yearly pay'),
+  hourly_floor: z.number().min(0).nullable().describe('Lowest hourly pay worth applying for, or null for no floor. Only checked against hourly pay, so someone paid by the hour who would also take a salary needs both'),
   per_company: z.number().int().min(1).max(50).describe('Most applications to one company in company_days'),
   company_days: z.number().int().min(1).max(3650),
   titles: z.array(z.string()).describe('Titles to look for, best first'),
@@ -31,6 +32,7 @@ export const rulesShape = {
 
 export const rulesSchema = z.object(rulesShape)
 export type Rules = z.infer<typeof rulesSchema>
+export const floorFor = (r: Pick<Rules, 'pay_floor' | 'hourly_floor'>, per: string | null | undefined): number | null => (per === 'hour' ? r.hourly_floor : r.pay_floor)
 export const changeShape = { ...rulesSchema.partial().shape, hours: hours.partial().optional().describe(rulesShape.hours.description!) }
 export const changeSchema = z.object(changeShape)
 export type RulesChange = z.infer<typeof changeSchema>
@@ -39,6 +41,6 @@ export const sameHours = (days: number[], from: string, until: string): Rules['h
 
 export const firstRules = (timeZone: string): Rules => ({
   name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '10:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
-  pay_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', never: [],
+  pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', never: [],
   agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', notes: [],
 })

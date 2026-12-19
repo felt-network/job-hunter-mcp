@@ -83,7 +83,7 @@ export const count = (n: number, one: string, many = `${one}s`): string => `${n.
 export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>): string | null => {
   if (j.pay_max === null && j.pay_min === null) return null
   const sign = j.pay_currency === 'GBP' ? '£' : j.pay_currency === 'EUR' ? '€' : j.pay_currency === 'USD' || j.pay_currency === 'CAD' ? '$' : ''
-  const n = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}K` : String(x))
+  const n = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}K` : Number.isInteger(x) ? String(x) : x.toFixed(2))
   return `${sign}${[...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('–')}${j.pay_per === 'hour' ? ' an hour' : ''}`
 }
 export const FIT_NAME: Record<Fit, string> = { strong: 'Strong fit', good: 'Good fit', stretch: 'A stretch' }

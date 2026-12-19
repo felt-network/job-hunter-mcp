@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { fits } from '../src/boards.ts'
 import { aHunt, ASHBY } from './helpers.ts'
 
 const sent = (hunt: ReturnType<typeof aHunt>['hunt'], company: string, role: string, url?: string) => {
@@ -159,4 +160,16 @@ test('answering on a job also answers the question the agent had asked about it'
   const { hunt } = aHunt(), { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
   hunt.askApproval(job.id); hunt.decide(job.id, 'Skip')
   assert.equal(hunt.openAsks().length, 0)
+})
+test('hourly pay has a floor of its own, and the cents are kept', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ pay_floor: 87_000, hourly_floor: 42, titles: [] })
+  const says = (pay_max: number, pay_per: 'year' | 'hour') => hunt.check({ company: 'Acme', role: 'Nurse', pay_max, pay_per })
+  assert.match(says(41.5, 'hour').reasons.join(), /at most 41\.50 an hour and the floor is 42/)
+  assert.deepEqual([says(42, 'hour').verdict, says(86_000, 'year').verdict, says(88_000, 'year').verdict], ['go', 'ask', 'go'])
+  const listed = (max: number) => fits(hunt, { key: 'k', company: 'A', role: 'Nurse', url: 'u', place: 'Remote', remote: true, posted: null, text: null, pay: { min: 30, max, currency: 'USD', per: 'hour' } })
+  assert.deepEqual([listed(41.54).ok, listed(45).ok], [false, true])
+  assert.equal(hunt.saveJob({ company: 'Acme', role: 'Nurse', pay_min: 36.5, pay_max: 41.54, pay_per: 'hour' }, 'agent').job.pay_max, 41.54)
+  hunt.setRules({ hourly_floor: null })
+  assert.equal(says(20, 'hour').verdict, 'go')
 })

@@ -7,7 +7,7 @@ const KINDS = ['applied', 'receipt', 'reply', 'answered', 'follow_up', 'intervie
 const iso = z.iso.datetime({ offset: true }).transform(s => new Date(s).toISOString())
 const jobShape = z.object({
   company: z.string().min(1), role: z.string().min(1), url: z.url().optional(), source: z.string().optional(), place: z.string().optional(), remote: z.boolean().optional(),
-  pay_min: z.number().int().optional(), pay_max: z.number().int().optional(), pay_currency: z.string().optional(), pay_per: z.enum(['year', 'hour']).optional(),
+  pay_min: z.number().optional(), pay_max: z.number().optional(), pay_currency: z.string().optional(), pay_per: z.enum(['year', 'hour']).optional(),
   fit: z.union([z.enum(FITS), z.number().transform(fitFrom)]).optional(), fit_why: z.string().optional(), description: z.string().optional(),
   added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
   events: z.array(z.object({ at: iso, kind: z.enum(KINDS), text: z.string(), person: z.string().optional(), who: z.string().optional(), needs_reply: z.boolean().optional(), source_ref: z.string().optional() })).optional(),
@@ -101,7 +101,7 @@ export function readTable(text: string): { data: ImportFile, skipped: string[], 
     const note = cell('notes')
     jobs.push({
       company, role, stage, ...(url && URL.canParse(url) ? { url } : {}), ...(cell('source') ? { source: cell('source') } : {}), ...(cell('place') ? { place: cell('place'), ...(/remote/i.test(cell('place')) ? { remote: true } : {}) } : {}),
-      ...(pay ? { pay_min: Math.round(pay.min), pay_max: Math.round(pay.max), pay_currency: pay.currency, pay_per: pay.per } : {}), ...(cell('fit') && Number.isFinite(fit) ? { fit: Math.min(100, Math.round(fit * scale)) } : {}),
+      ...(pay ? { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per } : {}), ...(cell('fit') && Number.isFinite(fit) ? { fit: Math.min(100, Math.round(fit * scale)) } : {}),
       ...(sent && applied ? { applied_at: applied } : {}), ...(readWhen(cell('added')) ? { added_at: readWhen(cell('added'))! } : applied ? { added_at: applied } : {}),
       ...(note ? { events: [{ at: applied ?? readWhen(cell('added')) ?? new Date(0).toISOString(), kind: 'note' as const, text: note }] } : {}),
     })

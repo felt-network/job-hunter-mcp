@@ -63,7 +63,7 @@ const FEW = 20
 const payBand = (j: Job): string | null => {
   const top = j.pay_max
   if (top === null) return 'No pay posted'
-  if (j.pay_per === 'hour') return 'Hourly'
+  if (j.pay_per === 'hour') { const from = Math.floor(top / 10) * 10; return from >= 100 ? 'Tops out at 100 or more an hour' : `Tops out at ${from}-${from + 10} an hour` }
   const step = 50_000, low = Math.floor(top / step) * step
   return low >= 250_000 ? 'Tops out at 250K or more' : `Tops out at ${low / 1000}-${(low + step) / 1000}K`
 }

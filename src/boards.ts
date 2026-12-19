@@ -1,4 +1,5 @@
 import type { Hunt } from './hunt.ts'
+import { floorFor } from './rules.ts'
 import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
@@ -119,7 +120,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   const near = rules.places.length === 0 || rules.places.flatMap(p => [fold(p), ...(WIDER[fold(p)] ?? [])]).some(p => ` ${fold(l.place)} `.includes(` ${p} `))
   const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global)$/i.test(l.place.trim())
   if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
-  if (rules.pay_floor !== null && l.pay && l.pay.per === 'year' && l.pay.max < rules.pay_floor) return { ok: false, why: 'pay' }
+  if (l.pay && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
   return { ok: true, rank: Math.max(rank, 0) + (rules.remote === 'prefer' && !remote ? 100 : 0) }
 }
 

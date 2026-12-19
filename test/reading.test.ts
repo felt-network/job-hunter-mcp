@@ -11,6 +11,10 @@ test('pay is read the ways postings write it', () => {
   assert.deepEqual(readPay('from $90 to $100 per hour'), { min: 90, max: 100, currency: 'USD', per: 'hour' })
   assert.deepEqual(readPay('£65,000'), { min: 65_000, max: 65_000, currency: 'GBP', per: 'year' })
   assert.deepEqual(readPay('$150-180K'), { min: 150_000, max: 180_000, currency: 'USD', per: 'year' })
+  assert.deepEqual(readPay('$36.50 - $52.25/hr'), { min: 36.5, max: 52.25, currency: 'USD', per: 'hour' })
+  assert.deepEqual(readPay('The hourly rate is $39.00–$61.75'), { min: 39, max: 61.75, currency: 'USD', per: 'hour' })
+  assert.deepEqual(readPay('USD 28.10 - 34.75 Hourly'), { min: 28.1, max: 34.75, currency: 'USD', per: 'hour' })
+  assert.equal(readPay('40 hours a week, $500 sign-on bonus'), null)
   assert.equal(readPay('We raised $40 million and have a $500 stipend'), null)
 })
 test('a role goes with the closest title, whichever order they are in', () => {

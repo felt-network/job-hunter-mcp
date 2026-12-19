@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type Db, inTx } from './db.ts'
-import { firstRules, rulesSchema, type Rules, type RulesChange } from './rules.ts'
+import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { companyKey, likeness, postingKey } from './text.ts'
 import { addDays, DAY_KEYS, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
@@ -182,6 +182,11 @@ export class Hunt {
     return id
   }
 
+  underFloor(pay: number | null | undefined, per: string | null | undefined): string | null {
+    const floor = floorFor(this.rules(), per)
+    const say = (x: number) => x.toLocaleString('en-US', Number.isInteger(x) ? {} : { minimumFractionDigits: 2 })
+    return floor !== null && pay !== null && pay !== undefined && pay < floor ? `It pays at most ${say(pay)} ${per === 'hour' ? 'an hour' : 'a year'} and the floor is ${say(floor)}.` : null
+  }
   check(n: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour' }): Check {
     const rules = this.rules(), reasons: string[] = []
     let verdict: Check['verdict'] = 'go'
@@ -205,7 +210,8 @@ export class Hunt {
     const talking = atCompany.filter(j => j.id !== same?.id && ['talking', 'interviewing', 'offer'].includes(j.stage))
     if (talking.length > 0) worse('ask', `They are already in touch about ${talking.map(j => `${j.role} (job #${j.id})`).join(', ')}. A second application can look careless.`)
     const pay = n.pay_max ?? same?.pay_max ?? undefined, per = n.pay_per ?? same?.pay_per ?? 'year'
-    if (rules.pay_floor !== null && pay !== undefined && per === 'year' && pay < rules.pay_floor) worse('ask', `It pays at most ${pay.toLocaleString('en-US')} and the floor is ${rules.pay_floor.toLocaleString('en-US')}.`)
+    const low = this.underFloor(pay, per)
+    if (low) worse('ask', low)
     if (rules.agent_applies === 'asks' && verdict === 'go') {
       const approved = same && this.approval(same.id)
       if (approved === 'Apply') reasons.push('The person approved this one.')

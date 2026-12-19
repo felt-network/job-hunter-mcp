@@ -59,6 +59,14 @@ update jobs set fit = case when score >= 85 then 'strong' when score >= 70 then 
 alter table jobs drop column score;
 `, `
 create table pages (id integer primary key, company text not null, url text not null unique, added_at text not null, looked_at text) strict;
+`, `
+alter table jobs rename column pay_min to low;
+alter table jobs rename column pay_max to high;
+alter table jobs add column pay_min real;
+alter table jobs add column pay_max real;
+update jobs set pay_min = low, pay_max = high;
+alter table jobs drop column low;
+alter table jobs drop column high;
 `]
 
 export type Db = DatabaseSync
