@@ -13,7 +13,7 @@ const BASICS: Basic[] = [
   { key: 'street', ask: 'Street address', private: true, is: /^(current |home |mailing |street |residential )*address( line 1)?$|^what is your (current |home |mailing |street )*address$/, like: /\b(home|mailing|street|residen\w+|current) (street )?address\b/ },
   { key: 'zip', ask: 'Zip code', is: /^(zip|postal)( postal| zip)?( code)?$/ },
   { key: 'country', ask: 'Country', is: /^(current )?country( of residence| region)?$/, like: /\b(what|which) country\b|\bcountry (of residence|do you)\b/ },
-  { key: 'pay', ask: 'Desired salary', is: /^(what (is|are) (your )?)?(your )?(desired|expected|target|minimum)( annual| base)* (salary|compensation|pay|wage|rate)( .{0,30})?$|^(what (is|are) )?(your )?(annual |base )?(salary|compensation|pay) (expectation|requirement|range|target)s?( .{0,40})?$/, like: /\b(salary|compensation|pay)\b.{0,30}\b(expect\w*|desire\w*|require\w*|target|range|looking)|\b(expect\w*|desire\w*|target)\b.{0,20}\b(salary|compensation|pay)\b/ },
+  { key: 'pay', ask: 'Desired salary', is: /^what (salary|pay|compensation) (are you looking for|do you (want|expect))$|^(what (is|are) (your )?)?(your )?(desired|expected|target|minimum)( annual| base)* (salary|compensation|pay|wage|rate)( .{0,30})?$|^(what (is|are) )?(your )?(annual |base )?(salary|compensation|pay) (expectation|requirement|range|target)s?( .{0,40})?$/, like: /\b(salary|compensation|pay)\b.{0,30}\b(expect\w*|desire\w*|require\w*|target|range|looking)|\b(expect\w*|desire\w*|target)\b.{0,20}\b(salary|compensation|pay)\b/ },
   { key: 'start', ask: 'When can you start?', hint: 'For example, two weeks after an offer', is: /^(when|how soon) (can|could|would|are) you (be )?(able to |available to )?(start|begin)( .{0,30})?$|^(earliest |available |desired |preferred |possible |your )*(start date|date available)( .{0,20})?$|^what is your (earliest |available |desired |preferred |possible )*start date$/, like: /\b(start date|available to start|able to start|notice period|earliest)\b/ },
   { key: 'adult', quiet: true, ask: 'Are you at least 18 years old?', is: /^are you (at least |over )?18( years)?( of age| old)?( or (older|over))?$/ },
   { key: 'kin', quiet: true, ask: 'Do any of your relatives work here?', is: /^do any of your relatives work here$/, like: /\b(relatives?|family members?|first degree)\b.{0,80}\b(work|employed|employee)/ },
@@ -28,6 +28,7 @@ export const basicOf = (question: string): { key: string, sure: boolean } | null
   const q = fold(question), b = BASICS.find(x => x.is.test(q)) ?? (q.length < 240 ? BASICS.find(x => x.like?.test(q)) : undefined)
   return b ? { key: b.key, sure: b.is.test(q) && !((b.key === 'work' || b.key === 'sponsor') && abroad(q)) && !/\bwithout\b|\bunable\b|\bwhat type\b|\bstatus\b.{0,12}$/.test(q) } : null
 }
+export const basicRank = (question: string): number => { const b = basicOf(question); return b?.sure ? BASICS.findIndex(x => x.key === b.key) : Infinity }
 export const missingBasics = (saved: Saved[]): { question: string, hint: string | null, private: boolean }[] => {
   const have = new Set(saved.map(a => basicOf(a.question)).map(b => b?.key))
   return BASICS.filter(b => !b.quiet && !have.has(b.key)).sort((a, b) => Number(a.ask.length > 25) - Number(b.ask.length > 25)).map(b => ({ question: b.ask, hint: b.hint ?? null, private: b.private ?? false }))

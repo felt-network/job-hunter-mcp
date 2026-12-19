@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
+import { basicRank } from '../src/basics.ts'
 import { needsOf } from '../src/hunt.ts'
 import { hunterServer } from '../src/tools.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
@@ -221,4 +222,8 @@ test('what the person says they don\'t have can\'t be claimed for them again', a
   assert.ok(!(await say('save_jobs', { jobs: [{ id, pay_max: 60_000 }] })).refused)
   hunt.haveIt(id, 'Forklift license', 'Passed in December')
   assert.ok(!(await say('save_jobs', { jobs: [{ ...job, company: 'Bolt', fit: 'strong', needs: need('Passed in December') }] })).refused)
+})
+test('answers sort by how often forms ask for them', () => {
+  const asked = ['Portfolio link', 'What salary are you looking for?', 'Email', 'Full name']
+  assert.deepEqual(asked.toSorted((a, b) => basicRank(a) - basicRank(b)), ['Full name', 'Email', 'What salary are you looking for?', 'Portfolio link'])
 })
