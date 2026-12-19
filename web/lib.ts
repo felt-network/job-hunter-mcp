@@ -54,7 +54,7 @@ export function useData<T>(path: string): { data: T | null, error: string | null
   useEffect(() => {
     let off = false
     if (asked.current !== path) { asked.current = path }
-    load<T>(path).then((d) => { if (!off) { setData(d); setError(null) } }, (e: Error) => { if (!off) setError(connected() || signInAt() !== null ? e.message : 'The dashboard has stopped. Start job-hunter-mcp again and this page comes back by itself.') })
+    load<T>(path).then((d) => { if (!off) { setData(d); setError(null) } }, (e: Error) => { if (!off && (path === '/api/state' || signInAt() === null)) setError(connected() || signInAt() !== null ? e.message : 'The dashboard has stopped. Start job-hunter-mcp again and this page comes back by itself.') })
     return () => { off = true }
   }, [path, n])
   return { data, error, reload: () => setN(x => x + 1) }
