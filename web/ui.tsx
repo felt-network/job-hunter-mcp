@@ -29,9 +29,14 @@ export function Sheet({ title, sub, onClose, children }: { title: string, sub?: 
   )
 }
 
-export function Copy({ text, label = 'Copy' }: { text: string, label?: string }) {
+async function copy(text: string): Promise<void> {
+  if (window.isSecureContext) return navigator.clipboard.writeText(text)
+  const t = document.createElement('textarea')
+  t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove()
+}
+export function Copy({ text, label = 'Copy', kind = 'small' }: { text: string, label?: string, kind?: 'small' | 'ink' }) {
   const [done, setDone] = useState(false)
-  return <button class="small" onClick={() => { void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1800) }) }}>{done ? 'Copied' : label}</button>
+  return <button type="button" class={kind} onClick={() => { void copy(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1800) }) }}>{done ? 'Copied' : label}</button>
 }
 export const Code = ({ children }: { children: string }) => <div class="code"><pre><code>{children}</code></pre><Copy text={children} /></div>
 export const Loading = () => <p class="mute loading">One moment…</p>

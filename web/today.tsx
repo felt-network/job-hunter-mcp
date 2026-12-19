@@ -2,22 +2,26 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Notes, Prep, TheyAsk } from './meeting.tsx'
-import { Area, Field, formData, Problem } from './ui.tsx'
+import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
-  const { run, busy, problem } = useAct(), [words, setWords] = useState(a.draft!), job = a.jobs[0]!, owed = s.owed.find(o => o.job.id === job.id)
+  const { run, busy, problem } = useAct(), [words, setWords] = useState(a.draft!), job = a.jobs[0]!, owed = s.owed.find(o => o.job.id === job.id), mine = s.rules.agent_replies === 'never', mail = /[^\s<>]+@[^\s<>]+/.exec(`${a.to_whom ?? ''} ${owed?.person ?? ''}`)?.[0]
+  const sent = () => { void run('sent_it', { id: a.id, words }) }
   useEffect(() => setWords(a.draft!), [a.draft])
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { const t = box.current!, fit = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 4}px` }; fit(); addEventListener('resize', fit); void document.fonts.ready.then(fit); return () => removeEventListener('resize', fit) }, [words])
   return (
     <li class="ask reply">
-      <h3>{a.question}</h3>
+      <h3>{mine ? a.question.replace(/\?$/, '') : a.question}</h3>
       {owed && <><p class="fine">{a.to_whom} wrote {since(owed.at, s.now) === 'just now' ? 'just now' : `${since(owed.at, s.now)} ago`}</p><blockquote>{owed.text}</blockquote></>}
-      <form onSubmit={(e) => { e.preventDefault(); void run('answer_ask', { id: a.id, answer: words }).then((r) => { if (r) onDone({ id: a.id, question: `Your reply to ${a.to_whom} is approved.`, answer: `Your agent sends it when you next talk to it.${owed ? ' If it hasn\'t gone in a day, it comes back here.' : ''}` }) }) }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (mine) sent(); else void run('answer_ask', { id: a.id, answer: words }).then((r) => { if (r) onDone({ id: a.id, question: `Your reply to ${a.to_whom} is approved.`, answer: `Your agent sends it when you next talk to it.${owed ? ' If it hasn\'t gone in a day, it comes back here.' : ''}` }) }) }}>
         <label for={`r${a.id}`}>Your reply. Change anything you like.</label>
         <textarea ref={box} id={`r${a.id}`} rows={3} value={words} onInput={e => setWords(e.currentTarget.value)} required />
-        <div class="row"><button class="ink" disabled={busy}>Send it</button><button type="button" disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>Don't send</button><a class="button plain" href={`#/jobs/${job.id}`}>See the job</a></div>
+        {mine
+          ? <div class="row">{mail && <a class="button ink" href={`mailto:${mail}?body=${encodeURIComponent(words)}`}>Email it</a>}<Copy text={words} label="Copy it" kind={mail ? 'small' : 'ink'} /><button disabled={busy}>I sent it</button><a class="button plain" href={`#/jobs/${job.id}`}>See the job</a></div>
+          : <div class="row"><button class="ink" disabled={busy}>Send it</button><button type="button" disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>Don't send</button><a class="button plain" href={`#/jobs/${job.id}`}>See the job</a></div>}
+        <p class="fine">{mine ? <button type="button" class="link" disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>Not sending this</button> : <button type="button" class="link" disabled={busy} onClick={sent}>I sent it myself</button>}</p>
       </form>
       <Problem>{problem}</Problem>
     </li>
@@ -90,7 +94,7 @@ function Late({ o, s }: { o: State['owed'][number], s: State }) {
       <p>{o.text}</p>
       <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('log', { job_id: o.job.id, kind: 'answered', text: 'You answered them' }) }}>I've answered</button><a class="button plain" href={`#/jobs/${o.job.id}`}>See the job</a></div>
       <Problem>{problem}</Problem>
-      <p class="fine">{s.rules.agent_replies === 'asks' ? 'Your agent hasn\'t shown you a reply yet. Ask it to write one, or answer them yourself.' : 'Or ask your agent to write back. This goes away once it has.'}</p>
+      <p class="fine">{s.rules.agent_replies !== 'itself' ? 'Your agent hasn\'t shown you a reply yet. Ask it to write one, or answer them yourself.' : 'Or ask your agent to write back. This goes away once it has.'}</p>
     </li>
   )
 }
@@ -162,7 +166,7 @@ function InPlay({ s }: { s: State }) {
 }
 
 function Silent({ rows, s }: { rows: Job[], s: State }) {
-  const { run, busy, problem } = useAct(), shows = s.rules.agent_replies === 'asks'
+  const { run, busy, problem } = useAct(), shows = s.rules.agent_replies !== 'itself'
   return (
     <div class="silent"><h3>Gone silent on you</h3>
       <ul class="then">{rows.map(j => <li key={j.id}><span><a href={`#/jobs/${j.id}`}>{j.company}</a> <span class="mute">{j.hear_by ? `said you'd hear by ${byDay(j.hear_by, s.now)}` : since(j.last_at, s.now)}</span></span>
@@ -219,7 +223,7 @@ function FirstRun({ s }: { s: State }) {
 export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   if (s.asks.some(a => a.kind === 'reply' && a.jobs[0]?.id === o.job.id)) return false
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
-  return (!sending && s.rules.agent_replies === 'asks') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
+  return (!sending && s.rules.agent_replies !== 'itself') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
 type About = { job: Job | null, key: string, el: ComponentChildren }
 const byJob = (list: About[]): About[][] => {

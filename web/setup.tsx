@@ -138,7 +138,7 @@ function RulesPart({ r, guessed }: { r: Rules, guessed: boolean }) {
       {many('never', 'Never apply to', 'Nobody', 'Company names, one on each line')}
       <Rule label="Same company" now={`At most ${count(r.per_company, 'application')} in ${count(r.company_days, 'day')}`} save={d => ({ per_company: Number(d.per_company), company_days: Number(d.company_days) })}><div class="pair"><Field label="Most applications to one company" name="per_company" type="number" min={1} max={50} defaultValue={String(r.per_company)} /><Field label="Within this many days" name="company_days" type="number" min={1} max={3650} defaultValue={String(r.company_days)} /></div></Rule>
       <h3>What your agent may do</h3>
-      {may('agent_applies', 'Send applications', [['never', 'I send them myself']])}{may('agent_replies', 'Answer people')}{may('agent_books', 'Book interviews')}
+      {may('agent_applies', 'Send applications', [['never', 'I send them myself']])}{may('agent_replies', 'Answer people', [['never', 'It writes, I send']])}{may('agent_books', 'Book interviews')}
       <h3>When you can talk</h3>
       <Rule label="Hours" now={`${sayHours(r)}${guessed ? '\nThat\'s a guess. Nobody is offered a time until you or your agent sets it.' : ''}`} save={d => ({ hours: Object.fromEntries(DAYS.map(([k]) => [k, d[`${k}_on`] ? { from: d[`${k}_from`], until: d[`${k}_until`] } : null])) })}><WeekHours r={r} /></Rule>
       <Rule label="Days off" now={said(r.days_off.map(dayName), 'None')} save={d => ({ days_off: lines(d.days_off!) })}><DaysOff days={r.days_off} /></Rule>

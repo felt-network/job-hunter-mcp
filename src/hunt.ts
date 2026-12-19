@@ -145,6 +145,7 @@ export class Hunt {
     const doubt = change.time_zone === now.time_zone ? zoneDoubt(now.time_zone, this.answers(), this.clock()) : null
     if (doubt) this.set('zone_sure', `${now.time_zone} ${doubt.place}`)
     this.set('rules', JSON.stringify(next))
+    if (next.agent_replies === 'never') for (const r of this.repliesToSend()) { this.reopenAsk(r.id); this.run('update asks set draft = ? where id = ?', r.answer, r.id) }
     this.set('hours_guessed', guessed.length ? JSON.stringify([...new Set(guessed)]) : null)
     return next
   }
@@ -356,12 +357,13 @@ export class Hunt {
       if (e.hear_by) this.hearBy(job.id, e.hear_by, at)
       if (e.kind === 'reply' && e.needs_reply === false) this.run('update events set answered_at = at where id = ?', event)
       if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
-      if (e.kind === 'answered') this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
+      const settled = e.kind === 'answered' || e.kind === 'interviewed' || (e.kind === 'note' && e.needs_reply === false)
+      if (settled) this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
       if (ENDS.has(e.kind)) {
         this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null', at, job.id)
         this.run(`update holds set state = 'released' where job_id = ? and state = 'offered'`, job.id)
       }
-      const settles: AskKind[] = ENDS.has(e.kind) ? ['apply', 'reply'] : e.kind === 'applied' ? ['apply'] : e.kind === 'answered' ? ['reply'] : []
+      const settles: AskKind[] = ENDS.has(e.kind) ? ['apply', 'reply'] : e.kind === 'applied' ? ['apply'] : settled ? ['reply'] : []
       for (const kind of settles) this.run('update asks set dropped_at = ? where answered_at is null and dropped_at is null and kind = ? and id in (select ask_id from ask_jobs where job_id = ?)', this.stamp(), kind, job.id)
       const endedLater = this.jobEvents(job.id).some(x => x.at > at && STAGE_AFTER[x.kind] === job.stage && ENDS.has(x.kind))
       if (!endedLater) this.run('update jobs set stage = ? where id = ?', step(job.stage, e.kind), job.id)
@@ -379,7 +381,7 @@ export class Hunt {
       this.run(LAST_WORD, job.id)
       if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null where id = ?', job.id)
       if (e.kind === 'interviewed') this.run(`delete from meetings where job_id = ? and ends = ? and state = 'done' and cal_state = 'none'`, job.id, e.at)
-      if (e.kind === 'answered') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
+      if (e.kind === 'answered' || e.kind === 'interviewed' || e.kind === 'note') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
       if (STAGE_AFTER[e.kind]) this.run('update jobs set stage = ? where id = ?', this.jobEvents(job.id).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id).reduce((s, x) => step(s, x.kind), 'saved' as Stage), job.id)
       if (who !== 'you') this.addEvent({ job_id: job.id, at: this.stamp(), kind: 'note', text: `Took back "${e.kind}" from ${sayWhen(e.at, zone)}, which said: ${e.text}${why ? `. Why: ${why}` : ''}`, who })
       return this.job(job.id)
@@ -455,6 +457,12 @@ export class Hunt {
     const drafted = new Set([...this.openAsks().filter(a => a.kind === 'reply').flatMap(a => a.jobs.map(j => j.id)), ...this.repliesToSend().map(r => r.job.id)])
     return this.all<{ job_id: number }>(`select k.job_id from asks a join ask_jobs k on k.ask_id = a.id where a.kind = 'nudge' and not exists (select 1 from events e where e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('reply', 'answered', 'follow_up', ${[...ENDS].map(k => `'${k}'`).join(', ')})) order by a.answered_at`)
       .filter(r => !drafted.has(r.job_id)).map(r => ({ job: this.job(r.job_id), person: this.jobEvents(r.job_id).findLast(e => e.person)?.person ?? null }))
+  }
+  sentIt(id: number, words: string): Job {
+    const ask = this.openAsks().find(a => a.id === id && a.kind === 'reply')
+    if (!ask) throw new Refusal('That reply is already settled.')
+    this.answerAsk(id, words)
+    return this.log({ job_id: ask.jobs[0]!.id, kind: 'answered', text: `You wrote: ${words.trim()}`, who: 'you' }).job
   }
   repliesToSend(): (Ask & { job: Job })[] {
     return this.all<Ask & { job_id: number }>(`select a.*, k.job_id from asks a join ask_jobs k on k.ask_id = a.id where a.kind = 'reply' and a.answer is not null and not exists (select 1 from events e where e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('answered', 'follow_up', ${[...ENDS].map(k => `'${k}'`).join(', ')})) order by a.answered_at`).map(a => ({ ...a, job: this.job(a.job_id) }))

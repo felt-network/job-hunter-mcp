@@ -65,6 +65,7 @@ export function webServer(o: WebOptions): Server {
   const actions: Record<string, (body: unknown) => unknown> = {
     rules: b => hunt.setRules(changeSchema.parse(b)),
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
+    sent_it: (b) => { const a = id.extend({ words: z.string() }).parse(b); return hunt.sentIt(a.id, a.words) },
     reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
     decide: (b) => { const d = z.object({ job_id: z.number().int(), say: z.enum(['Apply', 'Skip']).nullable() }).parse(b); return hunt.decide(d.job_id, d.say) },
     add_task: (b) => { const t = z.object({ job_id: z.number().int(), what: z.string(), due: z.string().optional(), link: z.string().optional() }).parse(b); if (t.link && !URL.canParse(t.link)) throw new Refusal('That link isn\'t a web address.'); return hunt.addTask(t) },

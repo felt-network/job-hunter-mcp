@@ -27,7 +27,7 @@ export const rulesShape = {
   remote: z.enum(['only', 'prefer', 'any']).describe('only: remote postings only. prefer: remote first. any: no preference'),
   never: z.array(z.string()).describe('Companies never to apply to'),
   agent_applies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each application after their yes. itself: you send them without asking. never: the person sends them all, and you find, check and prepare. Use never if you have no browser to fill in forms with'),
-  agent_replies: z.enum(['asks', 'itself']).describe('Whether the agent may answer people itself or asks first'),
+  agent_replies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each reply after they approve the words. itself: you answer people without asking. never: you write, the person sends. Use never if you can\'t send email or texts as them'),
   agent_books: z.enum(['asks', 'itself']).describe('Whether the agent may book interviews itself or asks first'),
   notes: z.array(z.string()).describe('Anything else the person has asked for, in their own words'),
 }
