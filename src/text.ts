@@ -126,7 +126,7 @@ export const plain = (html: string): string => {
     .replace(/<li[^>]*>/gi, '\n- ')
     .replace(/<(br|\/p|\/div|\/h\d|\/ul|\/ol)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ''))
-    .replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+    .replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/^([-•●])\n+(?=[^\s\-•●])/gm, '$1 ').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 const PAY = /(?:US|CA|A)?([$£€])\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([kK])?(?:\s?(?:USD|CAD|GBP|EUR))?(?:\s?(?:-|–|—|to)\s?(?:(?:US|CA|A)?[$£€])?\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([kK])?)?/
@@ -181,6 +181,25 @@ const CATCH: RegExp[] = [
   /\btravel\b.{0,60}\d+\s*%|\d+\s*%.{0,40}\btravel|\bwillingness to travel|\b(able|willing) to travel/i,
   /\b\d+\s*(\+|or more|[-–]\s*\d+)\s*(or more )?years?\b/i,
 ]
+
+const ASKS_HEAD = /^(?=.{3,90}$)(?!.*\b(we offer|benefits|perks)\b).*\b(requirements?|qualifications?|must[- ]haves?|what (we.re|we are|you.re|we) (looking for|look for|need|seek\w*)|(we.re|we are) (looking for|seeking)|who you are|about you|your (background|experience|expertise|profile|skills)|what you.?(ll| will)? (need|bring|have)|you (have|bring|should have|might be|may be|are)|you.?(ll| will) (need|bring|have)|(experience|skills)\b.{0,30}\b(seek\w*|need\w*|required|bring|have)|(required|minimum|basic|essential) \w+|(good|great|strong) fit|what it takes|you\b:?$|ideal candidates?|skills,? (and|&) )/i
+const BONUS = /\b(nice[- ]to[- ]haves?|bonus|preferred|pluses|plus points|extra credit|even better)\b/i
+const bulleted = (l: string) => /^[-•●*·–▪◦]\s*\S/.test(l)
+export function asksFor(text: string): string[] {
+  const lines = text.split(/\n+/).map(l => l.trim()).filter(l => l && l !== '-' && l !== '/')
+  let best: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (bulleted(lines[i]!) || !ASKS_HEAD.test(lines[i]!) || BONUS.test(lines[i]!)) continue
+    const got: string[] = []
+    for (let k = i + 1; k < lines.length && got.length < 14; k++) {
+      const l = lines[k]!
+      if (bulleted(l)) { const said = l.replace(/^[-•●*·–▪◦\s/]+/, ''); if (said.length > 3) got.push(said) }
+      else if (got.length || k > i + 4 || BONUS.test(l)) break
+    }
+    if (got.length > 1 && (best.length === 0 || /\d\+?\s*(or more )?years/i.test(got.join(' ')) && !/\d\+?\s*(or more )?years/i.test(best.join(' ')))) best = got
+  }
+  return best
+}
 
 export function catches(text: string): string[] {
   const parts = text.split(/\n+|(?<=[.!?])\s+(?=[A-Z*])/).map(s => s.replace(/^[-•*\s]+/, '').trim()).filter(Boolean), out: string[] = []

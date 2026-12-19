@@ -4,7 +4,7 @@ import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPo
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
-import { ageOf, aiRules, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt, together } from '../src/text.ts'
+import { asksFor, ageOf, aiRules, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt, together } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY, NOW } from './helpers.ts'
 
 test('pay is read the ways postings write it', () => {
@@ -324,4 +324,22 @@ test('one company gets no more places in a scan than they may send it, and the n
   const next = await scan(hunt, { limit: 10 }, get)
   assert.deepEqual([next.found.length, next.held.map(h => h.jobs)], [2, [1]])
   assert.equal((await scan(hunt, { limit: 10, again: true }, get)).found.length, 6)
+})
+test('what a posting asks for is found under its own heading, not the duties, the extras or the benefits', () => {
+  const nurse = plain('<h3>What you will do</h3><ul><li><p>Care for patients</p></li><li><p>Chart</p></li></ul><h3>Requirements</h3><ul><li><p>Active RN license</p></li><li><p>2+ years in an ICU</p></li></ul><h3>Nice to have</h3><ul><li>CCRN</li><li>Epic</li></ul><h3>Benefits</h3><ul><li>Dental</li><li>Vision</li></ul>')
+  assert.equal(/^-$/m.test(nurse), false)
+  assert.deepEqual(asksFor(nurse), ['Active RN license', '2+ years in an ICU'])
+  assert.deepEqual(asksFor('About you\n- You care\n- You learn\nMinimum qualifications\n- 5+ years of sales\n- A driving license'), ['5+ years of sales', 'A driving license'])
+  assert.deepEqual(asksFor('We are a small shop and want someone kind.'), [])
+})
+test('a scan gives the undecided ones first and new ones only in the places left, unless other titles are asked for', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ titles: ['Engineer'], per_company: 9 })
+  const job = (id: number, title = `Engineer ${id}`) => ({ id, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, location: { name: 'Remote' }, content: '' })
+  const get = answerWith({ 'boards/acme': { jobs: [1, 2, 3, 4, 5].map(n => job(n)).concat(job(6, 'Welder')) } })
+  await addBoards(hunt, ['greenhouse/acme'], get)
+  const go = async (o = {}) => { const r = await scan(hunt, { limit: 3, ...o }, get); return [r.still.length, r.found.length, r.waiting] }
+  assert.deepEqual(await go(), [0, 3, 0])
+  assert.deepEqual(await go({ limit: 2 }), [2, 0, 1])
+  assert.deepEqual(await go({ limit: 4 }), [3, 1, 0])
+  assert.deepEqual(await go({ titles: ['Welder'] }), [2, 1, 2])
 })

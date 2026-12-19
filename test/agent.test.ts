@@ -353,3 +353,9 @@ test('a job that is all about AI is not held back for it, and a policy to read i
   assert.match(await of('<p>Candidates\' AI usage: learn about our policy for using AI in our application process.</p>'), /^GO[\s\S]*WHAT THEY SAY ABOUT USING AI[\s\S]*learn about our policy/)
   assert.match(await of('<p>Undisclosed use of AI may affect your candidacy.</p>'), /^ASK[\s\S]*Undisclosed use/)
 })
+test('a field a tool does not have is named and nothing is saved, at the top or inside a list', async () => {
+  const { hunt, say } = await anAgent()
+  const top = await say('rules', { set: { titles: ['Welder'] } }), inside = await say('save_jobs', { jobs: [{ company: 'Acme', role: 'Welder', salary: '$40 an hour' }] })
+  assert.match(top.text, /"set"/); assert.match(inside.text, /"salary"/)
+  assert.deepEqual([hunt.rules().titles.includes('Welder'), hunt.jobs({ limit: 5 }).total], [false, 0])
+})
