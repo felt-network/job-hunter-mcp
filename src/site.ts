@@ -63,8 +63,8 @@ const family = (host: string): string => host.split('.').slice(-2).join('.')
 const JOB = /\/(jobs?|job-?details?|positions?|openings?|vacanc(y|ies)|requisitions?)\//i
 const OTHER_MAP = /(^|[/_-])(posts?|pages?|categor(y|ies)|tags?|authors?|articles?|blogs?|news|events?|images?|videos?|locations?|search)([._-]|$)|[-_](?!en)[a-z]{2}([-_][a-z]{2})?\.xml/i
 const FOREIGN = /^\/(?!(en|us|uk|gb|ca|au|ie|nz)\b)[a-z]{2}([-_][a-z]{2})?\//i
-const ID = /^(?=.*\d)[\da-f-]{8,}$|^[a-z]{0,4}-?\d[\d-]*$/i
-const linkWords = (url: string): string => new URL(url).pathname.split('/').filter(x => x && !ID.test(x) && !JOB.test(`/${x}/`)).map(x => { try { return decodeURIComponent(x) } catch { return x } }).join(' ').replace(/[-_+.,]+/g, ' ')
+const ID = /^(?=.*\d)[\da-f-]{8,}$|^[a-z]{0,6}-?\d[\d-]*$/i, NOT_A_TITLE = /^([a-z]{2}([-_][a-z]{2})?|global|search|careers?|join-us|all|apply|details?)$/i
+const linkWords = (url: string): string => new URL(url).pathname.split('/').filter(x => x && !ID.test(x) && !NOT_A_TITLE.test(x) && !JOB.test(`/${x}/`)).map(x => { try { return decodeURIComponent(x) } catch { return x } }).join(' ').replace(/[-_+.,]+/g, ' ')
 
 type Links = { links: string[], may: (url: string) => Promise<boolean> }
 const FRESH = 6 * 3_600_000, lately = new WeakMap<Fetch, Map<string, { at: number, got: Promise<Links> }>>()
@@ -171,15 +171,15 @@ export async function trySite(hunt: Hunt, get: Fetch, host: string): Promise<num
   return null
 }
 
-export type SiteScan = { list: Listing[], open: number, keys: string[], other_title: number, other_place: number, later: number }
+export type SiteScan = { list: Listing[], open: number, keys: string[], other_title: string[], placed: boolean, other_place: number, later: number }
 export async function readSite(hunt: Hunt, get: Fetch, host: string, wants: { title: (words: string) => boolean, place: (words: string) => boolean, near: string[] }): Promise<SiteScan> {
   const { links, may } = await siteLinks(get, host), start = Date.now(), db = hunt.db
   const all = new Set(links), put = db.prepare(KEEP), drop = db.prepare('delete from site_posts where url = ?')
   const had = new Map((db.prepare('select url, listing from site_posts where host = ?').all(host) as { url: string, listing: string }[]).map(r => [r.url, JSON.parse(r.listing) as Listing | null]))
   for (const url of had.keys()) if (!all.has(url)) { drop.run(url); had.delete(url) }
-  const right = links.map(url => ({ url, words: linkWords(url) })).filter(l => wants.title(l.words))
+  const every = links.map(url => ({ url, words: linkWords(url) })), right = every.filter(l => wants.title(l.words))
   const placed = [...had.values()].filter(l => l !== null && l.place !== ''), named = placed.filter(l => ` ${fold(linkWords(l!.url))} `.includes(` ${fold(l!.place.split(/,| \/ /)[0]!)} `)).length
-  const near = wants.near.length > 0 ? right.filter(l => wants.place(l.words)) : right, here = named * 2 > placed.length ? near : [...new Set([...near, ...right])]
+  const near = wants.near.length > 0 ? right.filter(l => wants.place(l.words)) : right, says = named * 2 > placed.length, here = says ? near : [...new Set([...near, ...right])]
   const list: Listing[] = []
   let read = 0, later = 0
   for (const { url } of here) {
@@ -195,5 +195,5 @@ export async function readSite(hunt: Hunt, get: Fetch, host: string, wants: { ti
     }
     if (l) list.push(l)
   }
-  return { list, open: links.length, keys: links.map(postingKey), other_title: links.length - right.length, other_place: right.length - here.length, later }
+  return { list, open: links.length, keys: links.map(postingKey), other_title: every.filter(l => !wants.title(l.words) && (!says || wants.near.length === 0 || wants.place(l.words))).map(l => l.words), placed: says, other_place: right.length - here.length, later }
 }

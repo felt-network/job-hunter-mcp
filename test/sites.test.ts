@@ -58,6 +58,12 @@ test('a big employer is found by its name alone, and a name nobody answers to is
   assert.deepEqual([r.added, r.missing.length], [['Big Diner (site/jobs.bigdiner.com, 1 open job)'], 1])
 })
 
+test('near titles at an employer\'s own site are named, only the near ones when its links give the town', async () => {
+  const hunt = hunter({ titles: ['Forklift Operator'] }), near = async (host: string, urls: string[], sample: string) => { const { get } = site({ [`https://${host}/sitemap.xml`]: map(...urls), [urls[0]!]: sample }); await addBoards(hunt, [`${host} https://${host}/`], get); const s = await scan(hunt, { limit: 10 }, get); return s.near.map(n => [n.title, n.jobs, n.at]) }
+  assert.deepEqual(await near('jobs.towns.com', ['tampa-fl/warehouse-forklift', 'reno-nv/forklift-mechanic'].map((p, i) => `https://jobs.towns.com/job/${p}/${1000 + i}/`), markup('Warehouse Forklift', 'Tampa')), [['warehouse forklift', 1, ['jobs.towns.com']]])
+  assert.deepEqual(await near('jobs.plain.com', ['GENER01/General-Warehouse-Forklift', 'GENER02/Forklift-General-Warehouse'].map(p => `https://jobs.plain.com/us/en/job/${p}`), markup('General Warehouse Forklift', 'Reno')), [['general warehouse forklift', 2, ['jobs.plain.com, town not given']]])
+})
+
 test('a site that shuts programs out, or has no readable postings, stays on the list to look at by hand', async () => {
   const hunt = hunter(), job = `${AT}/job/general-manager/1001`
   const shut: Record<string, string | number>[] = [{ [`${AT}/robots.txt`]: 403 }, { [`${AT}/robots.txt`]: 'User-agent: *\nDisallow: /job/', [`${AT}/sitemap.xml`]: map(job), [job]: markup('General Manager', 'Tampa') }, { [`${AT}/sitemap.xml`]: map(job), [job]: '<html>no markup</html>' }]

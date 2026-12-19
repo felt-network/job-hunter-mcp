@@ -202,7 +202,7 @@ export function passOn(hunt: Hunt, which: number[] | 'rest'): number {
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
   const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
-  const name = (l: Listing) => { const title = plainTitle(l.role); if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) } }
+  const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; return no }
   const take = (l: Listing, rank: number, wider: boolean) => {
     const shut = hunt.shut(l.company, l.role, l.text)
@@ -222,7 +222,9 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
         const r = await readSite(hunt, get, b.board, { near, title: w => titles.length === 0 || titleAt(w, titles) >= 0, place: w => theirPlace([...hunt.rules().places, ...near], w, NOT_ENGLISH_REMOTE.test(w)) })
         list = r.list; open = r.open
         for (const k of r.keys) if (!list.some(l => l.key === k)) met.add(k)
-        if (r.other_title) out.left_out['title'] = (out.left_out['title'] ?? 0) + r.other_title
+        const missed = r.open - r.list.length - r.other_place - r.later, spots = [...near, ...near.map(p => stateNamed(hunt.rules().places.find(x => x.startsWith(p)) ?? '') ?? '')].filter(Boolean)
+        if (missed > 0) out.left_out['title'] = (out.left_out['title'] ?? 0) + missed
+        for (const w of r.other_title) { const role = spots.reduce((t, p) => t.replace(new RegExp(`\\b${fold(p)}( [a-z]{2})?\\b`, 'g'), ' '), fold(w)).trim(); if (role) name({ role, company: `${b.company ?? b.board}${r.placed ? '' : ', town not given'}` }) }
         if (r.other_place) out.left_out['place'] = (out.left_out['place'] ?? 0) + r.other_place
         if (r.later) out.later.push({ company: b.company ?? b.board, jobs: r.later })
       }

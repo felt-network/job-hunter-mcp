@@ -489,7 +489,7 @@ const unkept = (prep: string): string => {
     const exact = r.found.filter(l => !l.broader), wider = r.found.filter(l => l.broader), show = (l: typeof r.found[number]) => listing(l, rules.time_zone, a.full ?? false)
     out.push(...exact.map(show))
     if (wider.length) out.push(`BROADER TITLES THAN THEY ASKED FOR, because ${r.exact === 0 ? 'nothing open has' : r.exact === 1 ? 'only one open job has' : `only ${r.exact} open jobs have`} their exact title. Read what the job is before you judge it:`, ...wider.map(show))
-    if (r.near.length) out.push(`LEFT OUT ONLY FOR THEIR TITLE, the closest first. Each is named once:\n${list(r.near.map(n => `${n.title}, ${n.jobs === 1 ? `1 job at ${n.at[0]}` : `${n.jobs} jobs at ${n.at.slice(0, 2).join(', ')}${n.at.length > 2 ? ' and more' : ''}`}`), '')}\nIf one is work they'd take, scan again with it in titles to see those jobs, and ask whether to add it to their rules.`)
+    if (r.near.length) out.push(`LEFT OUT ONLY FOR THEIR TITLE, the closest first. Each is named once:\n${list(r.near.map(n => `${n.title}, ${n.jobs === 1 ? `1 job at ${n.at[0]}` : `${n.jobs} jobs at ${n.at.slice(0, 2).join(', ')}${n.at.length > 2 ? ' and more' : ''}`}`), '')}\nIf one is work they'd take, scan again with it in titles to see those jobs, and ask whether to add it to their rules.${r.near.some(n => n.at.some(a => a.endsWith('town not given'))) ? ' Where the town isn\'t given, that scan finds it out and leaves out what is far away.' : ''}`)
     out.push(...hand)
     return out.join('\n\n')
   })
