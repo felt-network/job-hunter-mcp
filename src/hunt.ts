@@ -19,7 +19,8 @@ export type Job = {
   fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string,
 }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
-export type Ask = { id: number, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
+export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked'
+export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null,
@@ -223,7 +224,8 @@ export class Hunt {
         this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null', at, job.id)
         this.run(`update holds set state = 'released' where job_id = ? and state = 'offered'`, job.id)
       }
-      if (e.kind === 'applied' || ENDS.has(e.kind)) this.run(`update asks set dropped_at = ? where answered_at is null and dropped_at is null and choices = ? and id in (select ask_id from ask_jobs where job_id = ?)`, this.stamp(), APPROVE, job.id)
+      const settles: AskKind[] = ENDS.has(e.kind) ? ['apply', 'reply'] : e.kind === 'applied' ? ['apply'] : e.kind === 'answered' ? ['reply'] : []
+      for (const kind of settles) this.run('update asks set dropped_at = ? where answered_at is null and dropped_at is null and kind = ? and id in (select ask_id from ask_jobs where job_id = ?)', this.stamp(), kind, job.id)
       const endedLater = this.jobEvents(job.id).some(x => x.at > at && STAGE_AFTER[x.kind] === job.stage && ENDS.has(x.kind))
       if (!endedLater) this.run('update jobs set stage = ? where id = ?', step(job.stage, e.kind), job.id)
       return { event, job: this.job(job.id) }
@@ -245,31 +247,47 @@ export class Hunt {
     })
   }
 
-  ask(a: { question: string, why: string, choices?: string[], jobs?: number[] }): Ask {
+  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string }): Ask {
     for (const id of a.jobs ?? []) this.job(id)
-    const open = this.openAsks().find(o => likeness(o.question, a.question) >= 0.85 && o.choices === (a.choices ? JSON.stringify(a.choices) : null) && a.choices === undefined)
+    const kind = a.kind ?? 'question', open = kind === 'question' && !a.choices ? this.openAsks().find(o => o.kind === 'question' && o.choices === null && likeness(o.question, a.question) >= 0.85) : undefined
     return inTx(this.db, () => {
-      const id = open?.id ?? this.run('insert into asks (question, why, choices, asked_at) values (?,?,?,?)', a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, this.stamp())
+      const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at) values (?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp())
       for (const j of a.jobs ?? []) this.run('insert or ignore into ask_jobs (ask_id, job_id) values (?,?)', id, j)
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
   }
   approval(jobId: number): string | null {
-    return this.one<Ask>('select a.* from asks a join ask_jobs k on k.ask_id = a.id where k.job_id = ? and a.answer is not null and a.choices = ? order by a.answered_at desc', jobId, APPROVE)?.answer ?? null
+    return this.one<Ask>('select a.* from asks a join ask_jobs k on k.ask_id = a.id where k.job_id = ? and a.answer is not null and a.kind = ? order by a.answered_at desc', jobId, 'apply')?.answer ?? null
   }
   askApproval(jobId: number): Ask {
     const job = this.job(jobId)
-    const open = this.openAsks().find(o => o.choices === APPROVE && o.jobs.some(j => j.id === jobId))
+    const open = this.openAsks().find(o => o.kind === 'apply' && o.jobs.some(j => j.id === jobId))
     if (open) return open
-    return this.ask({ question: `Apply to ${job.company} for ${job.role}?`, why: job.fit_why ?? 'It matches what you asked for.', choices: JSON.parse(APPROVE) as string[], jobs: [jobId] })
+    return this.ask({ question: `Apply to ${job.company} for ${job.role}?`, why: job.fit_why ?? 'It matches what you asked for.', kind: 'apply', choices: ['Apply', 'Skip'], jobs: [jobId] })
+  }
+  approvedNotSent(): Job[] {
+    return this.all(`select * from jobs where stage = 'saved' and id in (select k.job_id from ask_jobs k join asks a on a.id = k.ask_id where a.kind = 'apply' and a.answer = 'Apply')`)
+  }
+  askReply(a: { job_id: number, draft: string, to?: string }): Ask {
+    const job = this.job(a.job_id), owed = this.owedReplies().find(e => e.job_id === job.id), whom = (a.to ?? owed?.person ?? '').split(/[,(<]/)[0]!.trim()
+    if (!whom) throw new Refusal('Say who the reply goes to.')
+    if (a.draft.trim() === '') throw new Refusal('The reply is empty.')
+    const ready = this.repliesToSend().find(r => r.job.id === job.id)
+    if (ready) throw new Refusal(`They already approved a reply to ${ready.to_whom}: "${ready.answer}"`, 'Send that one, then log_event answered.')
+    const open = this.openAsks().find(o => o.kind === 'reply' && o.jobs.some(j => j.id === job.id))
+    if (open) { this.run('update asks set draft = ?, to_whom = ?, asked_at = ? where id = ?', a.draft.trim(), whom, this.stamp(), open.id); return this.one<Ask>('select * from asks where id = ?', open.id)! }
+    return this.ask({ kind: 'reply', question: `Send this to ${whom} at ${job.company}?`, why: '', to_whom: whom, draft: a.draft.trim(), jobs: [job.id] })
+  }
+  repliesToSend(): (Ask & { job: Job })[] {
+    return this.all<Ask & { job_id: number }>(`select a.*, k.job_id from asks a join ask_jobs k on k.ask_id = a.id where a.kind = 'reply' and a.answer is not null and not exists (select 1 from events e where e.job_id = k.job_id and e.logged_at >= a.answered_at and e.kind in ('answered', 'follow_up', ${[...ENDS].map(k => `'${k}'`).join(', ')})) order by a.answered_at`).map(a => ({ ...a, job: this.job(a.job_id) }))
   }
   sentUnasked(jobId: number): void {
     const job = this.job(jobId)
-    this.ask({ question: `Your agent applied to ${job.company} without asking you.`, why: `${job.role}. Your rules say it asks before each application goes out.`, choices: JSON.parse(UNASKED) as string[], jobs: [jobId] })
+    this.ask({ question: `Your agent applied to ${job.company} without asking you.`, why: `${job.role}. Your rules say it asks before each application goes out.`, kind: 'sent_unasked', choices: ['That\'s fine', 'Always ask me first'], jobs: [jobId] })
   }
   openAsks(): (Ask & { jobs: Job[] })[] {
     return this.all<Ask>('select * from asks where answered_at is null and dropped_at is null order by asked_at').map(a => ({ ...a, jobs: this.askJobs(a.id) }))
-      .sort((a, b) => b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
+      .sort((a, b) => Number(b.kind === 'reply') - Number(a.kind === 'reply') || b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
   }
   askJobs(id: number): Job[] { return this.all('select j.* from jobs j join ask_jobs k on k.job_id = j.id where k.ask_id = ?', id) }
   answeredSince(at: string): (Ask & { jobs: Job[] })[] { return this.all<Ask>('select * from asks where answered_at > ? order by answered_at', at).map(a => ({ ...a, jobs: this.askJobs(a.id) })) }
@@ -279,28 +297,29 @@ export class Hunt {
     if (answer.trim() === '') throw new Refusal('The answer is empty.')
     return inTx(this.db, () => {
       this.run('update asks set answer = ?, answered_at = ?, dropped_at = null where id = ?', answer.trim(), this.stamp(), id)
-      if (ask.choices === APPROVE) {
+      if (ask.kind === 'apply') {
         if (answer.trim() === 'Skip') for (const j of this.askJobs(id)) {
           this.addEvent({ job_id: j.id, at: this.stamp(), kind: 'skipped', text: 'You said to skip it', who: 'you' })
           this.run(`update jobs set stage = 'skipped' where id = ? and applied_at is null`, j.id)
         }
       }
-      else if (remember && ask.choices !== UNASKED) this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you' })
+      else if (remember && ask.kind === 'question') this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you' })
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
   }
   reopenAsk(id: number): void {
     const ask = this.one<Ask>('select * from asks where id = ?', id)
     if (!ask?.answered_at) throw new Refusal('That question has no answer to take back.')
+    if (ask.kind === 'reply' && !this.repliesToSend().some(r => r.id === id)) throw new Refusal('That reply has already gone out.')
     inTx(this.db, () => {
       this.run('update asks set answer = null, answered_at = null where id = ?', id)
-      if (ask.choices === APPROVE) {
+      if (ask.kind === 'apply') {
         if (ask.answer === 'Skip') for (const j of this.askJobs(id)) if (j.stage === 'skipped') {
           this.run(`update jobs set stage = 'saved' where id = ?`, j.id)
           this.addEvent({ job_id: j.id, at: this.stamp(), kind: 'note', text: 'You changed your mind about skipping it', who: 'you' })
         }
       }
-      else this.run('delete from answers where question = ? and answer = ? and said_at >= ?', ask.question, ask.answer!, ask.answered_at!)
+      else if (ask.kind === 'question') this.run('delete from answers where question = ? and answer = ? and said_at >= ?', ask.question, ask.answer!, ask.answered_at!)
     })
   }
   dropAsk(id: number): void { this.run('update asks set dropped_at = ? where id = ? and answered_at is null', this.stamp(), id) }
@@ -481,6 +500,4 @@ export class Hunt {
   version(): number { return (this.db.prepare('pragma data_version').get() as { data_version: number }).data_version }
 }
 
-export const APPROVE = JSON.stringify(['Apply', 'Skip'])
-export const UNASKED = JSON.stringify(['That\'s fine', 'Always ask me first'])
 const addIso = (iso: string, days: number): string => new Date(new Date(iso).getTime() + days * 86_400_000).toISOString()

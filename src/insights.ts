@@ -1,5 +1,5 @@
 import type { Hunt, HuntEvent, Job } from './hunt.ts'
-import { fold, words } from './text.ts'
+import { fold, titleAt } from './text.ts'
 import { addDays, localDate, weekday } from './time.ts'
 
 export type Outcome = { job: Job, sent: string, heard: string | null, forward: string | null, interview: string | null, offer: string | null, end: string | null }
@@ -67,10 +67,7 @@ const payBand = (j: Job): string | null => {
   return low >= 250_000 ? 'Tops out at 250K or more' : `Tops out at ${low / 1000}-${(low + step) / 1000}K`
 }
 
-function titleGroup(role: string, titles: string[]): string {
-  const have = new Set(words(role))
-  return titles.find(t => words(t).every(w => have.has(w))) ?? 'Other titles'
-}
+const titleGroup = (role: string, titles: string[]): string => titles[titleAt(role, titles)] ?? 'Other titles'
 
 export function ratesBy(rows: Outcome[], now: Date, titles: string[], window: number, measure: 'heard' | 'forward' = 'forward'): { window: number, old: number, overall: Rate, groups: { by: string, rates: Rate[] }[] } {
   const old = rows.filter(o => now.getTime() - new Date(o.sent).getTime() >= window * DAY)

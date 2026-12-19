@@ -4,7 +4,7 @@
 
 It's an MCP server, so it works with the agent you already have: Claude Code, Codex, Cursor, Claude Desktop, or your own. Your agent brings the brain. This brings the memory, the rules it can't skip, your calendar, and a dashboard for you.
 
-![The Today page: three things waiting for an answer, the next interview with a join button, and times promised to a recruiter](docs/today.png)
+![The Today page: a reply to a recruiter ready to send, questions waiting for an answer, and the next interview with a join button](docs/today.png)
 
 Look around in a made-up hunt first. Nothing to set up, nothing kept:
 
@@ -53,7 +53,7 @@ Plenty of tools help you write an application. The hard part of a hunt is everyt
 |---|---|
 | It applies to the same job twice, through two different links | Every posting has one identity. The second try is stopped, and so is going over your limit per company |
 | It says "sent", and the form never went | An application only counts with the words the page showed. If no receipt is logged after a day, it's flagged |
-| A recruiter's email sits for three days | People waiting for an answer come first, every session. After a day it's on your dashboard |
+| A recruiter's email sits for three days | People waiting for an answer come first, every session. The reply is drafted on your dashboard: change it if you like, and press Send |
 | Two people are offered the same Tuesday at 2 | Offered times are held until someone picks. Nothing else can land on them |
 | You're booked at 8 AM, or on top of the dentist | Interview hours and your calendar are checked on every booking |
 | You're asked for your notice period nine times | You answer once. It's saved in your words and used from then on |
@@ -64,7 +64,7 @@ The duplicate check, the limits, the hours and the holds are code. Your agent ca
 
 ## What's working
 
-After a few weeks it can tell you which titles, sources and pay bands get a person to write back. It only compares applications old enough to have had an answer, it shows the range the true number probably sits in, and when there isn't enough to judge, it says so.
+After a few weeks it can tell you which titles, sources and pay bands get a person to write back, and puts the best title first if you say so. It only compares applications old enough to have had an answer, it shows the range the true number probably sits in, and when there isn't enough to judge, it says so.
 
 It also works out when to stop waiting: the day by which nine in ten of *your* replies have come.
 
@@ -116,7 +116,7 @@ It's one folder on your computer, `~/.job-hunter`. There's no account and no tra
 
 ## How new this is
 
-This is the first release. The calendar sync has been run against a real CalDAV server and Google's side against a stand-in, but nobody has yet connected a live iCloud or Google account. If yours doesn't work, [open an issue](https://github.com/felt-network/job-hunter-mcp/issues) with what Setup said.
+This came out in December 2026. The calendar sync has been run against a real CalDAV server and Google's side against a stand-in, but nobody has yet connected a live iCloud or Google account. If yours doesn't work, [open an issue](https://github.com/felt-network/job-hunter-mcp/issues) with what Setup said.
 
 ## What it doesn't do
 

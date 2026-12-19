@@ -1,12 +1,31 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock, count, dayWord, go, type Insights, type Job, shortDay, since, type State, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
 import { Problem } from './ui.tsx'
 import { JobSheet } from './jobs.tsx'
 
+function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
+  const { run, busy, problem } = useAct(), [words, setWords] = useState(a.draft!), job = a.jobs[0]!, owed = s.owed.find(o => o.job.id === job.id)
+  useEffect(() => setWords(a.draft!), [a.draft])
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { const t = box.current!, fit = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 4}px` }; fit(); addEventListener('resize', fit); void document.fonts.ready.then(fit); return () => removeEventListener('resize', fit) }, [words])
+  return (
+    <li class="ask reply">
+      <h3>{a.question}</h3>
+      {owed && <><p class="fine">{a.to_whom} wrote {since(owed.at, s.now) === 'just now' ? 'just now' : `${since(owed.at, s.now)} ago`}</p><blockquote>{owed.text}</blockquote></>}
+      <form onSubmit={(e) => { e.preventDefault(); void run('answer_ask', { id: a.id, answer: words }).then((r) => { if (r) onDone({ id: a.id, question: `Your reply to ${a.to_whom} is approved.`, answer: 'Your agent sends it next time it runs.' }) }) }}>
+        <label for={`r${a.id}`}>Your reply. Change anything you like.</label>
+        <textarea ref={box} id={`r${a.id}`} rows={3} value={words} onInput={e => setWords(e.currentTarget.value)} required />
+        <div class="row"><button class="ink" disabled={busy}>Send it</button><button type="button" disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>Don't send</button><a class="button plain" href={`#/jobs/${job.id}`}>See the job</a></div>
+      </form>
+      <Problem>{problem}</Problem>
+    </li>
+  )
+}
+
 function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
-  const choices = a.choices ? JSON.parse(a.choices) as string[] : null, job = a.jobs[0], approve = choices?.join() === 'Apply,Skip', plain = choices !== null && !approve && !/^Your agent applied/.test(a.question)
+  const choices = a.choices ? JSON.parse(a.choices) as string[] : null, job = a.jobs[0], approve = a.kind === 'apply', plain = choices !== null && a.kind === 'question'
   const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
   return (
     <li class="ask">
@@ -16,7 +35,7 @@ function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, on
         ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map((c, i) => <button class={approve && i === 0 ? 'ink' : ''} disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}{approve && job && <a class="button plain" href={`#/jobs/${job.id}`}>Read about it</a>}</div>
         : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}
       <Problem>{problem}</Problem>
-      <p class="fine">{!approve && a.jobs.length > 0 && <>{/^Your agent applied/.test(a.question) ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {!approve && <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button>}</p>
+      <p class="fine">{!approve && a.jobs.length > 0 && <>{a.kind === 'sent_unasked' ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {!approve && <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button>}</p>
     </li>
   )
 }
@@ -42,15 +61,15 @@ function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
   )
 }
 
-function Late({ o, now }: { o: State['owed'][number], now: string }) {
+function Late({ o, s }: { o: State['owed'][number], s: State }) {
   const { run, busy, problem } = useAct()
   return (
     <li class="ask">
-      <h3>{o.person ?? 'Someone'} at {o.job.company} has been waiting {since(o.at, now)}.</h3>
+      <h3>{o.person ?? 'Someone'} at {o.job.company} has been waiting {since(o.at, s.now)}.</h3>
       <p>{o.text}</p>
       <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('log', { job_id: o.job.id, kind: 'answered', text: 'You answered them' }) }}>I've answered</button><a class="button plain" href={`#/jobs/${o.job.id}`}>See the job</a></div>
       <Problem>{problem}</Problem>
-      <p class="fine">Or ask your agent to write back. This goes away once it has.</p>
+      <p class="fine">{s.rules.agent_replies === 'asks' ? 'Your agent hasn\'t shown you a reply yet. Ask it to write one, or answer them yourself.' : 'Or ask your agent to write back. This goes away once it has.'}</p>
     </li>
   )
 }
@@ -74,12 +93,13 @@ function Feed({ s }: { s: State }) {
 function InPlay({ s }: { s: State }) {
   const talking = useData<{ rows: Job[], total: number }>('/api/jobs?tab=talking'), meeting = useData<{ rows: Job[], total: number }>('/api/jobs?tab=interviewing'), offer = useData<{ rows: Job[], total: number }>('/api/jobs?tab=offer')
   if (!talking.data || !meeting.data || !offer.data) return null
-  const owed = new Map(s.owed.map(o => [o.job.id, o])), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m]))
+  const owed = new Map(s.owed.map(o => [o.job.id, o])), going = new Set(s.to_send.map(r => r.job.id)), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m]))
   const rank = (j: Job) => (owed.has(j.id) ? `0${owed.get(j.id)!.at}` : next.has(j.id) ? `1${next.get(j.id)!.starts}` : `2${j.last_at}`)
   const rows = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => rank(a).localeCompare(rank(b)))
   if (rows.length === 0) return null
   const where = (j: Job) => {
     const o = owed.get(j.id), m = next.get(j.id)
+    if (going.has(j.id)) return <span class="mute">Your reply is about to go out</span>
     if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
     if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
     return <span class="mute">Their turn, {since(j.last_at, s.now)}</span>
@@ -120,7 +140,11 @@ function FirstRun({ s }: { s: State }) {
   )
 }
 
-export const overdue = (s: State): State['owed'] => s.owed.filter(o => Date.parse(s.now) - Date.parse(o.at) > 24 * 3_600_000)
+export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
+  if (s.asks.some(a => a.kind === 'reply' && a.jobs[0]?.id === o.job.id)) return false
+  const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
+  return (!sending && s.rules.agent_replies === 'asks') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
+})
 export const yoursNow = (s: State): number => s.asks.length + s.unfinished.length + overdue(s).length
 
 export function Today({ s }: { s: State }) {
@@ -135,9 +159,9 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${yours > 0 || done.length > 0 ? '' : ' calm'}`}>
-            {(yours > 0 || done.length > 0) && <ul class="asks">{overdue(s).map(o => <Late key={`o${o.id}`} o={o} now={s.now} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}
+            {(yours > 0 || done.length > 0) && <ul class="asks">{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}
             <aside>
-              <section aria-labelledby="next">
+              <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>
                 {next
                   ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{clock(next.starts)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}
@@ -146,7 +170,7 @@ export function Today({ s }: { s: State }) {
                   : <p class="mute">Nothing is booked in the next two weeks.</p>}
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {clock(m.starts)}</span></li>)}</ul>}
               </section>
-              {s.holds.length > 0 && <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else gets these until they pick one.</p><ul class="then held">{s.holds.map(h => <li><span>{h.person}{h.company && `, ${h.company}`}</span><span>{dayWord(h.starts, s.now)} {clock(h.starts)}</span></li>)}</ul></section>}
+              {s.holds.length > 0 && <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these.</p><ul class="then held">{s.holds.map(h => <li><span>{h.person}{h.company && `, ${h.company}`}</span><span>{dayWord(h.starts, s.now)} {clock(h.starts)}</span></li>)}</ul></section>}
               {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
               {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}
             </aside>

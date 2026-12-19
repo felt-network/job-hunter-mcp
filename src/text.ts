@@ -14,6 +14,12 @@ const SAME: [RegExp, string][] = [[/\b(front|back) end\b/g, '$1end'], [/\bfull s
 
 export const words = (s: string): string[] => SAME.reduce((t, [re, to]) => t.replace(re, to), fold(s)).split(' ').filter(w => w !== '' && !STOP.has(w)).map(w => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w))
 
+export function titleAt(role: string, titles: string[]): number {
+  const have = new Set(words(role)), size = (t: string) => { const w = words(t); return w.length > 0 && w.every(x => have.has(x)) ? w.length : 0 }
+  const closest = Math.max(0, ...titles.map(size))
+  return closest === 0 ? -1 : titles.findIndex(t => size(t) === closest)
+}
+
 export function likeness(a: string, b: string): number {
   const x = new Set(words(a)), y = new Set(words(b))
   if (x.size === 0 || y.size === 0) return 0

@@ -40,6 +40,12 @@ create table busy (cal text not null, uid text not null, starts text not null, e
 create table boards (ats text not null, board text not null, company text, added_at text not null, read_at text, jobs_seen integer, error text, primary key (ats, board)) strict;
 create table seen (posting_key text primary key, first_seen text not null) strict;
 create table settings (key text primary key, value text not null) strict;
+`, `
+alter table asks add column kind text not null default 'question';
+alter table asks add column to_whom text;
+alter table asks add column draft text;
+update asks set kind = 'apply' where choices = '["Apply","Skip"]';
+update asks set kind = 'sent_unasked' where choices = '["That''s fine","Always ask me first"]';
 `]
 
 export type Db = DatabaseSync

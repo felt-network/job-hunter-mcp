@@ -23,7 +23,7 @@ Have your agent do this each weekday morning. If it can run on a schedule, use t
 
 ## When someone wants to talk
 
-1. Find free times, hold two or three, then send them. Held times can't be given to anyone else.
+1. Find free times, hold two or three, then send them. Held times can't be given to anyone else. If you approve replies, the draft is on your dashboard first, and what you leave in the box is what goes out.
 2. When they pick, book it. Put their link first, then prep you could read in two minutes: who they are, what the company sells in its own words, what they'll ask, your best matching story, one good question.
 3. Afterwards, write down how it went while you remember, and send the thank-you note the same day.
 

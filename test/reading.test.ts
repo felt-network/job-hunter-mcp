@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addBoards, fits, readForm, scan } from '../src/boards.ts'
 import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
-import { aiLines, boardOf, companyKey, plain, postingKey, readPay } from '../src/text.ts'
+import { aiLines, boardOf, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
 
 test('pay is read the ways postings write it', () => {
@@ -12,6 +12,13 @@ test('pay is read the ways postings write it', () => {
   assert.deepEqual(readPay('£65,000'), { min: 65_000, max: 65_000, currency: 'GBP', per: 'year' })
   assert.deepEqual(readPay('$150-180K'), { min: 150_000, max: 180_000, currency: 'USD', per: 'year' })
   assert.equal(readPay('We raised $40 million and have a $500 stipend'), null)
+})
+test('a role goes with the closest title, whichever order they are in', () => {
+  for (const titles of [['Product Designer', 'Senior Product Designer'], ['Senior Product Designer', 'Product Designer']]) {
+    assert.equal(titles[titleAt('Senior Product Designer, Growth', titles)], 'Senior Product Designer')
+    assert.equal(titles[titleAt('Product Designer II', titles)], 'Product Designer')
+    assert.equal(titleAt('Accountant', titles), -1)
+  }
 })
 test('one posting has one key however the link is written', () => {
   assert.equal(postingKey(`${ASHBY}/application?utm_source=x`), postingKey(ASHBY))

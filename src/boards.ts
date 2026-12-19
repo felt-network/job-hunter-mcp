@@ -1,5 +1,5 @@
 import type { Hunt } from './hunt.ts'
-import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, words } from './text.ts'
+import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -91,8 +91,8 @@ const WIDER: Record<string, string[]> = {
 const NOT_ENGLISH_REMOTE = /\bremote\b|anywhere|worldwide|distributed/i
 
 export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): { ok: true, rank: number } | { ok: false, why: 'title' | 'skip word' | 'place' | 'pay' } {
-  const rules = hunt.rules(), titles = ask.titles ?? rules.titles, role = new Set(words(l.role)), folded = ` ${fold(l.role)} `
-  const rank = titles.findIndex(t => words(t).every(w => role.has(w)))
+  const rules = hunt.rules(), titles = ask.titles ?? rules.titles, folded = ` ${fold(l.role)} `
+  const rank = titleAt(l.role, titles)
   if (titles.length > 0 && rank < 0) return { ok: false, why: 'title' }
   if (rules.skip_words.some(w => folded.includes(` ${fold(w)} `))) return { ok: false, why: 'skip word' }
   const remote = l.remote === true || NOT_ENGLISH_REMOTE.test(l.place)

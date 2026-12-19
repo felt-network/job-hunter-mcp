@@ -1,29 +1,38 @@
 import { Curve, Flow, Rates, Weeks } from './charts.tsx'
-import { count, type Insights, useData } from './lib.ts'
+import { useState } from 'preact/hooks'
+import { count, type Insights, type State, useAct, useData } from './lib.ts'
 import { Loading, Problem } from './ui.tsx'
 
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`
 
-function finding(i: Insights): [string, string | null] {
+function First({ title, titles }: { title: string, titles: string[] }) {
+  const { run, busy, problem } = useAct(), [was, setWas] = useState<string[] | null>(null)
+  if (was) return <p role="status">{title} is first in your titles now. Your agent looks for those before the rest. <button class="link" disabled={busy} onClick={() => { void run('rules', { titles: was }).then((r) => { if (r) setWas(null) }) }}>Undo</button></p>
+  if (titles[0] === title) return null
+  return <><div class="row"><button class="ink" disabled={busy} onClick={() => { void run('rules', { titles: [title, ...titles.filter(t => t !== title)] }).then((r) => { if (r) setWas(titles) }) }}>Put {title} first</button></div><Problem>{problem}</Problem></>
+}
+
+function finding(i: Insights): [string, string | null, string | null] {
   const calls = i.rates.groups.flatMap(g => g.rates.map(r => ({ ...r, by: g.by }))), all = i.rates.overall
   const best = calls.filter(r => r.call === 'better').sort((a, b) => b.low - a.low)[0], worst = calls.filter(r => r.call === 'worse').sort((a, b) => a.high - b.high)[0]
   const name = (r: typeof calls[number]) => (r.by === 'Title' ? (r.label === 'Other titles' ? 'Titles outside your list' : `${r.label} roles`) : r.by === 'Where you found it' ? `Jobs from ${/^linkedin/i.test(r.label) ? 'LinkedIn' : r.label.toLowerCase()}` : r.by === 'Pay' ? `Jobs where pay ${r.label.toLowerCase()}` : `${r.label} jobs`)
   const against = (r: typeof calls[number]) => `A person wrote back on ${r.hits} of ${r.n.toLocaleString()}, against ${(all.hits - r.hits).toLocaleString()} of ${(all.n - r.n).toLocaleString()} for everything else.`
-  if (best) return [`${name(best)} are working best.`, `${against(best)} Send more of those.`]
-  if (worst) return [`${name(worst)} aren't working.`, `${against(worst)} Put the time somewhere else.`]
-  return [all.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.', null]
+  if (best) return [`${name(best)} are working best.`, `${against(best)} Send more of those.`, best.by === 'Title' && best.label !== 'Other titles' ? best.label : null]
+  if (worst) return [`${name(worst)} aren't working.`, `${against(worst)} Put the time somewhere else.`, null]
+  return [all.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.', null, null]
 }
 
-export function Working() {
+export function Working({ s }: { s: State }) {
   const { data: i, error } = useData<Insights>('/api/insights')
   if (!i) return <main><h1>What's working</h1><Problem>{error}</Problem>{!error && <Loading />}</main>
   if (i.sent === 0) return <main><h1>What's working</h1><p class="lede">This page fills in once applications go out. It needs about 20 that are at least two weeks old before it will compare anything.</p></main>
-  const o = i.rates.overall, [found, why] = finding(i)
+  const o = i.rates.overall, [found, why, title] = finding(i)
   return (
     <main class="working">
       <h1>{found}</h1>
       {why && <p class="lede">{why}</p>}
-      <p class={why ? '' : 'lede'}>{count(i.sent, 'application')}. {i.heard.toLocaleString()} got any answer, {i.forward.toLocaleString()} got a person to write back, {i.interviews.toLocaleString()} reached an interview{i.offers > 0 ? `, ${count(i.offers, 'offer')}` : ''}.</p>
+      {title && <First title={title} titles={s.rules.titles} />}
+      <p class={why ? 'sum' : 'lede'}>{count(i.sent, 'application')}. {i.heard.toLocaleString()} got any answer, {i.forward.toLocaleString()} got a person to write back, {i.interviews.toLocaleString()} reached an interview{i.offers > 0 ? `, ${count(i.offers, 'offer')}` : ''}.</p>
       <section aria-labelledby="flow"><h2 id="flow">Where they all went</h2><Flow flow={i.flow} /></section>
       <section aria-labelledby="curve"><h2 id="curve">When to stop waiting</h2>
         {i.curve.most !== null ? <><p>{i.curve.half === i.curve.most ? `Nearly all your replies come by day ${i.curve.most}.` : `Half your replies come by day ${i.curve.half}, and nine in ten by day ${i.curve.most}.`} After that, count it as a no and spend the energy elsewhere.</p><Curve curve={i.curve} /></>
