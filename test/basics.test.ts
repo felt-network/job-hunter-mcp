@@ -48,6 +48,7 @@ test('a city and a time zone that disagree are noticed, and a state with two zon
   assert.equal(at('America/Chicago', 'Columbus, OH'), 'America/New_York')
   assert.equal(at('America/Chicago', 'Columbus, Ohio 43004'), 'America/New_York')
   assert.deepEqual([at('America/Detroit', 'Columbus, OH'), at('America/Chicago', 'Nashville, TN'), at('America/New_York', 'Knoxville, TN'), at('America/Boise', 'Ogden, Utah')], [null, null, null, null])
+  assert.deepEqual([at('America/Denver', 'Phoenix, AZ'), at('America/Phoenix', 'Mesa, AZ'), at('America/Phoenix', 'Ogden, UT')], ['America/Phoenix', null, 'America/Denver'])
   assert.deepEqual([at('America/Chicago', 'Columbus'), at('America/Chicago', 'Leeds, England')], [null, null])
 })
 test('once the person says which time they keep, they are not asked again until they move', () => {

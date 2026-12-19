@@ -67,12 +67,12 @@ export function boxFor(answer: string, boxes: string[], sure: boolean): string |
 
 const KEEPS: [string, string][] = [
   ['America/New_York', 'CT DE DC FL GA IN KY ME MD MA MI NH NJ NY NC OH PA RI SC TN VT VA WV'], ['America/Chicago', 'AL AR FL IL IN IA KS KY LA MI MN MS MO NE ND OK SD TN TX WI'],
-  ['America/Denver', 'AZ CO ID KS MT NE NV NM ND OR SD TX UT WY'], ['America/Phoenix', 'AZ'], ['America/Los_Angeles', 'CA ID NV OR WA'], ['America/Anchorage', 'AK'], ['Pacific/Honolulu', 'HI'],
+  ['America/Denver', 'CO ID KS MT NE NV NM ND OR SD TX UT WY'], ['America/Phoenix', 'AZ'], ['America/Los_Angeles', 'CA ID NV OR WA'], ['America/Anchorage', 'AK'], ['Pacific/Honolulu', 'HI'],
 ]
 export function zoneDoubt(zone: string, saved: Saved[], now: Date): { place: string, zone: string } | null {
   const place = basicAnswer('City and state', saved)?.answer, after = place?.split(',')[1]?.replace(/[\d-]+\s*$/, '')
   if (!place || !after) return null
   const state = fold(after), code = STATES.has(state) ? state : [...STATES].find(([, name]) => name === state)?.[0]
-  const kept = KEEPS.filter(([, states]) => code && states.toLowerCase().split(' ').includes(code)).map(([z]) => z), reads = (z: string) => `${localDate(now, z)} ${localTime(now, z)}`
+  const kept = KEEPS.filter(([, states]) => code && states.toLowerCase().split(' ').includes(code)).map(([z]) => z), later = new Date(now.getTime() + 182 * 86_400_000), reads = (z: string) => [now, later].map(t => `${localDate(t, z)} ${localTime(t, z)}`).join()
   return kept.length === 0 || kept.some(z => reads(z) === reads(zone)) ? null : { place, zone: kept[0]! }
 }

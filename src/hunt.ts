@@ -107,7 +107,15 @@ export class Hunt {
     const saved = this.setting('rules')
     return saved === null ? firstRules(this.systemZone) : rulesSchema.parse({ ...firstRules(this.systemZone), ...JSON.parse(saved) })
   }
-  hoursGuessed(): boolean { return !this.isSetUp() || this.setting('hours_guessed') !== null }
+  endsGuessed(): string[] {
+    const open = DAY_KEYS.filter(k => this.rules().hours[k]).flatMap(k => [`${k} from`, `${k} until`]), kept = this.setting('hours_guessed')
+    return !this.isSetUp() || kept === '1' ? open : open.filter(e => kept !== null && (JSON.parse(kept) as string[]).includes(e))
+  }
+  hoursUnsaid(): string | null {
+    const ends = this.endsGuessed(), has = (k: DayKey, e: string) => ends.includes(`${k} ${e}`), of = (f: (k: DayKey) => boolean) => DAY_KEYS.filter(f).join(', ')
+    return [['how early and how late on', of(k => has(k, 'from') && has(k, 'until'))], ['how early on', of(k => has(k, 'from') && !has(k, 'until'))], ['how late on', of(k => !has(k, 'from') && has(k, 'until'))]].filter(([, days]) => days).map(x => x.join(' ')).join('; ') || null
+  }
+  hoursGuessed(): boolean { return this.endsGuessed().length > 0 }
   zoneDoubt(): { place: string, zone: string } | null {
     const zone = this.rules().time_zone, doubt = zoneDoubt(zone, this.answers(), this.clock())
     return doubt && this.setting('zone_sure') !== `${zone} ${doubt.place}` ? doubt : null
@@ -130,12 +138,12 @@ export class Hunt {
     const next = rulesSchema.parse({ ...now, ...change, hours: { ...now.hours, ...Object.fromEntries(given.map(([k, h]) => [k, h && { ...(now.hours[k] ?? firstRules(now.time_zone).hours.mon), ...h }])) } })
     for (const k of DAY_KEYS) { const h = next.hours[k]; if (h && h.from >= h.until) throw new Refusal(`Interviews can't start at ${h.from} and be over by ${h.until}.`) }
     if (DAY_KEYS.every(k => next.hours[k] === null)) throw new Refusal('At least one day needs interview hours.')
-    const whole = given.length > 0 && given.every(([, h]) => h === null || (h.from !== undefined && h.until !== undefined))
-    if (whole) this.set('hours_guessed', null)
-    else if (!this.isSetUp()) this.set('hours_guessed', '1')
+    const said = given.flatMap(([k, h]) => [...(h?.from ? [`${k} from`] : []), ...(h?.until ? [`${k} until`] : [])]), opened = given.flatMap(([k, h]) => (h && now.hours[k] === null ? [`${k} from`, `${k} until`] : []))
+    const guessed = [...this.endsGuessed(), ...opened].filter(e => !said.includes(e) && next.hours[e.slice(0, 3) as DayKey])
     const doubt = change.time_zone === now.time_zone ? zoneDoubt(now.time_zone, this.answers(), this.clock()) : null
     if (doubt) this.set('zone_sure', `${now.time_zone} ${doubt.place}`)
     this.set('rules', JSON.stringify(next))
+    this.set('hours_guessed', guessed.length ? JSON.stringify([...new Set(guessed)]) : null)
     return next
   }
 
@@ -524,10 +532,10 @@ export class Hunt {
     const rules = this.rules(), zone = rules.time_zone, now = this.clock()
     const first = q.from ? parseWhen(q.from, zone) : new Date(now.getTime() + 60 * 60_000)
     const last = q.to ? (/^\d{4}-\d{2}-\d{2}$/.test(q.to.trim()) ? parseWhen(addDays(q.to.trim(), 1), zone) : parseWhen(q.to, zone)) : new Date(now.getTime() + 8 * 86_400_000)
-    const out: { starts: string, ends: string }[] = [], taken = this.taken(first.toISOString(), last.toISOString())
+    const unsaid = this.endsGuessed(), out: { starts: string, ends: string }[] = [], taken = this.taken(first.toISOString(), last.toISOString())
     for (let day = localDate(first, zone); day <= localDate(last, zone) && out.length < (q.limit ?? 40); day = addDays(day, 1)) {
       const open = hoursOn(rules, day)
-      if (!open) continue
+      if (!open || unsaid.some(e => e.startsWith(DAY_KEYS[weekday(day)]!))) continue
       const close = wallToUtc(day, open.until, zone).getTime()
       for (let t = wallToUtc(day, open.from, zone).getTime(); t + q.minutes * 60_000 <= close; t += rules.start_on * 60_000) {
         if (t < first.getTime() || t <= now.getTime() || t + q.minutes * 60_000 > last.getTime()) continue
@@ -541,10 +549,10 @@ export class Hunt {
 
   holdTimes(h: { person: string, job_id?: number, slots: { starts: string, minutes: number }[] }): Hold[] {
     if (h.job_id !== undefined) this.job(h.job_id)
-    if (this.hoursGuessed()) throw new Refusal('Nobody has said both how early and how late they can talk, so nothing can be offered yet.', 'Ask them. Save both ends with rules, hours, then hold these.')
-    const zone = this.rules().time_zone
+    const zone = this.rules().time_zone, ends = this.endsGuessed()
     const rows = h.slots.map(s => { const at = parseWhen(s.starts, zone); return { starts: at.toISOString(), ends: new Date(at.getTime() + s.minutes * 60_000).toISOString() } })
     for (const r of rows) {
+      if (ends.some(e => e.startsWith(DAY_KEYS[weekday(localDate(new Date(r.starts), zone))]!))) throw new Refusal(`Nobody has said ${this.hoursUnsaid()}, so ${sayWhen(r.starts, zone)} can't be offered yet. Nothing was held.`, 'Ask them, save it with rules, hours, then hold these.')
       const why = [...this.outsideHours(r.starts, r.ends), ...this.clashes(r.starts, r.ends, { job: h.job_id ?? null })]
       if (why.length) throw new Refusal(`${sayWhen(r.starts, zone)} can't be offered: ${why.join('; ')}. Nothing was held.`)
     }
