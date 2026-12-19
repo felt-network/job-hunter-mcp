@@ -1,4 +1,5 @@
 import { basicAnswer, boxFor } from './basics.ts'
+import { closeness } from './closest.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { aboutThem, ageOf, aiLines, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
@@ -150,7 +151,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
 }
 
 export type Near = { title: string, jobs: number, at: string[] }
-export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[] }
+export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], by_resume: boolean }
 const FEW = 5
 
 export function rememberPosted(hunt: Hunt, l: Listing): void {
@@ -167,7 +168,7 @@ export function passOn(hunt: Hunt, which: number[] | 'rest'): number {
 }
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
-  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [] }, passed = new Map<string, Near>(), met = new Set<string>()
+  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], by_resume: false }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
   const name = (l: Listing) => { const title = plainTitle(l.role); if (title) { const n = passed.get(title) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(title, n) } }
   const take = (l: Listing, rank: number, wider: boolean) => {
@@ -194,9 +195,10 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     }
     hunt.db.prepare('update boards set read_at = ?, jobs_seen = ?, error = null where ats = ? and board = ?').run(stamp, list.length, b.ats, b.board)
     list = list.filter(l => !met.has(l.key) && met.add(l.key))
+    if (b.company) for (const l of list) l.company = b.company
+    every.push(...list)
     out.read++; out.open += list.length
     for (const l of list) {
-      if (b.company) l.company = b.company
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const no = q.again ? undefined : undecided.get(l.key)
       if (no !== undefined) { if (hunt.shut(l.company, l.role)) passOn(hunt, [no]); else out.still.push({ ...l, no }); continue }
@@ -218,7 +220,14 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   }
   if (out.failed.length === 0) for (const [key, no] of undecided) if (!met.has(key)) passOn(hunt, [no])
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
-  ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
+  const resume = hunt.resume()
+  if (resume) {
+    const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0, of = (l: Listing) => close.get(l.key) ?? middle
+    out.by_resume = true
+    ranked.sort((a, b) => Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
+    out.still.sort((a, b) => of(b) - of(a))
+  }
+  else ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
   for (const { l, broader: wider } of ranked.slice(0, q.limit)) {
     rememberPosted(hunt, l)
     if (l.text) read.set(l.key, l.text)
