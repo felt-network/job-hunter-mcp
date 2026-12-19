@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { atLength } from '../src/text.ts'
-import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk } from './meeting.tsx'
+import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -140,12 +140,12 @@ function useLastLook(): number | null {
 }
 const NEWS: [string[], (who: ComponentChildren) => ComponentChildren][] = [
   [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} wrote back.</>], [['booked', 'moved'], who => <>On your calendar: {who}.</>], [['cancelled'], who => <>Called off: {who}.</>],
-  [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Your agent applied to {who}.</>], [['answered', 'follow_up'], who => <>It wrote to {who}.</>],
+  [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Applied to {who}.</>], [['answered', 'follow_up'], who => <>Wrote to {who}.</>],
 ]
 function News({ s }: { s: State }) {
   const from = useLastLook()
   if (from === null) return null
-  const start = from || Date.parse(s.now) - 86_400_000, fresh = s.recent.filter(e => e.who !== 'you' && e.company && Date.parse(e.logged_at) > start && Date.parse(e.at) > start - OLD_NEWS), at = new Date(start).toISOString()
+  const start = from || Date.parse(s.now) - 86_400_000, fresh = s.recent.filter(e => e.who !== 'you' && !(e.kind === 'applied' && s.rules.agent_applies === 'never') && e.company && Date.parse(e.logged_at) > start && Date.parse(e.at) > start - OLD_NEWS), at = new Date(start).toISOString()
   const lines = NEWS.map(([kinds, say]) => {
     const each = [...new Map(fresh.filter(e => kinds.includes(e.kind)).map(e => [e.company, e])).values()], shown = each.slice(0, each.length > 4 ? 3 : 4), more = each.length - shown.length
     return each.length === 0 ? null : <span>{say(<>{shown.map((e, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<a href={`#/jobs/${e.job_id}`}>{e.company}</a></>)}{more > 0 && ` and ${more} more`}</>)} </span>
@@ -311,7 +311,7 @@ export function Today({ s }: { s: State }) {
                 <h2 id="next">Next up</h2>
                 {next
                   ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{clock(next.starts)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}
-                      {next.link && /^https?:\/\//.test(next.link) ? <a class="button" href={next.link} target="_blank" rel="noreferrer">Join</a> : <p>{next.link ?? 'No link yet. Your agent has been told to get one.'}</p>}
+                      {next.link ? <Where at={next.link} /> : <p>No link yet. Your agent has been told to get one.</p>}
                       {next.prep && <details><summary>Your notes for it</summary><Prep text={next.prep} /></details>}</div>
                   : <p class="mute">Nothing is booked in the next two weeks.</p>}
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {clock(m.starts)}</span></li>)}</ul>}

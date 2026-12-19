@@ -1,4 +1,5 @@
 import { googleLink } from '../src/calendar/link.ts'
+import { placeOf } from '../src/text.ts'
 import { useState } from 'preact/hooks'
 import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
@@ -7,6 +8,12 @@ import { Area, Copy, Field, filled, formData, Pick, Problem, Sheet } from './ui.
 
 const Bits = ({ of }: { of: Bit[] }) => <>{of.map(b => (b.href ? <a href={b.href} target="_blank" rel="noreferrer">{b.text}</a> : b.strong ? <b>{b.text}</b> : b.text))}</>
 const Blocks = ({ of }: { of: Block[] }) => <>{of.map(b => (b.kind === 'head' ? <h4>{b.text}</h4> : b.kind === 'list' ? <ul>{b.items.map(i => <li><Bits of={i} /></li>)}</ul> : <p><Bits of={b.bits} /></p>))}</>
+export function Where({ at }: { at: string }) {
+  const place = placeOf(at)
+  if (place.kind === 'link') return <p><a class="button" href={at} target="_blank" rel="noreferrer">Join</a></p>
+  return <p>{at}{place.kind !== 'words' && <> <a href={place.href} {...(place.kind === 'map' ? { target: '_blank', rel: 'noreferrer' } : {})}>{place.kind === 'map' ? 'Directions' : 'Call'}</a></>}</p>
+}
+
 export function Prep({ text }: { text: string }) {
   const { first, more } = readNotes(text)
   return <div class="prep"><Blocks of={first} />{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
@@ -44,7 +51,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id:
     <Sheet title={m.title} sub={`${weekdayName(m.starts)}, ${shortDay(m.starts).split(', ').at(-1)} at ${clock(m.starts)}, ${minutes} minutes`} onClose={onClose}>
       {mode === 'read' && <>
         {m.with_whom && <p>With {m.with_whom}</p>}
-        {m.link && (/^https?:\/\//.test(m.link) ? <p><a class="button" href={m.link} target="_blank" rel="noreferrer">Join</a></p> : <p>{m.link}</p>)}
+        {m.link && <Where at={m.link} />}
         {ahead && loose && <ToGoogle m={m} />}
         {ahead ? <Notes id={id} act="change_meeting" text={m.prep} /> : m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
         {ahead && <Practice what={`my ${m.title.split(',')[0]} interview`} />}

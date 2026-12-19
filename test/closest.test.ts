@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { catches } from '../src/text.ts'
+import { catches, placeOf } from '../src/text.ts'
 import { addBoards, scan } from '../src/boards.ts'
 import { closeness } from '../src/closest.ts'
 import { aHunt, answerWith } from './helpers.ts'
@@ -46,4 +46,11 @@ test('of two good fits, the one with nothing missing comes first', () => {
   const need = (have: string | null) => [{ ask: '1 year in a warehouse', have, must: true }]
   hunt.saveJob({ company: 'Whole', role: 'Loader', fit: 'good', fit_why: 'x', needs: need('9 years') }, 'agent'); hunt.saveJob({ company: 'Gap', role: 'Loader', fit: 'good', fit_why: 'x', needs: need(null) }, 'agent')
   assert.deepEqual(hunt.toDecide().rows.map(j => j.company), ['Whole', 'Gap'])
+})
+
+test('a street address opens directions, a number to dial dials, and a number they call you on is only words', () => {
+  assert.deepEqual(placeOf('Food warehouse on 39th Ave, Phoenix (ask for the exact address)'), { kind: 'map', href: 'https://www.google.com/maps/search/?api=1&query=Food%20warehouse%20on%2039th%20Ave%2C%20Phoenix' })
+  assert.deepEqual(placeOf('Dial in: (602) 555-0188'), { kind: 'phone', href: 'tel:6025550188' })
+  for (const t of ['They call you at 602-555-0188', 'By phone', 'Front desk, 2 people', 'Zoom 845 5512 2231 77']) assert.deepEqual(placeOf(t), { kind: 'words' }, t)
+  assert.deepEqual(placeOf('https://meet.example.com/x'), { kind: 'link' })
 })

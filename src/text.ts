@@ -262,3 +262,12 @@ export function sayRead(r: { undated: number, unknown: [string, number][], dates
     ...(r.skipped.length ? [`Left out: ${few(r.skipped, 3)}.`] : []),
   ]
 }
+
+const STREET = /\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|pkwy|parkway|hwy|highway|way|plaza|court|ct|circle|suite|floor)\b/i
+export function placeOf(at: string): { kind: 'link' } | { kind: 'map' | 'phone', href: string } | { kind: 'words' } {
+  if (/^https?:\/\//.test(at)) return { kind: 'link' }
+  const phone = /\+?\(?\d[\d\s().-]{8,16}\d/.exec(at)?.[0]
+  if (phone && /^\+?\d{10,13}$/.test(phone.replace(/[\s().-]/g, ''))) return /\b(you|your|yours|zoom|teams|webex|meeting id|passcode|pin)\b/i.test(at) ? { kind: 'words' } : { kind: 'phone', href: `tel:${phone.replace(/[\s().-]/g, '')}` }
+  const bare = at.replace(/\s*\([^)]*\)/g, '').trim()
+  return /\d/.test(bare) && (STREET.test(bare) || /\b[A-Z]{2} \d{5}\b/.test(bare)) ? { kind: 'map', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(bare)}` } : { kind: 'words' }
+}
