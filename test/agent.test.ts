@@ -325,6 +325,16 @@ test('the resume is kept whole, told to every session, and not swapped for a rew
   importData(other, exportJson(hunt))
   assert.deepEqual(other.resume(), hunt.resume())
 })
+test('a page that still wants something is not an application sent, and an honest thank-you is', async () => {
+  const { hunt, say } = await anAgent(), { job } = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent')
+  const log = (text: string) => say('log_event', { events: [{ job_id: job.id, kind: 'applied', text }] })
+  for (const page of ['One More Form to Complete. Click the Continue button below', 'There was an error processing your application. Please try again.', 'Your application is incomplete']) {
+    assert.match((await log(page)).text, /it isn't in yet\. Nothing was logged/)
+    assert.equal(hunt.job(job.id).stage, 'saved')
+  }
+  assert.match((await log('Application complete! Thank you. Here are the next steps in our process.')).text, /^Logged/)
+  assert.equal(hunt.job(job.id).stage, 'applied')
+})
 test('an application is doubted only when neither the page nor an email says it arrived', async () => {
   const { hunt, say, clock } = await anAgent()
   for (const [company, proof, receipt] of [['Said so', 'Thank you for applying. We received it.', false], ['Emailed', 'The form closed', true], ['Neither', 'The form closed', false]] as const) {

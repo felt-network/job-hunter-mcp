@@ -32,7 +32,8 @@ const GOT_TO = `(case when exists (select 1 from events e where e.job_id = jobs.
 export type GotTo = 'talked' | 'wrote' | 'form'
 export type No = { got_to: GotTo, said: string | null }
 const ARRIVED = /thank|receiv|submitted|success|confirm|\bsent\b|\bapplied\b|complete|in touch|got (it|your)/i
-export const saysItArrived = (proof: string): boolean => ARRIVED.test(proof)
+const UNDONE = /\b(one|1) more (form|step|page|thing to)\b|\b(form|step|section|question)s? (still )?(left )?to (complete|finish|fill)\b|\bcomplete (the|this|your) (next|final|last|remaining|rest)\b|\b(not|never) (yet )?(been )?(submitted|completed?|sent|received)\b|\bincomplete\b|\berror (process|submitt)ing\b|\b(please )?try again\b|\bmissing (entry|required)\b/i
+export const saysItArrived = (proof: string): boolean => ARRIVED.test(proof) && !UNDONE.test(proof)
 export type Gap = { ask: string, jobs: { id: number, company: string }[] }
 const NOT_MINE = 'No, I don\'t have this.'
 const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the biggest gap. The person reads it to decide.'
@@ -528,6 +529,8 @@ export class Hunt {
     if (e.offer && e.kind !== 'offer') throw new Refusal('offer goes with kind offer.', 'If they changed what they offer, log offer again with what is new.')
     if (e.kind === 'applied') {
       if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
+      const undone = UNDONE.exec(e.text)?.[0]
+      if (undone) throw new Refusal(`That page says "${undone}", so it isn't in yet. Nothing was logged.`, 'Finish what it still wants and log the words that come after. If a step is the person\'s to do, save_jobs hand_over puts it on their dashboard. If the application is in and this is only an extra, like a survey, quote just the words that say it arrived.')
       if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
     }
     const asked = e.kind === 'interviewed' ? e.asked?.trim() ?? '' : '', booked = e.kind === 'interviewed' ? this.unfinishedMeetings().find(m => m.job_id === job.id && Math.abs(Date.parse(m.starts) - Date.parse(at)) < 36 * 3_600_000) : undefined
