@@ -341,6 +341,7 @@ export class Hunt {
     const at = e.at ? parseWhen(e.at, zone).toISOString() : this.stamp()
     if (new Date(at).getTime() > this.clock().getTime() + 5 * 60_000) throw new Refusal(`${sayWhen(at, zone)} hasn't happened yet. log_event is for what has happened; book is for what will.`)
     if (e.text.trim() === '') throw new Refusal('Say what happened.')
+    if (e.kind === 'note' && e.asked?.trim()) this.theyAsked(job.id, e.asked)
     if (e.kind === 'applied') {
       if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
       if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
@@ -694,6 +695,16 @@ export class Hunt {
   }
   asked(): { company: string, title: string, at: string, asked: string, job_id: number | null }[] {
     return this.all(`select coalesce(j.company, m.title) company, m.title, m.ends at, m.asked, m.job_id from meetings m left join jobs j on j.id = m.job_id where m.asked is not null order by m.ends desc limit 12`)
+  }
+  theyAsked(jobId: number, asked: string): Meeting {
+    const job = this.job(jobId), talk = this.jobEvents(jobId).findLast(e => e.kind === 'interviewed')
+    if (asked.trim() === '') throw new Refusal('Say what they asked.')
+    if (!talk) throw new Refusal(`Nothing says you have talked to ${job.company} yet.`)
+    const held = this.jobMeetings(jobId).findLast(m => m.state === 'done')
+    const id = held?.id ?? this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, with_whom, alerts, state, made_at, cal_state, outcome) values (?,?,?,'call',?,?,?,'[]','done',?,'none',?)`,
+      `${randomUUID()}@job-hunter-mcp`, jobId, `${job.company}, call`, new Date(Date.parse(talk.at) - 30 * 60_000).toISOString(), talk.at, talk.person, this.stamp(), talk.text)
+    this.run('update meetings set asked = ? where id = ?', held?.asked ? `${held.asked}\n${asked.trim()}` : asked.trim(), id)
+    return this.meeting(id)
   }
   finishMeeting(id: number, how: 'done' | 'missed', text: string, who: string, asked = '', hearBy = ''): Meeting {
     const m = this.meeting(id)

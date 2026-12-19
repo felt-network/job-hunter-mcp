@@ -152,6 +152,22 @@ export function weeks(hunt: Hunt, rows: Outcome[], count: number): Week[] {
   return out
 }
 
+export type Talk = { job_id: number, company: string, role: string, at: string, times: number, said: string, asked: string | null, end: 'offer' | 'no' | 'stopped' | 'quiet' | 'open', days: number | null }
+
+export function talks(hunt: Hunt, cutoff: string): Talk[] {
+  const by = new Map<number, HuntEvent[]>(), coming = hunt.upcomingJobs()
+  for (const e of hunt.allEvents()) if (e.kind === 'interviewed') { const l = by.get(e.job_id!); if (l) l.push(e); else by.set(e.job_id!, [e]) }
+  return [...by].map(([id, events]): Talk => {
+    const job = hunt.job(id), last = events.reduce((a, e) => (e.at > a.at ? e : a)), s = job.stage
+    const end = s === 'offer' || s === 'accepted' ? 'offer' : s === 'rejected' ? 'no' : s === 'withdrawn' || s === 'closed' || s === 'skipped' ? 'stopped' : job.last_at < cutoff && !coming.has(id) ? 'quiet' : 'open'
+    const no = end === 'no' ? hunt.jobEvents(id).findLast(e => e.kind === 'rejected')?.at ?? null : null
+    const asked = hunt.jobMeetings(id).flatMap(m => (m.asked ? [m.asked] : [])).join('\n')
+    return { job_id: id, company: job.company, role: job.role, at: last.at, times: events.length, said: last.text.split('\nThey asked:')[0]!, asked: asked || null, end, days: no === null ? null : Math.max(0, Math.round((Date.parse(no) - Date.parse(last.at)) / DAY)) }
+  }).sort((a, b) => b.at.localeCompare(a.at))
+}
+export const finished = (all: Talk[]): Talk[] => all.filter(t => t.end !== 'open')
+export const ENOUGH_TALKS = 5
+
 export const QUIET_DEFAULT = 30
 
 export function insights(hunt: Hunt) {
@@ -159,7 +175,7 @@ export function insights(hunt: Hunt) {
   return {
     sent: rows.length, heard: rows.filter(o => o.heard).length, forward: rows.filter(o => o.forward).length, interviews: rows.filter(o => o.interview).length, offers: rows.filter(o => o.offer).length,
     curve, quiet_after: quietAfter, quiet_is_measured: curve.most !== null,
-    rates: ratesBy(rows, now, hunt.rules().titles, windowFor(curve)), flow: flow(rows, quietBefore(now, quietAfter), hunt.upcomingJobs()), weeks: weeks(hunt, rows, 16),
+    rates: ratesBy(rows, now, hunt.rules().titles, windowFor(curve)), flow: flow(rows, quietBefore(now, quietAfter), hunt.upcomingJobs()), weeks: weeks(hunt, rows, 16), talks: talks(hunt, quietBefore(now, quietAfter)),
     first_sent: rows.length ? rows.reduce((a, o) => (o.sent < a ? o.sent : a), rows[0]!.sent) : null,
   }
 }
@@ -167,12 +183,21 @@ export type Insights = ReturnType<typeof insights>
 
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`
 
+function talksText(all: Talk[]): string[] {
+  if (all.length === 0) return []
+  const out: string[] = [], over = finished(all), n = (e: Talk['end']) => over.filter(t => t.end === e).length, blank = all.filter(t => t.asked === null)
+  out.push(`After talking to someone: ${all.length} ${all.length === 1 ? 'company' : 'companies'}, ${over.length} finished: ${n('no')} said no, ${n('quiet')} went quiet, the person stopped ${n('stopped')}, ${n('offer')} made an offer.${over.length >= ENOUGH_TALKS && n('offer') === 0 ? ' The interviews look like the part to work on now.' : ''}`)
+  if (blank.length) out.push(`  Nothing is saved about what these asked: ${blank.slice(0, 8).map(t => `#${t.job_id} ${t.company}`).join(', ')}. Ask the person about the latest one while they still remember it. Save it with log_event, kind note, asked.`)
+  return out
+}
+
 export function insightsText(i: Insights): string {
-  if (i.sent === 0) return 'Nothing has been applied to yet, so there is nothing to measure.'
+  if (i.sent === 0) return ['Nothing has been applied to yet, so there are no reply rates to measure.', ...talksText(i.talks)].join('\n')
   const out = [`${i.sent} applied. ${i.heard} heard back (${pct(i.heard / i.sent)}). A person moved ${i.forward} forward. ${i.interviews} reached an interview. ${i.offers} offers.`]
   out.push(i.curve.most === null
     ? `Reply timing: ${i.curve.replies === 1 ? '1 reply' : `${i.curve.replies} replies`} so far, too few to say when to stop waiting. Treating ${i.quiet_after} days as quiet until there are 10.`
     : `Reply timing: half of the replies come by day ${i.curve.half}, 9 in 10 by day ${i.curve.most}. After that, silence is the answer.`)
+  out.push(...talksText(i.talks))
   const r = i.rates
   if (r.old < FEW) out.push(`What works: ${r.old === 0 ? 'no application is' : r.old === 1 ? '1 application is' : `${r.old} applications are`} ${r.window} days old. Comparing groups before there are ${FEW} would be guessing.`)
   else {

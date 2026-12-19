@@ -1,3 +1,4 @@
+import { talks } from './insights.ts'
 import type { Fit, Hunt } from './hunt.ts'
 import { type ImportFile, importData } from './import.ts'
 import { sameHours } from './rules.ts'
@@ -43,7 +44,7 @@ export function fillDemo(hunt: Hunt): void {
         const next = new Date(heardAt.getTime() + 4 * day)
         if (roll() < 0.62 && next < now) {
           stage = 'interviewing'; events.push({ at: next.toISOString(), kind: 'interviewed', text: 'First call. They walked through the team and asked about a shipped project.', who: 'you' })
-          const then = new Date(next.getTime() + 5 * day)
+          const then = new Date(next.getTime() + [5, 2, 9, 1, 13][turned % 5]! * day)
           if (roll() < 0.6 && then < now) { stage = 'rejected'; events.push({ at: then.toISOString(), kind: 'rejected', text: TURNED_DOWN[turned++ % TURNED_DOWN.length]!, who: 'agent' }) }
         }
       }
@@ -74,6 +75,7 @@ export function fillDemo(hunt: Hunt): void {
   hunt.readMail()
   hunt.saveAnswer({ question: 'Tell me about a time research changed your mind', answer: 'I had drawn a booking app for patients. Then I sat with two night-shift nurses, and every change they made went through a paper list at the desk. I threw out the app and started with that list. No-shows fell by a fifth.', said_by: 'you' })
   hunt.saveAnswer({ question: 'How many years of product design experience do you have?', answer: '8', said_by: 'your resume' })
+  hunt.db.prepare('update answers set said_at = ?').run(ago(24 * 20))
 
   const ahead = Array.from({ length: 16 }, (_, i) => addDays(today, i + 1)), off = ahead.filter(d => /-(12-24|12-25|12-31|01-01|07-04)$/.test(d)), work = ahead.filter(d => ![0, 6].includes(weekday(d)) && !off.includes(d))
   hunt.setRules({ days_off: off })
@@ -82,7 +84,8 @@ export function fillDemo(hunt: Hunt): void {
   const free = (from: string, minutes: number, earliest: string, latest: string) => hunt.freeTimes({ minutes, from, to: ahead.at(-1)!, limit: 400 }).find((f) => { const t = localTime(new Date(f.starts), zone); return t >= earliest && t <= latest })!.starts
   hunt.book({ title: 'Ternwick, first call', starts: free(work[0]!, 30, '11:00', '12:00'), minutes: 30, who: 'agent', job_id: tern, link: 'https://meet.example.com/ternwick', with_whom: 'Ines Duarte, Design Manager', prep: 'Who they are:\nTernwick runs ticketing for 14 city transit systems. Ines joined in March from a hospital group.\nThey will likely ask:\n- Why transit, and why now?\n- A project where the service went past the screen\nYour stories:\n- The clinic check-in desk: no-shows fell by a fifth once the desk and the app said the same thing.\nAsk them:\n- Which city is hardest to design for, and why?' })
   const spoke = wallToUtc(localDate(new Date(now.getTime() - 4 * day), zone), '11:00', zone), over = new Date(spoke.getTime() + 30 * 60_000)
-  hunt.db.prepare(`insert into meetings (uid, job_id, title, kind, starts, ends, with_whom, alerts, state, made_at, cal_state, outcome, asked) values ('demo-1', ?, 'Ferrywell, first call', 'interview', ?, ?, 'Priya Raman, Head of Design', '[]', 'done', ?, 'synced', 'Went well. She laughed at the fax machine story.', ?)`).run(ferry, spoke.toISOString(), over.toISOString(), ago(24 * 5), 'How did you know the booking redesign worked?\nTell me about a time research changed your mind. (Hard)\nWhy are you leaving?')
+  hunt.log({ job_id: ferry, kind: 'interviewed', at: over.toISOString(), text: 'Went well. She laughed at the fax machine story.', person: 'Priya Raman, Head of Design', who: 'agent', asked: 'How did you know the booking redesign worked?\nTell me about a time research changed your mind. (Hard)\nWhy are you leaving?' })
+  for (const [nth, asked] of [[0, 'Walk us through one project from brief to launch.\nWhat did you get wrong on it? (Hard)'], [2, 'How do you work with engineers who disagree?\nWhy are you leaving?']] as const) { const t = talks(hunt, '')[nth + 1]; if (t) hunt.theyAsked(t.job_id, asked) }
   hunt.book({ title: 'Ferrywell, portfolio review', starts: free(work[2]!, 60, '10:00', '13:30'), minutes: 60, who: 'agent', job_id: ferry, link: 'https://meet.example.com/ferrywell', with_whom: 'Priya Raman, Head of Design, and two designers', prep: 'Who they are:\nPriya, and two designers you haven\'t met. She gave a talk about designing for tired people.\nThey will likely ask:\n- How you knew the redesign worked. Priya asked on the first call, so bring the number.\n- A time research changed your mind. You found this hard last time.\nYour stories:\n- Three projects, 12 minutes each. Start with clinic booking: no-shows fell by a fifth.\n- The night-shift nurses, for the change of mind.\nAsk them:\n- What would you want to be different a year after I start?\nMore:\nWho pays: hospitals, by the bed. 40 of them so far, most in the Midwest.\nLately: they bought a small scheduling company in the autumn, so two apps are becoming one.\nThe team: 11 designers. Two joined from the company they bought.' })
   const first = free(work[1]!, 45, '13:30', '16:00'), second = free(addDays(localDate(new Date(first), zone), 1), 45, '13:00', '16:00')
   hunt.holdTimes({ person: 'Tom Okafor', job_id: lumen, slots: [first, second].map(starts => ({ starts, minutes: 45 })) })

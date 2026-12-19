@@ -212,7 +212,7 @@ export function hunterServer(c: Context): McpServer {
     events: z.array(z.object({
       job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string().describe('What happened, written to the person, because they read it on their dashboard: "She called you back. You said you\'ve only helped once with chillers." Quote what the employer wrote. No notes to yourself about how you know'), at: z.string().optional().describe('When it happened, if not now: 2026-03-04T15:00 in the person\'s time zone'), person: z.string().optional().describe('Who wrote or spoke, with their email if you have it'),
       needs_reply: z.boolean().optional().describe('reply: always say. true if they are waiting for an answer, false if it needs none. note: settles the last message from them that today asks about'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
-      asked: z.string().optional().describe('interviewed: the questions the person was asked, one on each line, and which they found hard. The notes for their next interview are made from these'), hear_by: z.string().optional().describe('The day they said they\'d answer by, like 2026-03-06. Nobody is nudged before it, and today says so if it passes in silence'),
+      asked: z.string().optional().describe('interviewed, or note when the interview is already logged: the questions the person was asked, one on each line, and which they found hard. The notes for their next interview are made from these'), hear_by: z.string().optional().describe('The day they said they\'d answer by, like 2026-03-06. Nobody is nudged before it, and today says so if it passes in silence'),
       to_do: z.object({ what: z.string().describe('In a few words: Record the video interview'), due: z.string().optional().describe('2026-03-04T17:00 in the person\'s time zone, or just the day'), minutes: z.number().int().optional().describe('How long it takes, if they said'), link: z.string().url().optional() }).optional().describe('When they want something only the person can do: a recorded interview, a test, a take-home, references. It goes on their dashboard with the deadline. Writing back does not settle it. It is their card for it, so don\'t ask for the same thing again with ask_person'), to_do_done: z.number().int().optional().describe('The task number, once the person has done it'),
     })).max(100),
     mailbox_read: z.boolean().optional().describe('true when you have just gone through their mailbox back to the last time, and events is everything in it that was missing. If nothing was, send events empty'),
@@ -425,4 +425,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.28.0'
+export const VERSION = '0.29.0'

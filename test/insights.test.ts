@@ -58,3 +58,19 @@ test('the counts on every page agree with the picture of where applications went
   assert.deepEqual([at('waiting'), at('quiet'), at('open'), at('no')], [n.waiting, n.quiet, n.talking + n.interviewing + n.offer, n.rejected])
   assert.equal(n.open, n.saved + n.waiting + n.talking + n.interviewing + n.offer)
 })
+test('after the talks: who said no and how soon, and what they asked can be added long after', () => {
+  const { hunt, clock } = aHunt(), ids = Array.from({ length: 6 }, (_, i) => hunt.saveJob({ company: `Co ${i}`, role: 'Engineer' }, 'agent').job.id), say = (id: number, kind: 'interviewed' | 'rejected', text: string) => hunt.log({ job_id: id, kind, text, who: 'agent' })
+  for (const id of ids) say(id, 'interviewed', 'First call')
+  clock.now = '2026-03-08T17:00:00.000Z'
+  for (const id of ids.slice(0, 5)) say(id, 'rejected', 'No')
+  const at = (id: number) => insights(hunt).talks.find(t => t.job_id === id)!
+  assert.deepEqual([at(ids[0]!).end, at(ids[5]!).end, at(ids[5]!).days, at(ids[0]!).asked], ['no', 'open', null, null])
+  assert.ok(at(ids[0]!).days! > 0)
+  hunt.log({ job_id: ids[0]!, kind: 'note', text: 'Remembered one.', who: 'agent', asked: 'Why us?' })
+  hunt.theyAsked(ids[0]!, 'Pay? (Hard)')
+  assert.equal(at(ids[0]!).asked, 'Why us?\nPay? (Hard)')
+  assert.equal(hunt.asked().length, 1)
+  assert.match(insightsText(insights(hunt)), /6 companies, 5 finished: 5 said no.*part to work on[^]*Nothing is saved about what these asked: #/)
+  const { job } = hunt.saveJob({ company: 'New', role: 'Engineer' }, 'agent')
+  assert.throws(() => hunt.theyAsked(job.id, 'Why?'), /talked to New yet/)
+})
