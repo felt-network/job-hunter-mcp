@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'preact/hooks'
+import { clock, count, daysSince, go, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, useAct, useData, without } from './lib.ts'
+import { NewMeeting } from './meeting.tsx'
+import { Area, Field, filled, formData, Loading, Pick, Problem, Sheet } from './ui.tsx'
+
+function WaitBar({ sent, now, half, quiet }: { sent: string, now: string, half: number | null, quiet: number }) {
+  const day = Math.floor(daysSince(sent, now)), top = quiet * 1.2
+  return <span class="wait"><span class="track" aria-hidden="true"><i style={{ width: `${Math.min(1, day / top) * 100}%` }} />{half !== null && <b style={{ left: `${(half / top) * 100}%` }} />}<b style={{ left: `${(quiet / top) * 100}%` }} /></span><span class="words">Day {day}</span></span>
+}
+
+const TAB_NAMES: [Tab, string][] = [['open', 'Open'], ['saved', 'Saved'], ['waiting', 'Waiting'], ['talking', 'Talking'], ['interviewing', 'Interviewing'], ['offer', 'Offers'], ['quiet', 'Gone quiet'], ['rejected', 'They said no'], ['ended', 'Ended']]
+
+function About({ tab, i, counts }: { tab: string, i: Insights, counts: State['counts'] }) {
+  if (tab === 'quiet' && counts.quiet > 0) return <p class="fine">No word for over {i.quiet_after} days. {i.quiet_is_measured ? 'Nine in ten of your replies had come by then, so most of these are a no that nobody sent.' : 'That\'s a guess until you have ten replies to go by.'} If one writes back, it moves out of here by itself.</p>
+  if ((tab === 'open' || tab === 'waiting') && counts.waiting > 0) return <p class="fine">The bar is days since you applied. {i.curve.half !== null ? `The marks are day ${i.curve.half}, when half of your replies have come, and day ${i.quiet_after}, when nine in ten have.` : `The mark is day ${i.quiet_after}. It moves once you have ten replies to go by.`}</p>
+  return null
+}
+
+export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, open: number | null }) {
+  const asked = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === asked) ? asked! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setText(typed), 180); return () => clearTimeout(t) }, [typed])
+  const path = `/api/jobs?${new URLSearchParams(text ? { text } : { tab })}`
+  const { data, error } = useData<{ rows: Job[], total: number }>(path), i = useData<Insights>('/api/insights').data
+  useEffect(() => setMore([]), [path])
+  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.size ? `?${query}` : ''
+  const state = (j: Job) => {
+    const m = next.get(j.id)
+    if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
+    if (j.stage === 'applied' && j.applied_at && i && tab !== 'quiet') return <WaitBar sent={j.applied_at} now={s.now} half={i.curve.half} quiet={i.quiet_after} />
+    return <><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span><span class="mute">{j.stage === 'saved' ? j.fit !== null && `${j.fit}% fit` : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
+  }
+  return (
+    <main>
+      <div class="head"><h1>Jobs</h1><button onClick={() => setAdding(true)}>Add one yourself</button></div>
+      <div class="tools"><input type="search" class="search" aria-label="Search jobs" placeholder="Company, role or a person" value={typed} onInput={e => setTyped(e.currentTarget.value)} />
+        {!text && <nav class="tabs" aria-label="Filter jobs">{TAB_NAMES.filter(([k]) => k === 'open' || s.counts[k] > 0).map(([k, name]) => <a href={k === 'open' ? '#/jobs' : `#/jobs?tab=${k}`} aria-current={tab === k ? 'page' : undefined}>{name} <span>{s.counts[k].toLocaleString()}</span></a>)}</nav>}</div>
+      {i && !text && <About tab={tab} i={i} counts={s.counts} />}
+      <Problem>{error}</Problem>
+      {!data ? <Loading /> : rows.length === 0 ? <p class="mute">{text ? `Nothing matches "${text}".` : tab === 'open' ? 'Nothing is open yet. Your agent adds jobs as it finds them.' : 'Nothing here.'}</p> : (
+        <ul class="jobs">{rows.map(j => (
+          <li key={j.id}><a href={`#/jobs/${j.id}${tail}`}>
+            <span class="who"><b>{j.company}</b><span>{j.role}</span></span>
+            <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}</span>
+            <span class="state">{state(j)}</span>
+          </a></li>))}</ul>
+      )}
+      {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
+      {open !== null && <JobSheet id={open} now={s.now} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
+      {adding && <AddJob onClose={() => setAdding(false)} />}
+    </main>
+  )
+}
+
+function AddJob({ onClose }: { onClose: () => void }) {
+  const { run, busy, problem } = useAct()
+  return <Sheet title="Add a job" sub="Your agent sees it the next time it looks." onClose={onClose}><form onSubmit={(e) => { void run('add_job', filled(formData(e))).then((r) => { if (r) { onClose(); go(`/jobs/${(r as { job: Job }).job.id}`) } }) }}><Field label="Company" name="company" required /><Field label="Role" name="role" required /><Field label="Link to the posting" name="url" type="url" /><Field label="Where you found it" name="source" /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Add it</button></div></form></Sheet>
+}
+
+const SAY: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'They confirmed they got it', reply: 'They wrote', answered: 'Answered', follow_up: 'Nudged them', interviewed: 'Interview', offer: 'Offer', accepted: 'Accepted', rejected: 'They said no', withdrawn: 'Pulled out', closed: 'Posting closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
+const BY: Record<string, string> = { you: 'you', agent: 'your agent', calendar: 'your calendar', import: 'import' }
+
+export function JobSheet({ id, now, onClose, onOther }: { id: number, now: string, onClose: () => void, onOther: (id: number) => void }) {
+  const { data, error } = useData<{ job: Job, events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), { run, busy, problem } = useAct()
+  if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
+  if (!data || data.job.id !== id) return null
+  const { job: j, events, others } = data
+  if (mode === 'book') return <NewMeeting job={j} onClose={() => setMode('read')} />
+  const facts = [payText(j), j.place, j.source && `found on ${j.source}`, j.fit !== null && `${j.fit}% fit`].filter(Boolean).join(', ')
+  return (
+    <Sheet title={j.company} sub={j.role} onClose={onClose}>
+      <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}</p>
+      {j.fit_why && <p>{j.fit_why}</p>}
+      <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>
+      {mode === 'log' && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('log', { job_id: id, kind: d.kind, text: d.text }).then((r) => { if (r) setMode('read') }) }}>
+        <Pick label="What happened" name="kind" options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', 'I applied']] as [string, string][]), ['reply', 'They wrote to me'], ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone'], ...(j.applied_at ? [] : [['skipped', 'I don\'t want this one']] as [string, string][])]} />
+        <Area label="In a line or two" name="text" required rows={2} /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
+      <h3>The story so far</h3>
+      <ol class="story">{[...events].reverse().map(e => <li class={`k-${e.kind}`}><p><b>{SAY[e.kind]}</b>{e.person && `, ${e.person}`}{e.needs_reply === 1 && !e.answered_at && <span class="tag you">waiting {since(e.at, now)}</span>}</p>{e.text && <p>{without(e.text, j.company)}</p>}<p class="fine">{shortDay(e.at)}, {clock(e.at)}, written down by {BY[e.who] ?? e.who}</p></li>)}</ol>
+      {others.length > 0 && <><h3>Also at {j.company}</h3><ul class="then">{others.map(o => <li><button class="link" onClick={() => onOther(o.id)}>{o.role}</button><span>{STAGE_NAME[o.stage]}</span></li>)}</ul></>}
+      {j.description && <details><summary>The posting, as it was when it was saved</summary><div class="posting">{j.description}</div></details>}
+      <p class="fine">{count(events.length, 'entry', 'entries')}. Job #{j.id}, if you want to tell your agent about it.</p>
+    </Sheet>
+  )
+}
+export type { Stage }

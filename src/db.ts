@@ -1,0 +1,68 @@
+import { chmodSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+export const homeDir = (): string => process.env.JOB_HUNTER_HOME ?? join(homedir(), '.job-hunter')
+
+const MIGRATIONS = [`
+create table jobs (
+  id integer primary key, company text not null, company_key text not null, role text not null, url text, posting_key text,
+  source text, place text, remote integer, pay_min integer, pay_max integer, pay_currency text, pay_per text,
+  stage text not null, fit integer, fit_why text, description text, added_at text not null, applied_at text, proof text, last_at text not null
+) strict;
+create index jobs_company on jobs(company_key);
+create unique index jobs_posting on jobs(posting_key) where posting_key is not null;
+create index jobs_stage on jobs(stage);
+create table events (
+  id integer primary key, job_id integer references jobs(id) on delete cascade, at text not null, logged_at text not null,
+  kind text not null, text text not null, who text not null, person text, needs_reply integer not null default 0, answered_at text, source_ref text
+) strict;
+create index events_job on events(job_id, at);
+create index events_at on events(logged_at);
+create table asks (
+  id integer primary key, question text not null, why text not null, choices text, asked_at text not null, answer text, answered_at text, dropped_at text
+) strict;
+create table ask_jobs (ask_id integer not null references asks(id) on delete cascade, job_id integer not null references jobs(id) on delete cascade, primary key (ask_id, job_id)) strict;
+create table answers (
+  id integer primary key, question text not null, answer text not null, said_by text not null, said_at text not null, private integer not null default 0
+) strict;
+create table meetings (
+  id integer primary key, uid text not null unique, job_id integer references jobs(id) on delete set null, title text not null, kind text not null,
+  starts text not null, ends text not null, link text, with_whom text, prep text, alerts text not null, state text not null, made_at text not null,
+  cal_state text not null, cal_ref text, cal_error text, outcome text
+) strict;
+create index meetings_starts on meetings(starts);
+create table holds (
+  id integer primary key, job_id integer references jobs(id) on delete cascade, person text not null, starts text not null, ends text not null, made_at text not null, state text not null
+) strict;
+create table busy (cal text not null, uid text not null, starts text not null, ends text not null, title text not null, all_day integer not null default 0, primary key (cal, uid, starts)) strict;
+create table boards (ats text not null, board text not null, company text, added_at text not null, read_at text, jobs_seen integer, error text, primary key (ats, board)) strict;
+create table seen (posting_key text primary key, first_seen text not null) strict;
+create table settings (key text primary key, value text not null) strict;
+`]
+
+export type Db = DatabaseSync
+
+export function openDb(path: string): Db {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(path)
+  db.exec('pragma busy_timeout = 5000; pragma foreign_keys = on;')
+  if (path !== ':memory:') { db.exec('pragma journal_mode = wal'); chmodSync(path, 0o600) }
+  db.exec('begin immediate')
+  try {
+    const at = (db.prepare('pragma user_version').get() as { user_version: number }).user_version
+    if (at > MIGRATIONS.length) throw new Error(`This data was written by a newer job-hunter-mcp (data version ${at}, this one knows ${MIGRATIONS.length}). Update job-hunter-mcp.`)
+    for (const sql of MIGRATIONS.slice(at)) db.exec(sql)
+    db.exec(`pragma user_version = ${MIGRATIONS.length}`)
+    db.exec('commit')
+  }
+  catch (e) { db.exec('rollback'); throw e }
+  return db
+}
+
+export function inTx<T>(db: Db, run: () => T): T {
+  db.exec('begin immediate')
+  try { const out = run(); db.exec('commit'); return out }
+  catch (e) { db.exec('rollback'); throw e }
+}

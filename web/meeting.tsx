@@ -1,0 +1,50 @@
+import { useState } from 'preact/hooks'
+import { clock, type Meeting, shortDay, useAct, weekdayName } from './lib.ts'
+import { Area, Field, filled, formData, Problem, Sheet } from './ui.tsx'
+
+export const Prep = ({ text }: { text: string }) => <div class="prep">{text.split('\n').filter(l => l.trim()).map(l => <p>{l}</p>)}</div>
+
+const localInput = (iso: string, zone?: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` }
+
+export function MeetingSheet({ id, meetings, now, onClose, zone }: { id: number, meetings: Meeting[], now: string, onClose: () => void, zone?: string }) {
+  const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read')
+  if (!m) return null
+  const minutes = Math.round((Date.parse(m.ends) - Date.parse(m.starts)) / 60_000), ahead = Date.parse(m.starts) > Date.parse(now)
+  return (
+    <Sheet title={m.title} sub={`${weekdayName(m.starts)}, ${shortDay(m.starts).split(', ').at(-1)} at ${clock(m.starts)}, ${minutes} minutes`} onClose={onClose}>
+      {mode === 'read' && <>
+        {m.with_whom && <p>With {m.with_whom}</p>}
+        {m.link && (/^https?:\/\//.test(m.link) ? <p><a class="button" href={m.link} target="_blank" rel="noreferrer">Join</a></p> : <p>{m.link}</p>)}
+        {m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
+        {m.cal_error && <Problem>It isn't on your calendar yet. {m.cal_error}</Problem>}
+        <div class="row">{m.job_id && <a class="button quiet" href={`#/jobs/${m.job_id}`}>About the job</a>}{ahead && <><button onClick={() => setMode('change')}>Change it</button><button class="plain" onClick={() => setMode('cancel')}>Cancel it</button></>}</div>
+      </>}
+      {mode === 'change' && <form onSubmit={(e) => { void run('change_meeting', { id, ...(() => { const { minutes: n, ...d } = filled(formData(e)); return { ...d, minutes: Number(n) } })() }).then((r) => { if (r) setMode('read') }) }}>
+        <Field label="What it's called" name="title" defaultValue={m.title} required />
+        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={localInput(m.starts, zone)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={String(minutes)} required /></div>
+        <Field label="Link or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} /><Area label="Notes" name="prep" defaultValue={m.prep ?? ''} rows={7} />
+        {problem && /doesn't work/.test(problem) && <Field label="Do it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
+        <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setMode('read')}>Back</button></div>
+      </form>}
+      {mode === 'cancel' && <form onSubmit={(e) => { void run('cancel_meeting', { id, why: formData(e).why }).then((r) => { if (r) onClose() }) }}>
+        <p>This takes it off your calendar. It doesn't tell them, so someone has to.</p><Field label="Why" name="why" required /><Problem>{problem}</Problem>
+        <div class="row"><button class="ink" disabled={busy}>Cancel the meeting</button><button type="button" class="plain" onClick={() => setMode('read')}>Keep it</button></div>
+      </form>}
+    </Sheet>
+  )
+}
+
+export function NewMeeting({ onClose, job }: { onClose: () => void, job?: { id: number, company: string } }) {
+  const { run, busy, problem } = useAct()
+  return (
+    <Sheet title="Book a meeting" onClose={onClose}>
+      <form onSubmit={(e) => { const { minutes, ...d } = filled(formData(e)); void run('book', { ...d, minutes: Number(minutes), ...(job ? { job_id: job.id } : {}) }).then((r) => { if (r) onClose() }) }}>
+        <Field label="What it's called" name="title" defaultValue={job ? `${job.company}, ` : ''} required hint="Company first, so it reads well on a phone." />
+        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue="30" required /></div>
+        <Field label="Link or phone" name="link" /><Field label="Who with" name="with_whom" /><Area label="Notes" name="prep" />
+        {problem && /doesn't work/.test(problem) && <Field label="Book it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
+        <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Book it</button></div>
+      </form>
+    </Sheet>
+  )
+}

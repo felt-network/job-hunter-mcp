@@ -1,0 +1,110 @@
+const SUFFIX = /\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|gmbh|plc|pbc|labs?|technologies|technology|software|hq|the)\b/g
+
+export const fold = (s: string): string => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+export const companyKey = (name: string): string => {
+  const base = fold(name.replace(/\(.*?\)/g, ' '))
+  const short = base.replace(SUFFIX, ' ').replace(/\s+/g, '')
+  return short === '' ? base.replace(/\s+/g, '') : short
+}
+
+const STOP = new Set(['a', 'an', 'the', 'of', 'for', 'to', 'in', 'on', 'at', 'and', 'or', 'is', 'are', 'you', 'your', 'do', 'does', 'this', 'that', 'we', 'us', 'our', 'with', 'be', 'will', 'have', 'please', 'if', 'as', 'it', 'by', 'what', 'which', 'any', 'i', 'my', 'from', 'url', 'link', 'profile', 'enter', 'provide'])
+
+const SAME: [RegExp, string][] = [[/\b(front|back) end\b/g, '$1end'], [/\bfull stack\b/g, 'fullstack'], [/\bsr\b/g, 'senior'], [/\bjr\b/g, 'junior'], [/\bmgr\b/g, 'manager'], [/\beng\b/g, 'engineer']]
+
+export const words = (s: string): string[] => SAME.reduce((t, [re, to]) => t.replace(re, to), fold(s)).split(' ').filter(w => w !== '' && !STOP.has(w)).map(w => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w))
+
+export function likeness(a: string, b: string): number {
+  const x = new Set(words(a)), y = new Set(words(b))
+  if (x.size === 0 || y.size === 0) return 0
+  let both = 0
+  for (const w of x) if (y.has(w)) both++
+  return (2 * both) / (x.size + y.size)
+}
+
+export type Ats = 'ashby' | 'greenhouse' | 'lever' | 'workable'
+export type Posting = { ats: Ats, board: string, id: string }
+
+const READERS: [RegExp, (m: RegExpExecArray) => Posting][] = [
+  [/jobs\.(?:eu\.)?ashbyhq\.com\/([^/?#]+)\/([0-9a-f-]{36})/i, m => ({ ats: 'ashby', board: decodeURIComponent(m[1]!), id: m[2]!.toLowerCase() })],
+  [/(?:job-)?boards(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_app\?(?:.*&)?for=)?([a-z0-9_-]+)\/jobs\/(\d+)/i, m => ({ ats: 'greenhouse', board: m[1]!.toLowerCase(), id: m[2]! })],
+  [/greenhouse\.io\/embed\/job_app\?.*?for=([a-z0-9_-]+).*?token=(\d+)/i, m => ({ ats: 'greenhouse', board: m[1]!.toLowerCase(), id: m[2]! })],
+  [/jobs\.(?:eu\.)?lever\.co\/([^/?#]+)\/([0-9a-f-]{36})/i, m => ({ ats: 'lever', board: m[1]!, id: m[2]!.toLowerCase() })],
+  [/apply\.workable\.com\/([^/?#]+)\/j\/([0-9a-z]+)/i, m => ({ ats: 'workable', board: m[1]!.toLowerCase(), id: m[2]!.toUpperCase() })],
+]
+
+export function postingOf(url: string): Posting | null {
+  for (const [re, read] of READERS) {
+    const m = re.exec(url)
+    if (m) return read(m)
+  }
+  return null
+}
+
+export function postingKey(url: string): string {
+  const p = postingOf(url)
+  if (p) return `${p.ats}:${p.id}`
+  const u = new URL(url)
+  const gh = u.searchParams.get('gh_jid')
+  if (gh) return `greenhouse:${gh}`
+  for (const k of [...u.searchParams.keys()]) if (/^(utm_|ref$|source$|src$|gh_src$|lever-|trk)/i.test(k)) u.searchParams.delete(k)
+  u.searchParams.sort()
+  return `${u.hostname.replace(/^www\./, '')}${u.pathname.replace(/\/(apply|application)?\/?$/, '')}${u.search}`.toLowerCase()
+}
+
+export const boardOf = (text: string): { ats: Ats, board: string } | null => {
+  const t = text.trim()
+  const short = /^(ashby|greenhouse|lever|workable)[/:]([\w.%-]+)$/i.exec(t)
+  if (short) return { ats: short[1]!.toLowerCase() as Ats, board: short[2]! }
+  const m = /(?:^|\/\/|\.)(?:jobs\.(?:eu\.)?(ashbyhq)\.com|(?:job-)?boards(?:\.eu)?\.(greenhouse)\.io|jobs\.(?:eu\.)?(lever)\.co|apply\.(workable)\.com)\/([^/?#]+)/i.exec(t)
+  if (!m) return null
+  const ats: Ats = m[1] ? 'ashby' : m[2] ? 'greenhouse' : m[3] ? 'lever' : 'workable'
+  return { ats, board: decodeURIComponent(m[5]!) }
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', ndash: '–', mdash: '—', bull: '•', hellip: '…' }
+const unescape = (s: string): string => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, e: string) => {
+  if (e[0] === '#') return String.fromCodePoint(e[1]!.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10))
+  return ENTITIES[e.toLowerCase()] ?? whole
+})
+
+export const plain = (html: string): string => {
+  const source = /&lt;[a-z/]/i.test(html) ? unescape(html) : html
+  return unescape(source
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<(br|\/p|\/div|\/h\d|\/ul|\/ol)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ''))
+    .replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const PAY = /(?:US|CA|A)?([$£€])\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([kK])?(?:\s?(?:USD|CAD|GBP|EUR))?(?:\s?(?:-|–|—|to)\s?(?:(?:US|CA|A)?[$£€])?\s?(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)\s?([kK])?)?/
+
+const SIGN: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR' }
+
+export type Pay = { min: number, max: number, currency: string, per: 'year' | 'hour' }
+
+export function readPay(text: string): Pay | null {
+  for (const m of text.matchAll(new RegExp(PAY, 'g'))) {
+    const num = (raw: string, k: string | undefined) => Number(raw.replace(/[,.](?=\d{3}\b)/g, '')) * (k ? 1000 : 1)
+    const top = m[4] === undefined ? undefined : num(m[4], m[5])
+    const low = num(m[2]!, m[3] ?? (top !== undefined && num(m[2]!, undefined) < 1000 && m[5] ? 'k' : undefined))
+    const high = top ?? low
+    const near = text.slice(m.index, m.index + m[0].length + 24)
+    if (high >= 20_000 && high <= 2_000_000) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'year' }
+    if (high >= 10 && high <= 600 && /hour|\/\s?hr|hourly/i.test(near)) return { min: low, max: high, currency: SIGN[m[1]!]!, per: 'hour' }
+  }
+  return null
+}
+
+const AI_LINE = new RegExp([
+  String.raw`(don.?t|do not|please avoid|refrain from|not to|never|without|no) (the )?(use|using|usage|help|assistance|aid)( of)? (an? )?(AI|A\.I\.|LLMs?|ChatGPT|Claude|Copilot|GPT|generative)\b`,
+  String.raw`\b(AI|LLMs?|ChatGPT)\b.{0,60}(not (be )?(allowed|permitted|accepted)|prohibited|disqualif|will be rejected)`,
+  String.raw`(AI[- ]generated|generated by AI|written by AI)`,
+  String.raw`\b(your|in your) own (voice|words)\b`,
+  String.raw`(hear|want) your (own )?(voice|words)\b`,
+  String.raw`if you are (an? )?(AI|LLM|bot|language model|automated)`,
+  String.raw`\b(LLM|AI assistant|language model)s?\b.{0,25}(include|write|mention)`,
+].join('|'), 'i')
+
+export const aiLines = (text: string): string[] => [...new Set(text.split(/\n|(?<=[.!?])\s+/).map(l => l.trim()).filter(l => l !== '' && AI_LINE.test(l)).map(l => l.slice(0, 300)))]

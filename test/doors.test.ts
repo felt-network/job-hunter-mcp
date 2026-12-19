@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { CalendarSync, Vault } from '../src/calendar/sync.ts'
+import { webServer } from '../src/web.ts'
+import { aHunt } from './helpers.ts'
+
+const open: ReturnType<typeof webServer>[] = []
+after(() => { for (const s of open) { s.close(); s.closeAllConnections() } })
+async function door(token: string | null) {
+  const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
+  writeFileSync(join(home, 'index.html'), 'page'); writeFileSync(join(home, 'starter.json'), '{"boards":[]}')
+  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, starter: join(home, 'starter.json'), port: 1, host: '127.0.0.1', token })
+  open.push(s)
+  await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
+  const port = (s.address() as AddressInfo).port
+  const ask = (path: string, o: { method?: string, headers?: Record<string, string>, body?: string } = {}) => new Promise<{ status: number, body: string, headers: Record<string, unknown> }>((done, fail) => {
+    const r = request({ host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers: { host: `127.0.0.1:${port}`, ...o.headers } }, (res) => { let b = ''; res.on('data', (d: Buffer) => { b += d }); res.on('end', () => done({ status: res.statusCode!, body: b, headers: res.headers })) })
+    r.on('error', fail); r.end(o.body)
+  })
+  return { hunt, ask, port }
+}
+const json = { 'content-type': 'application/json' }
+
+test('another website can\'t read the hunt or act on it', async () => {
+  const { ask, hunt } = await door(null)
+  assert.equal((await ask('/api/state')).status, 200)
+  assert.equal((await ask('/api/state', { headers: { host: 'evil.example' } })).status, 403)
+  for (const origin of ['https://evil.example', 'null']) {
+    assert.equal((await ask('/api/do/save_answer', { method: 'POST', headers: { ...json, origin }, body: '{"question":"a","answer":"b","private":false}' })).status, 403)
+    assert.equal((await ask('/mcp', { method: 'POST', headers: { ...json, origin }, body: '{}' })).status, 403)
+  }
+  assert.equal((await ask('/api/do/save_answer', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"question":"a","answer":"b","private":false}' })).status, 415)
+  assert.equal(hunt.answers().length, 0)
+})
+test('files outside the dashboard can\'t be fetched through it', async () => {
+  const { ask } = await door(null)
+  for (const p of ['/../credentials.json', '/%2e%2e/credentials.json', '/starter.json', '/..%2fcredentials.json']) assert.equal((await ask(p)).status, 404)
+})
+test('with a token set, nothing is shown without it', async () => {
+  const { ask, port } = await door('a-long-secret')
+  for (const p of ['/', '/api/state', '/mcp', '/api/export.json']) assert.equal((await ask(p)).status, 401)
+  assert.equal((await ask('/api/state', { headers: { authorization: 'Bearer wrong' } })).status, 401)
+  assert.equal((await ask('/api/state', { headers: { authorization: 'Bearer a-long-secret' } })).status, 200)
+  const r = await ask('/?token=a-long-secret'), cookie = String((r.headers['set-cookie'] as string[])[0])
+  assert.match(cookie, /HttpOnly; SameSite=Strict/)
+  assert.equal((await ask('/api/state', { headers: { cookie: cookie.split(';')[0]!, host: `anything:${port}` } })).status, 200)
+})
+test('the calendar link only opens with its own long key', async () => {
+  const { ask, hunt } = await door(null)
+  assert.equal((await ask('/feed/guess.ics')).status, 404)
+  const { feed } = JSON.parse((await ask('/api/setup')).body) as { feed: string }
+  hunt.book({ title: 'Acme', starts: '2026-03-05T11:00', minutes: 30, who: 'agent' })
+  assert.match((await ask(new URL(feed).pathname)).body, /SUMMARY:Acme/)
+})
+test('passwords never come back out through the dashboard', async () => {
+  const { ask } = await door(null)
+  await ask('/api/do/google_client', { method: 'POST', headers: json, body: JSON.stringify({ client_id: 'x.apps.googleusercontent.com', client_secret: 'very-secret-1' }) })
+  for (const p of ['/api/setup', '/api/state', '/api/export.json']) assert.doesNotMatch((await ask(p)).body, /very-secret-1/)
+})

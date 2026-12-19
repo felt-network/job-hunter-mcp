@@ -1,0 +1,37 @@
+import { Curve, Flow, Rates, Weeks } from './charts.tsx'
+import { count, type Insights, useData } from './lib.ts'
+import { Loading, Problem } from './ui.tsx'
+
+const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`
+
+function headline(i: Insights): string {
+  const calls = i.rates.groups.flatMap(g => g.rates.map(r => ({ ...r, by: g.by })))
+  const best = calls.filter(r => r.call === 'better').sort((a, b) => b.low - a.low)[0], worst = calls.filter(r => r.call === 'worse').sort((a, b) => a.high - b.high)[0]
+  const all = i.rates.overall, rest = best && all.n > best.n ? (all.hits - best.hits) / (all.n - best.n) : 0
+  const name = (r: typeof calls[number]) => (r.by === 'Title' ? (r.label === 'Other titles' ? 'Titles outside your list' : `${r.label} roles`) : r.by === 'Where you found it' ? `Jobs from ${/^linkedin/i.test(r.label) ? 'LinkedIn' : r.label.toLowerCase()}` : r.by === 'Pay' ? `Jobs where pay ${r.label.toLowerCase()}` : `${r.label} jobs`)
+  if (best) return `${name(best)} get a person to write back ${rest > 0 ? `${(best.rate / rest).toFixed(1)} times as often as` : 'far more often than'} the rest of your hunt.`
+  if (worst) return `${name(worst)} almost never get a person to write back.`
+  return i.rates.overall.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.'
+}
+
+export function Working() {
+  const { data: i, error } = useData<Insights>('/api/insights')
+  if (!i) return <main><h1>What's working</h1><Problem>{error}</Problem>{!error && <Loading />}</main>
+  if (i.sent === 0) return <main><h1>What's working</h1><p class="lede">This page fills in once applications go out. It needs about 20 that are at least two weeks old before it will compare anything.</p></main>
+  const o = i.rates.overall
+  return (
+    <main class="working">
+      <h1>{headline(i)}</h1>
+      <p class="lede">{count(i.sent, 'application')}. {i.heard.toLocaleString()} got any answer, {i.forward.toLocaleString()} got a person to write back, {i.interviews.toLocaleString()} reached an interview{i.offers > 0 ? `, ${count(i.offers, 'offer')}` : ''}.</p>
+      <section aria-labelledby="flow"><h2 id="flow">Where they all went</h2><Flow flow={i.flow} /></section>
+      <section aria-labelledby="curve"><h2 id="curve">When to stop waiting</h2>
+        {i.curve.most !== null ? <><p>{i.curve.half === i.curve.most ? `Nearly all your replies come by day ${i.curve.most}.` : `Half your replies come by day ${i.curve.half}, and nine in ten by day ${i.curve.most}.`} After that, count it as a no and spend the energy elsewhere.</p><Curve curve={i.curve} /></>
+          : <p>You have {count(i.curve.replies, 'reply', 'replies')} so far. At 10, this shows how long replies to you really take. Until then, {i.quiet_after} days counts as quiet.</p>}</section>
+      <section aria-labelledby="rates"><h2 id="rates">What gets a person to write back</h2>
+        {o.call === 'few' ? <p>{i.rates.old === 0 ? 'None of your applications are' : `Only ${count(i.rates.old, 'application is', 'applications are')}`} {i.rates.window} days old yet. Comparing groups before there are 20 would be guessing.</p> : <>
+          <p>Only applications at least {i.rates.window} days old count here, and only answers that came within those {i.rates.window} days, so new ones don't drag anything down. Overall it's {pct(o.rate)}, the upright line. Each bar is the range the true rate probably sits in.</p>
+          <div class="rate-grid">{i.rates.groups.map(g => <Rates g={g} base={o.rate} />)}</div></>}</section>
+      <section aria-labelledby="weeks"><h2 id="weeks">Week by week</h2><Weeks weeks={i.weeks} /></section>
+    </main>
+  )
+}

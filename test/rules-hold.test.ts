@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { aHunt, ASHBY } from './helpers.ts'
+
+const sent = (hunt: ReturnType<typeof aHunt>['hunt'], company: string, role: string, url?: string) => {
+  const { job } = hunt.saveJob({ company, role, ...(url ? { url } : {}) }, 'agent')
+  return hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }).job
+}
+
+test('the same posting under a different link is stopped', () => {
+  const { hunt } = aHunt()
+  sent(hunt, 'Acme', 'Engineer', ASHBY)
+  assert.equal(hunt.check({ company: 'ACME Inc.', url: `${ASHBY}/application?utm_source=linkedin` }).verdict, 'stop')
+})
+test('the limit per company counts every spelling of its name and only recent sends', () => {
+  const { hunt, clock } = aHunt()
+  hunt.setRules({ per_company: 2, company_days: 30 })
+  sent(hunt, 'Acme', 'Engineer'); sent(hunt, 'Acme, Inc.', 'Designer')
+  assert.equal(hunt.check({ company: 'The Acme Company', role: 'Analyst' }).verdict, 'stop')
+  clock.now = '2026-04-20T16:00:00.000Z'
+  assert.equal(hunt.check({ company: 'Acme', role: 'Analyst' }).verdict, 'go')
+})
+test('a company on the never list is stopped, and one that only looks similar is not', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ never: ['Acme'] })
+  assert.equal(hunt.check({ company: 'Acme Labs', role: 'Engineer' }).verdict, 'stop')
+  assert.equal(hunt.check({ company: 'Acmeon', role: 'Engineer' }).verdict, 'go')
+})
+test('pay under the floor and a role that looks reposted go to the person', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ pay_floor: 120_000 })
+  assert.equal(hunt.check({ company: 'Low', role: 'Engineer', pay_max: 90_000 }).verdict, 'ask')
+  assert.equal(hunt.check({ company: 'Hourly', role: 'Engineer', pay_max: 90, pay_per: 'hour' }).verdict, 'go')
+  sent(hunt, 'Acme', 'Senior Product Engineer')
+  assert.equal(hunt.check({ company: 'Acme', role: 'Product Engineer, Senior' }).verdict, 'ask')
+})
+test('when the person approves each application, only their yes for that job lets it through', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ agent_applies: 'asks' })
+  const a = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY }, 'agent').job
+  const b = hunt.saveJob({ company: 'Other', role: 'Engineer', url: ASHBY.replace('1111', '9999') }, 'agent').job
+  assert.equal(hunt.check({ company: 'Acme', url: ASHBY }).verdict, 'ask')
+  hunt.answerAsk(hunt.askApproval(a.id).id, 'Apply')
+  assert.equal(hunt.check({ company: 'Acme', url: ASHBY }).verdict, 'go')
+  assert.equal(hunt.check({ company: 'Other', url: b.url! }).verdict, 'ask')
+  hunt.answerAsk(hunt.askApproval(b.id).id, 'Skip')
+  assert.equal(hunt.job(b.id).stage, 'skipped')
+  assert.notEqual(hunt.check({ company: 'Other', url: b.url! }).verdict, 'go')
+})
+test('an application without proof is refused, and so is applying twice', () => {
+  const { hunt } = aHunt()
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
+  assert.throws(() => hunt.log({ job_id: job.id, kind: 'applied', text: 'done', who: 'agent' }), /proof/)
+  assert.equal(hunt.job(job.id).stage, 'saved')
+  hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
+  assert.throws(() => hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }), /already applied/)
+})
+test('a question already answered is found again, and one asked twice stays one question', () => {
+  const { hunt } = aHunt()
+  const q = hunt.ask({ question: 'What is your notice period?', why: 'A form asks' })
+  assert.equal(hunt.ask({ question: 'What is your notice period', why: 'Another form' }).id, q.id)
+  hunt.answerAsk(q.id, 'Two weeks')
+  assert.equal(hunt.findAnswers('Notice period?')[0]?.answer, 'Two weeks')
+  assert.equal(hunt.openAsks().length, 0)
+})
+test('a rejection clears what was owed and lets go of the times held', () => {
+  const { hunt } = aHunt()
+  const job = sent(hunt, 'Acme', 'Engineer')
+  hunt.log({ job_id: job.id, kind: 'reply', text: 'Can we talk?', who: 'agent', needs_reply: true })
+  hunt.holdTimes({ person: 'Ana', job_id: job.id, slots: [{ starts: '2026-03-05T11:00', minutes: 30 }] })
+  assert.equal(hunt.owedReplies().length, 1)
+  hunt.log({ job_id: job.id, kind: 'rejected', text: 'Not this time', who: 'agent' })
+  assert.deepEqual([hunt.owedReplies().length, hunt.holds().length, hunt.job(job.id).stage], [0, 0, 'rejected'])
+})
+test('rules that make no sense are refused and the old ones stay', () => {
+  const { hunt } = aHunt()
+  assert.throws(() => hunt.setRules({ meet_from: '17:00', meet_until: '10:00' }))
+  assert.throws(() => hunt.setRules({ time_zone: 'Mars/Olympus' }))
+  assert.equal(hunt.rules().meet_from, '10:00')
+})
+test('an answer taken back is forgotten, and a skipped job comes back', () => {
+  const { hunt } = aHunt()
+  const q = hunt.ask({ question: 'Would you travel?', why: 'A form asks', choices: ['Yes', 'No'] })
+  hunt.answerAsk(q.id, 'Yes'); hunt.reopenAsk(q.id)
+  assert.deepEqual([hunt.answers().length, hunt.openAsks().length], [0, 1])
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent'), a = hunt.askApproval(job.id)
+  hunt.answerAsk(a.id, 'Skip'); hunt.reopenAsk(a.id)
+  assert.equal(hunt.job(job.id).stage, 'saved')
+})
+test('nothing is offered or booked on a day off', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ days_off: ['2026-03-05'] })
+  assert.deepEqual(hunt.freeTimes({ minutes: 30, from: '2026-03-05', to: '2026-03-05' }), [])
+  assert.throws(() => hunt.book({ title: 'Acme', starts: '2026-03-05T11:00', minutes: 30, who: 'agent' }), /day off/)
+})

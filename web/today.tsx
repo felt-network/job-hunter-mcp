@@ -1,0 +1,163 @@
+import { useState } from 'preact/hooks'
+import { clock, count, dayWord, go, type Insights, type Job, shortDay, since, type State, useAct, useData, without } from './lib.ts'
+import { MeetingSheet, Prep } from './meeting.tsx'
+import { Problem } from './ui.tsx'
+import { JobSheet } from './jobs.tsx'
+
+function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, onDone: (d: Done) => void }) {
+  const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
+  const choices = a.choices ? JSON.parse(a.choices) as string[] : null, job = a.jobs[0], approve = choices?.join() === 'Apply,Skip', plain = choices !== null && !approve && !/^Your agent applied/.test(a.question)
+  const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
+  return (
+    <li class="ask">
+      <h3 id={`ask${a.id}`}>{a.question}</h3>
+      <p>{a.why}</p>
+      {choices && !own
+        ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map((c, i) => <button class={approve && i === 0 ? 'ink' : ''} disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}{approve && job && <a class="button plain" href={`#/jobs/${job.id}`}>Read about it</a>}</div>
+        : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}
+      <Problem>{problem}</Problem>
+      <p class="fine">{!approve && a.jobs.length > 0 && <>{/^Your agent applied/.test(a.question) ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {!approve && <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button>}</p>
+    </li>
+  )
+}
+
+type Done = { id: number, question: string, answer: string }
+function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {
+  const { run, busy, problem } = useAct()
+  return <li class="done" role="status"><p>{d.question} <b>{d.answer}</b></p><button class="link" disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>
+}
+
+function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
+  const { run, busy, problem } = useAct(), [text, setText] = useState('')
+  return (
+    <li class="ask">
+      <h3 id={`went${m.id}`}>How did {m.title} go?</h3>
+      <p>{shortDay(m.starts)} at {clock(m.starts)}. A line or two is enough. It goes into the history and helps with the thank-you note.</p>
+      <form class="row" onSubmit={(e) => { e.preventDefault(); void run('finish_meeting', { id: m.id, how: 'done', text }) }}>
+        <input aria-labelledby={`went${m.id}`} value={text} onInput={e => setText(e.currentTarget.value)} autocomplete="off" /><button class="ink" disabled={busy}>Save</button>
+        <button type="button" disabled={busy} onClick={() => { void run('finish_meeting', { id: m.id, how: 'missed', text }) }}>It didn't happen</button>
+      </form>
+      <Problem>{problem}</Problem>
+    </li>
+  )
+}
+
+function Late({ o, now }: { o: State['owed'][number], now: string }) {
+  const { run, busy, problem } = useAct()
+  return (
+    <li class="ask">
+      <h3>{o.person ?? 'Someone'} at {o.job.company} has been waiting {since(o.at, now)}.</h3>
+      <p>{o.text}</p>
+      <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('log', { job_id: o.job.id, kind: 'answered', text: 'You answered them' }) }}>I've answered</button><a class="button plain" href={`#/jobs/${o.job.id}`}>See the job</a></div>
+      <Problem>{problem}</Problem>
+      <p class="fine">Or ask your agent to write back. This goes away once it has.</p>
+    </li>
+  )
+}
+
+const VERB: Record<string, string> = { saved: 'Saved', applied: 'Applied', receipt: 'Receipt', reply: 'Reply', answered: 'Answered', follow_up: 'Nudged', interviewed: 'Interviewed', offer: 'Offer', accepted: 'Accepted', rejected: 'No', withdrawn: 'Pulled out', closed: 'Closed', skipped: 'Skipped', note: 'Note', booked: 'Booked', moved: 'Moved', cancelled: 'Cancelled', missed: 'Missed' }
+
+function Feed({ s }: { s: State }) {
+  const days = new Map<string, State['recent']>()
+  for (const e of s.recent) { const d = dayWord(e.at, s.now); const l = days.get(d); if (l) l.push(e); else days.set(d, [e]) }
+  if (days.size === 0) return null
+  return (
+    <section aria-labelledby="feed">
+      <h2 id="feed">What's been happening</h2>
+      {[...days].slice(0, 4).map(([d, list]) => (
+        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{clock(e.at)}</time></li>)}</ul></div>
+      ))}
+    </section>
+  )
+}
+
+function InPlay({ s }: { s: State }) {
+  const talking = useData<{ rows: Job[], total: number }>('/api/jobs?tab=talking'), meeting = useData<{ rows: Job[], total: number }>('/api/jobs?tab=interviewing'), offer = useData<{ rows: Job[], total: number }>('/api/jobs?tab=offer')
+  if (!talking.data || !meeting.data || !offer.data) return null
+  const owed = new Map(s.owed.map(o => [o.job.id, o])), next = new Map([...s.meetings].reverse().filter(m => m.job_id).map(m => [m.job_id, m]))
+  const rank = (j: Job) => (owed.has(j.id) ? `0${owed.get(j.id)!.at}` : next.has(j.id) ? `1${next.get(j.id)!.starts}` : `2${j.last_at}`)
+  const rows = [...offer.data.rows, ...meeting.data.rows, ...talking.data.rows].sort((a, b) => rank(a).localeCompare(rank(b)))
+  if (rows.length === 0) return null
+  const where = (j: Job) => {
+    const o = owed.get(j.id), m = next.get(j.id)
+    if (o) return <b>Waiting on us for {since(o.at, s.now)}</b>
+    if (m) return <span class="tag meet">{dayWord(m.starts, s.now)} {clock(m.starts)}</span>
+    return <span class="mute">Their turn, {since(j.last_at, s.now)}</span>
+  }
+  return (
+    <section class="play" aria-labelledby="play">
+      <h2 id="play">In play</h2>
+      <table class="board"><thead><tr><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Where it is</th></tr></thead><tbody>
+        {rows.slice(0, 12).map(j => <tr key={j.id}><th scope="row"><a href={`#/jobs/${j.id}`}>{j.company}</a></th><td>{j.role}</td><td>{where(j)}</td></tr>)}
+      </tbody></table>
+      {rows.length > 12 && <p class="fine"><a href="#/jobs?tab=talking">{count(rows.length - 12, 'more conversation')}</a></p>}
+    </section>
+  )
+}
+
+function Waiting({ s }: { s: State }) {
+  const { data: i } = useData<Insights>('/api/insights')
+  if (!i || i.sent === 0) return null
+  const week = i.weeks.at(-1)!
+  return (
+    <section class="numbers" aria-label="The hunt in numbers">
+      <p><b>{week.sent}</b> sent this week</p><p><b>{s.counts.waiting.toLocaleString()}</b> waiting to hear</p><p><b>{s.counts.quiet.toLocaleString()}</b> gone quiet</p><p><b>{i.forward}</b> got a person to write back</p><p><b>{i.interviews}</b> reached an interview</p>
+      <a href="#/working">What's working</a>
+    </section>
+  )
+}
+
+function FirstRun({ s }: { s: State }) {
+  return (
+    <section class="first">
+      <ol>
+        <li><h2>Connect your agent</h2><p>Claude Code, Codex, Cursor, Loom, or anything else that speaks MCP. <a href="#/setup">The line to paste is in Setup</a>.</p></li>
+        <li><h2>Say "set up my job hunt"</h2><p>It asks what you want, when you can talk, and what it may do without asking you. {s.rules.time_zone !== '' && `It will use ${s.rules.time_zone.replace(/_/g, ' ')} time unless you say otherwise.`}</p></li>
+        <li><h2>Connect your calendar</h2><p>Interviews land on it with the link and your notes, and nobody gets offered a time you don't have. <a href="#/setup/calendar">Google, Apple or any other</a>.</p></li>
+      </ol>
+      <p>Already tracking your hunt somewhere? <a href="#/setup/data">Bring in a spreadsheet</a>.</p>
+    </section>
+  )
+}
+
+export const overdue = (s: State): State['owed'] => s.owed.filter(o => Date.parse(s.now) - Date.parse(o.at) > 24 * 3_600_000)
+export const yoursNow = (s: State): number => s.asks.length + s.unfinished.length + overdue(s).length
+
+export function Today({ s }: { s: State }) {
+  const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([])
+  const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
+  const empty = !s.set_up && Object.values(s.counts).every(n => n === 0)
+  const say = empty ? 'Let\'s get your hunt going.' : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
+  const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
+  return (
+    <main class="today" onClick={peek}>
+      <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
+      {empty ? <FirstRun s={s} /> : (
+        <>
+          <div class={`split${yours > 0 || done.length > 0 ? '' : ' calm'}`}>
+            {(yours > 0 || done.length > 0) && <ul class="asks">{overdue(s).map(o => <Late key={`o${o.id}`} o={o} now={s.now} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}
+            <aside>
+              <section aria-labelledby="next">
+                <h2 id="next">Next up</h2>
+                {next
+                  ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{clock(next.starts)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}
+                      {next.link && /^https?:\/\//.test(next.link) ? <a class="button" href={next.link} target="_blank" rel="noreferrer">Join</a> : <p>{next.link ?? 'No link yet. Your agent has been told to get one.'}</p>}
+                      {next.prep && <details><summary>Your notes for it</summary><Prep text={next.prep} /></details>}</div>
+                  : <p class="mute">Nothing is booked in the next two weeks.</p>}
+                {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {clock(m.starts)}</span></li>)}</ul>}
+              </section>
+              {s.holds.length > 0 && <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else gets these until they pick one.</p><ul class="then held">{s.holds.map(h => <li><span>{h.person}{h.company && `, ${h.company}`}</span><span>{dayWord(h.starts, s.now)} {clock(h.starts)}</span></li>)}</ul></section>}
+              {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
+              {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}
+            </aside>
+            <InPlay s={s} />
+          </div>
+          <Waiting s={s} />
+          <Feed s={s} />
+        </>
+      )}
+      {job !== null && <JobSheet id={job} now={s.now} onClose={() => setJob(null)} onOther={setJob} />}
+      {open !== null && <MeetingSheet id={open} meetings={s.meetings} now={s.now} onClose={() => setOpen(null)} />}
+    </main>
+  )
+}

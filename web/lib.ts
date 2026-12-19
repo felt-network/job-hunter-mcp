@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { Ask, Answer, Busy, Hold, HuntEvent, Job, Meeting, Stage, Tab } from '../src/hunt.ts'
+import type { Insights } from '../src/insights.ts'
+import type { Rules } from '../src/rules.ts'
+
+export type { Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
+export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
+export type State = {
+  now: string, version: string, demo: boolean, set_up: boolean, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], owed: (HuntEvent & { job: Job })[], unfinished: Meeting[],
+  meetings: (Meeting & { job: Job | null })[], holds: (Hold & { company: string | null })[], recent: (HuntEvent & { company: string | null, role: string | null })[], no_receipt: number, calendar: CalStatus, boards: number,
+}
+export type Setup = { url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], starter: number, home: string | null, feeds: string[] }
+
+async function read<T>(res: Response): Promise<T> {
+  const d = await res.json() as T & { error?: string }
+  if (!res.ok) throw new Error(d.error ?? `The dashboard answered ${res.status}.`)
+  return d
+}
+export const load = async <T>(path: string): Promise<T> => read<T>(await fetch(path))
+export const act = async <T = unknown>(name: string, body: unknown = {}): Promise<T> => read<T>(await fetch(`/api/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+
+const listeners = new Set<() => void>()
+let link: 'on' | 'off' = 'on'
+export function listen(): void {
+  const live = new EventSource('/api/live')
+  live.onmessage = () => { for (const l of listeners) l() }
+  live.onopen = () => { if (link === 'off') { link = 'on'; for (const l of listeners) l() } }
+  live.onerror = () => { link = 'off'; for (const l of listeners) l() }
+}
+export const connected = (): boolean => link === 'on'
+
+export function useData<T>(path: string): { data: T | null, error: string | null, reload: () => void } {
+  const [data, setData] = useState<T | null>(null), [error, setError] = useState<string | null>(null), [n, setN] = useState(0), asked = useRef(path)
+  useEffect(() => { const l = () => setN(x => x + 1); listeners.add(l); return () => { listeners.delete(l) } }, [])
+  useEffect(() => {
+    let off = false
+    if (asked.current !== path) { asked.current = path }
+    load<T>(path).then((d) => { if (!off) { setData(d); setError(null) } }, (e: Error) => { if (!off) setError(connected() ? e.message : 'The dashboard has stopped. Start job-hunter-mcp again and this page comes back by itself.') })
+    return () => { off = true }
+  }, [path, n])
+  return { data, error, reload: () => setN(x => x + 1) }
+}
+
+export function useAct(): { busy: boolean, problem: string | null, run: (name: string, body?: unknown) => Promise<unknown>, clear: () => void } {
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null)
+  return {
+    busy, problem, clear: () => setProblem(null),
+    run: async (name, body = {}) => {
+      setBusy(true); setProblem(null)
+      try { const r = await act(name, body); for (const l of listeners) l(); return r ?? true }
+      catch (e) { setProblem((e as Error).message); return undefined }
+      finally { setBusy(false) }
+    },
+  }
+}
+
+let zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+export const useZone = (z: string): void => { zone = z }
+const fmt = (o: Intl.DateTimeFormatOptions) => (at: string | Date) => new Intl.DateTimeFormat(undefined, { timeZone: zone, ...o }).format(new Date(at))
+export const clock = (at: string | Date): string => fmt({ hour: 'numeric', minute: '2-digit' })(at)
+export const weekdayName = (at: string | Date): string => fmt({ weekday: 'long' })(at)
+export const shortDay = (at: string | Date): string => fmt({ weekday: 'short', month: 'short', day: 'numeric' })(at)
+export const monthDay = (at: string | Date): string => fmt({ month: 'short', day: 'numeric' })(at)
+export const dateKey = (at: string | Date): string => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+
+export function dayWord(at: string, now: string): string {
+  const days = Math.round((Date.parse(`${dateKey(at)}T12:00Z`) - Date.parse(`${dateKey(now)}T12:00Z`)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days === -1) return 'Yesterday'
+  return days > 1 && days < 7 ? weekdayName(at) : shortDay(at)
+}
+export function since(at: string, now: string | Date): string {
+  const min = Math.max(0, (new Date(now).getTime() - new Date(at).getTime()) / 60_000)
+  if (min < 2) return 'just now'
+  if (min < 60) return `${Math.round(min)} minutes`
+  if (min < 48 * 60) { const h = Math.round(min / 60); return `${h} ${h === 1 ? 'hour' : 'hours'}` }
+  return `${Math.round(min / 1440)} days`
+}
+export const daysSince = (at: string, now: string | Date): number => (new Date(now).getTime() - new Date(at).getTime()) / 86_400_000
+export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`
+export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>): string | null => {
+  if (j.pay_max === null && j.pay_min === null) return null
+  const sign = j.pay_currency === 'GBP' ? '£' : j.pay_currency === 'EUR' ? '€' : j.pay_currency === 'USD' || j.pay_currency === 'CAD' ? '$' : ''
+  const n = (x: number) => (x >= 1000 ? `${Math.round(x / 1000)}K` : String(x))
+  return `${sign}${[...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('–')}${j.pay_per === 'hour' ? ' an hour' : ''}`
+}
+export const STAGE_NAME: Record<Stage, string> = { saved: 'Saved', applied: 'Waiting', talking: 'Talking', interviewing: 'Interviewing', offer: 'Offer', accepted: 'Accepted', rejected: 'They said no', withdrawn: 'You pulled out', closed: 'Posting closed', skipped: 'Skipped' }
+export const without = (text: string, company: string | null): string => { if (!company || !text.toLowerCase().startsWith(company.toLowerCase())) return text; const rest = text.slice(company.length).replace(/^[\s,:]+/, ''); return rest === '' ? text : rest[0]!.toUpperCase() + rest.slice(1) }
+export const go = (to: string): void => { location.hash = to }

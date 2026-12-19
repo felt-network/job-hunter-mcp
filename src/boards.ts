@@ -1,0 +1,177 @@
+import type { Hunt } from './hunt.ts'
+import { aiLines, type Ats, boardOf, fold, likeness, plain, type Pay, type Posting, postingOf, readPay, words } from './text.ts'
+
+export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
+export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
+export type Form = { title: string, questions: FormQuestion[], ai_lines: string[], open: true } | { open: false }
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
+
+const ATS: Ats[] = ['ashby', 'greenhouse', 'lever', 'workable']
+const tidy = (slug: string) => slug.replace(/[-_.]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+
+async function json(get: Fetch, url: string, init: RequestInit = {}): Promise<any | null> {
+  const res = await get(url, { ...init, signal: AbortSignal.timeout(20_000), headers: { 'user-agent': 'job-hunter-mcp (+https://github.com/felt-network/job-hunter-mcp)', ...init.headers } })
+  if (res.status === 404 || res.status === 410) return null
+  if (!res.ok) throw new Error(`answered ${res.status}`)
+  return res.json()
+}
+
+const enc = encodeURIComponent
+
+export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Listing[] | null> {
+  if (ats === 'ashby') {
+    const d = await json(get, `https://api.ashbyhq.com/posting-api/job-board/${enc(board)}?includeCompensation=true`)
+    if (d === null) return null
+    return d.jobs.filter((j: any) => j.isListed !== false).map((j: any): Listing => ({
+      key: `ashby:${j.id}`, company: tidy(board), role: j.title.trim(), url: j.jobUrl, place: [j.location, ...(j.secondaryLocations ?? []).map((x: any) => x.location)].filter(Boolean).join(' / '),
+      remote: j.isRemote ?? null, posted: j.publishedAt ?? null, pay: readPay(j.compensation?.compensationTierSummary ?? ''), text: j.descriptionPlain ?? null,
+    }))
+  }
+  if (ats === 'greenhouse') {
+    const d = await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(board)}/jobs?content=true`)
+    if (d === null) return null
+    return d.jobs.map((j: any): Listing => {
+      const text = plain(j.content ?? ''), place = j.location?.name ?? ''
+      return { key: `greenhouse:${j.id}`, company: j.company_name ?? tidy(board), role: j.title.trim(), url: j.absolute_url, place, remote: /remote|anywhere/i.test(place) ? true : null, posted: j.first_published ?? null, pay: readPay(text), text }
+    })
+  }
+  if (ats === 'lever') {
+    const d = await json(get, `https://api.lever.co/v0/postings/${enc(board)}?mode=json`)
+    if (d === null) return null
+    return d.map((j: any): Listing => ({
+      key: `lever:${j.id}`, company: tidy(board), role: j.text.trim(), url: j.hostedUrl, place: (j.categories?.allLocations ?? [j.categories?.location]).filter(Boolean).join(' / '), remote: j.workplaceType === 'remote' ? true : j.workplaceType === 'unspecified' ? null : false,
+      posted: j.createdAt ? new Date(j.createdAt).toISOString() : null, pay: j.salaryRange ? { min: j.salaryRange.min, max: j.salaryRange.max, currency: j.salaryRange.currency, per: /hour/i.test(j.salaryRange.interval ?? '') ? 'hour' : 'year' } : readPay(j.additionalPlain ?? ''),
+      text: [j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `${l.text}\n${plain(l.content)}`), j.additionalPlain].filter(Boolean).join('\n\n'),
+    }))
+  }
+  const d = await json(get, `https://apply.workable.com/api/v1/widget/accounts/${enc(board)}`)
+  if (d === null) return null
+  return d.jobs.map((j: any): Listing => ({
+    key: `workable:${j.shortcode}`, company: d.name ?? tidy(board), role: j.title.trim(), url: `https://apply.workable.com/${board}/j/${j.shortcode}/`, place: [j.city, j.state, j.country].filter(Boolean).join(', '), remote: j.telecommuting ?? null, posted: j.published_on ? `${j.published_on}T00:00:00.000Z` : null, pay: null, text: null,
+  }))
+}
+
+export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch): Promise<{ added: string[], missing: string[] }> {
+  const added: string[] = [], missing: string[] = []
+  const put = (ats: Ats, board: string, company: string, n: number) => {
+    hunt.db.prepare('insert into boards (ats, board, company, added_at, jobs_seen) values (?,?,?,?,?) on conflict (ats, board) do update set company = excluded.company, jobs_seen = excluded.jobs_seen, error = null').run(ats, board, company, hunt.now().toISOString(), n)
+    added.push(`${company} (${ats}/${board}, ${n} open ${n === 1 ? 'job' : 'jobs'})`)
+  }
+  await each(names, 6, async (name) => {
+    const exact = boardOf(name)
+    if (!exact && /^https?:/i.test(name)) { missing.push(`${name}: not a job board I can read`); return }
+    const slug = fold(name).replace(/ /g, ''), dashed = fold(name).replace(/ /g, '-')
+    const tries = exact ? [exact] : ATS.flatMap(ats => [...new Set([slug, dashed])].map(board => ({ ats, board })))
+    for (const t of tries) {
+      try {
+        const list = await readBoard(get, t.ats, t.board)
+        if (list !== null && (list.length > 0 || exact)) { put(t.ats, t.board, exact ? list[0]?.company ?? tidy(t.board) : name.trim(), list.length); return }
+      }
+      catch (e) { if (exact) { missing.push(`${name}: ${(e as Error).message}`); return } }
+    }
+    missing.push(`${name}: no public board found. If you have a link to one of their postings, add that.`)
+  })
+  return { added, missing }
+}
+
+async function each<T>(list: T[], at: number, run: (x: T) => Promise<void>): Promise<void> {
+  const left = [...list]
+  await Promise.all(Array.from({ length: Math.min(at, left.length) }, async () => { for (let x = left.shift(); x !== undefined; x = left.shift()) await run(x) }))
+}
+
+export type Board = { ats: Ats, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }
+export const boards = (hunt: Hunt): Board[] => hunt.db.prepare('select ats, board, company, read_at, jobs_seen, error from boards order by company collate nocase').all() as Board[]
+export const dropBoard = (hunt: Hunt, ats: string, board: string): boolean => hunt.db.prepare('delete from boards where ats = ? and board = ?').run(ats, board).changes > 0
+
+const AMERICAS = ['north america', 'americas', 'amer'], EUROPE = ['europe', 'emea']
+const WIDER: Record<string, string[]> = {
+  'united states': ['usa', 'us', 'u s', ...AMERICAS], usa: ['united states', 'us', 'u s', ...AMERICAS], us: ['united states', 'usa', 'u s', ...AMERICAS], canada: AMERICAS,
+  'united kingdom': ['uk', ...EUROPE], uk: ['united kingdom', ...EUROPE], germany: EUROPE, france: EUROPE, spain: EUROPE, netherlands: EUROPE, ireland: EUROPE, poland: EUROPE, portugal: EUROPE, italy: EUROPE, sweden: EUROPE,
+}
+const NOT_ENGLISH_REMOTE = /\bremote\b|anywhere|worldwide|distributed/i
+
+export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): { ok: true, rank: number } | { ok: false, why: 'title' | 'skip word' | 'place' | 'pay' } {
+  const rules = hunt.rules(), titles = ask.titles ?? rules.titles, role = new Set(words(l.role)), folded = ` ${fold(l.role)} `
+  const rank = titles.findIndex(t => words(t).every(w => role.has(w)))
+  if (titles.length > 0 && rank < 0) return { ok: false, why: 'title' }
+  if (rules.skip_words.some(w => folded.includes(` ${fold(w)} `))) return { ok: false, why: 'skip word' }
+  const remote = l.remote === true || NOT_ENGLISH_REMOTE.test(l.place)
+  const near = rules.places.length === 0 || rules.places.flatMap(p => [fold(p), ...(WIDER[fold(p)] ?? [])]).some(p => ` ${fold(l.place)} `.includes(` ${p} `))
+  const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global)$/i.test(l.place.trim())
+  if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
+  if (rules.pay_floor !== null && l.pay && l.pay.per === 'year' && l.pay.max < rules.pay_floor) return { ok: false, why: 'pay' }
+  return { ok: true, rank: Math.max(rank, 0) + (rules.remote === 'prefer' && !remote ? 100 : 0) }
+}
+
+export type Scan = { read: number, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, seen_before: number, found: (Listing & { known: string | null })[] }
+
+export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number }, get: Fetch = fetch): Promise<Scan> {
+  const out: Scan = { read: 0, failed: [], open: 0, left_out: {}, seen_before: 0, found: [] }
+  const ranked: { l: Listing, rank: number }[] = []
+  const isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?')
+  await each(boards(hunt), 8, async (b) => {
+    const stamp = hunt.now().toISOString()
+    let list: Listing[]
+    try {
+      const got = await readBoard(get, b.ats, b.board)
+      if (got === null) throw new Error('the board is gone')
+      list = got
+    }
+    catch (e) {
+      const error = (e as Error).name === 'TimeoutError' ? 'no answer in 20 seconds' : (e as Error).message
+      hunt.db.prepare('update boards set error = ? where ats = ? and board = ?').run(error, b.ats, b.board)
+      out.failed.push({ board: b.company ?? b.board, error })
+      return
+    }
+    hunt.db.prepare('update boards set read_at = ?, jobs_seen = ?, error = null where ats = ? and board = ?').run(stamp, list.length, b.ats, b.board)
+    out.read++; out.open += list.length
+    for (const l of list) {
+      if (b.company) l.company = b.company
+      const fit = fits(hunt, l, q)
+      if (!fit.ok) { out.left_out[fit.why] = (out.left_out[fit.why] ?? 0) + 1; continue }
+      if (q.since && l.posted && l.posted < q.since) { out.left_out['older'] = (out.left_out['older'] ?? 0) + 1; continue }
+      if (!q.again && isSeen.get(l.key)) { out.seen_before++; continue }
+      ranked.push({ l, rank: fit.rank })
+    }
+  })
+  ranked.sort((a, b) => a.rank - b.rank || (b.l.posted ?? '').localeCompare(a.l.posted ?? ''))
+  const mark = hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)')
+  for (const { l } of ranked.slice(0, q.limit)) {
+    mark.run(l.key, hunt.now().toISOString())
+    const j = jobAt.get(l.key) as { id: number, stage: string } | undefined
+    out.found.push({ ...l, known: j ? `job #${j.id}, ${j.stage}` : null })
+  }
+  out.left_out['over the limit, shown next time'] = Math.max(0, ranked.length - q.limit)
+  for (const k of Object.keys(out.left_out)) if (out.left_out[k] === 0) delete out.left_out[k]
+  return out
+}
+
+const ASHBY_FORM = 'query ApiJobPosting($organizationHostedJobsPageName: String!, $jobPostingId: String!) { jobPosting(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId) { title descriptionHtml applicationForm { sections { title descriptionHtml fieldEntries { ... on FormFieldEntry { isRequired descriptionHtml field } } } } } }'
+
+export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | null> {
+  if (p.ats === 'greenhouse') {
+    const d = await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(p.board)}/jobs/${enc(p.id)}?questions=true`)
+    if (d === null) return { open: false }
+    const ask = [...(d.questions ?? []), ...(d.location_questions ?? [])]
+    const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) }))
+    return { open: true, title: d.title, questions, ai_lines: aiLines([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
+  }
+  if (p.ats === 'ashby') {
+    const d = await json(get, 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'ApiJobPosting', variables: { organizationHostedJobsPageName: p.board, jobPostingId: p.id }, query: ASHBY_FORM }) })
+    const post = d?.data?.jobPosting
+    if (!post) return { open: false }
+    const entries = post.applicationForm.sections.flatMap((s: any) => s.fieldEntries)
+    const questions = entries.map((e: any): FormQuestion => ({ question: plain(e.field?.title ?? ''), required: e.isRequired === true, kind: String(e.field?.type ?? 'text').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), choices: (e.field?.selectableValues ?? []).map((v: any) => String(v.label)) }))
+    return { open: true, title: post.title, questions, ai_lines: aiLines([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
+  }
+  return null
+}
+
+export function matchForm(hunt: Hunt, questions: FormQuestion[]): (FormQuestion & { answer: string | null, from: string | null, sure: boolean })[] {
+  return questions.map((q) => {
+    const best = hunt.findAnswers(q.question, 0.5, 1)[0]
+    return { ...q, answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
+  })
+}
+
+export { postingOf }

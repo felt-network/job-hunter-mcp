@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addBoards, fits, readForm, scan } from '../src/boards.ts'
+import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
+import { aiLines, boardOf, companyKey, plain, postingKey, readPay } from '../src/text.ts'
+import { aHunt, answerWith, ASHBY } from './helpers.ts'
+
+test('pay is read the ways postings write it', () => {
+  assert.deepEqual(readPay('$140,000 - $200,000 a year'), { min: 140_000, max: 200_000, currency: 'USD', per: 'year' })
+  assert.deepEqual(readPay('$177K – $220K • Offers Equity'), { min: 177_000, max: 220_000, currency: 'USD', per: 'year' })
+  assert.deepEqual(readPay('from $90 to $100 per hour'), { min: 90, max: 100, currency: 'USD', per: 'hour' })
+  assert.deepEqual(readPay('£65,000'), { min: 65_000, max: 65_000, currency: 'GBP', per: 'year' })
+  assert.deepEqual(readPay('$150-180K'), { min: 150_000, max: 180_000, currency: 'USD', per: 'year' })
+  assert.equal(readPay('We raised $40 million and have a $500 stipend'), null)
+})
+test('one posting has one key however the link is written', () => {
+  assert.equal(postingKey(`${ASHBY}/application?utm_source=x`), postingKey(ASHBY))
+  assert.equal(postingKey('https://boards.greenhouse.io/acme/jobs/123?gh_src=abc'), postingKey('https://acme.com/careers?gh_jid=123'))
+  assert.notEqual(postingKey('https://acme.com/jobs?id=1'), postingKey('https://acme.com/jobs?id=2'))
+  assert.equal(companyKey('Acme, Inc.'), companyKey('ACME'))
+  assert.notEqual(companyKey('Labs'), companyKey('Inc'))
+  assert.deepEqual(boardOf('https://job-boards.greenhouse.io/acme'), { ats: 'greenhouse', board: 'acme' })
+})
+test('lines that forbid AI are found and ordinary mentions of AI are not', () => {
+  assert.equal(aiLines('Please do not use AI to write your answers. We build AI tools.').length, 1)
+  assert.equal(aiLines('In your own words, why us?').length, 1)
+  assert.equal(aiLines('You will use AI every day and build LLM products.').length, 0)
+})
+test('html from a posting comes out as text, encoded or not', () => {
+  assert.equal(plain('&lt;p&gt;Hi &amp;amp; welcome&lt;/p&gt;&lt;ul&gt;&lt;li&gt;One&lt;/li&gt;&lt;/ul&gt;'), 'Hi & welcome\n\n- One')
+})
+test('a scan shows a fitting posting once, leaves out the rest and says why', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Product Engineer'], skip_words: ['intern'], places: ['United States'], remote: 'only', pay_floor: 100_000 })
+  const job = (id: number, title: string, o = {}) => ({ id: `${id}1111111-2222-3333-4444-555555555555`, title, location: 'Remote, United States', isRemote: true, publishedAt: '2026-03-03T00:00:00Z', jobUrl: `https://jobs.ashbyhq.com/acme/${id}1111111-2222-3333-4444-555555555555`, ...o })
+  const get = answerWith({ 'job-board/acme': { jobs: [job(1, 'Senior Product Engineer'), job(2, 'Accountant'), job(3, 'Product Engineer Intern'), job(4, 'Product Engineer', { location: 'Berlin', isRemote: false }), job(5, 'Product Engineer', { compensation: { compensationTierSummary: '$60K - $80K' } })] } })
+  assert.equal((await addBoards(hunt, ['Acme', 'Nobody Here'], get)).missing.length, 1)
+  const first = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual(first.found.map(f => f.role), ['Senior Product Engineer'])
+  assert.deepEqual(first.left_out, { title: 1, 'skip word': 1, place: 1, pay: 1 })
+  const second = await scan(hunt, { limit: 10 }, get)
+  assert.deepEqual([second.found.length, second.seen_before], [0, 1])
+})
+test('a person who can work in the United States is shown jobs for the Americas, and front-end is frontend', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Frontend Engineer'], places: ['United States'], remote: 'only' })
+  const l = { key: 'k', company: 'A', url: 'u', remote: true, posted: null, pay: null, text: null }
+  for (const place of ['Americas', 'Remote, US', 'North America', 'Remote']) assert.ok(fits(hunt, { ...l, role: 'Sr. Front-End Engineer', place }).ok, place)
+  for (const place of ['Germany', 'Remote, Australia', 'South Americana']) assert.ok(!fits(hunt, { ...l, role: 'Front End Engineer', place }).ok, place)
+})
+test('a scan that can\'t reach a board says so instead of looking empty', async () => {
+  const { hunt } = aHunt()
+  await addBoards(hunt, ['ashby/acme'], answerWith({ acme: { jobs: [] } }))
+  const r = await scan(hunt, { limit: 5 }, answerWith({ acme: new Response('', { status: 500 }) }))
+  assert.equal(r.read, 0); assert.match(r.failed[0]!.error, /500/)
+})
+test('a closed posting reads as closed', async () => {
+  assert.deepEqual(await readForm({ ats: 'greenhouse', board: 'acme', id: '1' }, answerWith({})), { open: false })
+})
+test('a spreadsheet with quotes, commas and line breaks in a cell is read right', () => {
+  assert.deepEqual(parseCsv('a,b\r\n"x, ""y""\nz",2\r\n'), [['a', 'b'], ['x, "y"\nz', '2']])
+})
+test('a spreadsheet comes in once, and rows it can\'t use are named', () => {
+  const { hunt } = aHunt(), csv = 'Company,Job Title,Status,Date Applied,Salary,Link\nAcme,Engineer,Rejected,2026-02-01,$100k-$120k,https://acme.com/1\nBeta,Designer,Wishlist,,,\n,Nothing,Applied,2026-02-01,,\nGamma,PM,Applied,,,\n'
+  const r = importText(hunt, csv)
+  assert.deepEqual([r.made, r.skipped.length], [2, 2])
+  assert.equal(importText(hunt, csv).made, 0)
+  assert.deepEqual(hunt.jobs({ text: 'Acme' }).rows.map(j => [j.stage, j.pay_max, j.applied_at?.slice(0, 10)]), [['rejected', 120_000, '2026-02-01']])
+})
+test('a career-ops table comes in with its scores and links', () => {
+  const md = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-02-03 | Acme | Engineer | 4.2/5 | Applied | ✅ | [1](reports/1.md) | Good |\n| 2 | 2026-02-04 | Beta | PM | 3.1/5 | Evaluated | ❌ | [2](reports/2.md) | |\n'
+  const t = readTable(md)
+  assert.deepEqual(t.data.jobs.map(j => [j.company, j.stage, j.fit]), [['Acme', 'applied', 84], ['Beta', 'saved', 62]])
+})
+test('everything exported comes back the same', () => {
+  const { hunt } = aHunt(), other = aHunt().hunt
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY, fit: 80 }, 'agent')
+  hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
+  hunt.log({ job_id: job.id, kind: 'reply', text: 'Hello', who: 'agent', person: 'Ana', needs_reply: true })
+  hunt.saveAnswer({ question: 'Phone', answer: '555', said_by: 'you', private: true })
+  importData(other, JSON.parse(JSON.stringify(exportJson(hunt))))
+  assert.deepEqual(exportJson(other), exportJson(hunt))
+  assert.equal(other.owedReplies().length, 1)
+})

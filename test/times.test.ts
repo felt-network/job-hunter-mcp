@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { localTime, parseWhen, wallToUtc } from '../src/time.ts'
+import { aHunt, ZONE } from './helpers.ts'
+
+test('a clock time becomes the right moment on both sides of the clocks changing', () => {
+  assert.equal(wallToUtc('2026-03-07', '10:00', ZONE).toISOString(), '2026-03-07T17:00:00.000Z')
+  assert.equal(wallToUtc('2026-03-09', '10:00', ZONE).toISOString(), '2026-03-09T16:00:00.000Z')
+  assert.equal(wallToUtc('2026-11-02', '10:00', 'Europe/London').toISOString(), '2026-11-02T10:00:00.000Z')
+  assert.equal(parseWhen('2026-03-09T15:00+00:00', ZONE).toISOString(), '2026-03-09T15:00:00.000Z')
+  assert.throws(() => parseWhen('tomorrow at 3', ZONE), /not a time/)
+})
+test('free times keep to the hours, the days and the half hours, and leave a gap around what is booked', () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ meet_from: '10:00', meet_until: '13:00', gap_minutes: 15 })
+  hunt.book({ title: 'Acme', starts: '2026-03-05T11:00', minutes: 30, who: 'agent' })
+  const at = hunt.freeTimes({ minutes: 30, from: '2026-03-05', to: '2026-03-05' }).map(f => localTime(new Date(f.starts), ZONE))
+  assert.deepEqual(at, ['10:00', '12:00', '12:30'])
+  assert.deepEqual(hunt.freeTimes({ minutes: 30, from: '2026-03-07', to: '2026-03-08' }), [])
+})
+test('a time promised to one person is not offered to another, and is let go when they pick', () => {
+  const { hunt } = aHunt()
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
+  hunt.holdTimes({ person: 'Ana', job_id: job.id, slots: [{ starts: '2026-03-05T11:00', minutes: 30 }, { starts: '2026-03-06T11:00', minutes: 30 }] })
+  assert.throws(() => hunt.holdTimes({ person: 'Ben', slots: [{ starts: '2026-03-05T11:00', minutes: 30 }] }), /offered to Ana/)
+  assert.throws(() => hunt.book({ title: 'Other', starts: '2026-03-06T11:00', minutes: 30, who: 'agent' }), /offered to Ana/)
+  hunt.book({ title: 'Acme call', starts: '2026-03-05T11:00', minutes: 30, who: 'agent', job_id: job.id })
+  assert.equal(hunt.holds().length, 0)
+  assert.equal(hunt.job(job.id).stage, 'interviewing')
+})
+test('a booking outside the hours needs the person to have said yes, and their words are kept', () => {
+  const { hunt } = aHunt()
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
+  assert.throws(() => hunt.book({ title: 'Acme', starts: '2026-03-05T08:30', minutes: 30, who: 'agent', job_id: job.id }), /before 10:00/)
+  hunt.book({ title: 'Acme', starts: '2026-03-05T08:30', minutes: 30, who: 'agent', job_id: job.id, anyway: '"8:30 is fine just this once"' })
+  assert.match(hunt.jobEvents(job.id).at(-1)!.text, /just this once/)
+})
+test('something on the calendar blocks a time, but an all-day entry does not', () => {
+  const { hunt } = aHunt()
+  hunt.setBusy('mine', [{ uid: 'a', title: 'Dentist', starts: '2026-03-05T18:00:00.000Z', ends: '2026-03-05T19:00:00.000Z', all_day: 0 }, { uid: 'b', title: 'Birthday', starts: '2026-03-06T07:00:00.000Z', ends: '2026-03-07T07:00:00.000Z', all_day: 1 }])
+  assert.throws(() => hunt.book({ title: 'Acme', starts: '2026-03-05T11:30', minutes: 30, who: 'agent' }), /Dentist/)
+  assert.equal(hunt.book({ title: 'Acme', starts: '2026-03-06T11:30', minutes: 30, who: 'agent' }).state, 'booked')
+})

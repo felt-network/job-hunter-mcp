@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { importData, type ImportFile } from '../src/import.ts'
+import { insights, insightsText, outcomes, quietBefore, replyCurve } from '../src/insights.ts'
+import { aHunt } from './helpers.ts'
+
+const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString()
+const rows = (n: number, o: (i: number) => Partial<ImportFile['jobs'][number]> & { sent: number, reply?: number }): ImportFile => ({
+  jobs: Array.from({ length: n }, (_, i) => { const { sent, reply, ...rest } = o(i); return { company: `C${i}-${JSON.stringify(rest.source)}`, role: 'Engineer', stage: reply === undefined ? 'applied' as const : 'talking' as const, applied_at: day(sent), events: reply === undefined ? [] : [{ at: day(sent + reply), kind: 'reply' as const, text: 'Hi' }], ...rest } }),
+})
+
+test('fewer than ten replies give no date to stop waiting', () => {
+  const { hunt } = aHunt()
+  importData(hunt, rows(40, i => ({ sent: 1, ...(i < 9 ? { reply: 3 } : {}) })))
+  const i = insights(hunt)
+  assert.equal(i.curve.most, null); assert.equal(i.quiet_is_measured, false)
+})
+test('applications sent yesterday don\'t make replies look rarer or faster than they are', () => {
+  const { hunt } = aHunt()
+  importData(hunt, rows(100, i => ({ sent: 5, ...(i < 20 ? { reply: 2 + i } : {}) })))
+  const before = replyCurve(outcomes(hunt), hunt.now())
+  importData(hunt, rows(300, i => ({ sent: 61.5, source: `new${i}` })))
+  const after = replyCurve(outcomes(hunt), hunt.now())
+  assert.deepEqual([after.half, after.most], [before.half, before.most])
+})
+test('a group is called better only when luck is an unlikely reason, and small groups are never judged', () => {
+  const { hunt } = aHunt()
+  importData(hunt, rows(200, i => ({ sent: 2, source: 'Board', ...(i % 25 === 0 ? { reply: 4 } : {}) })))
+  importData(hunt, rows(40, i => ({ sent: 2, source: 'Referral', ...(i % 2 === 0 ? { reply: 4 } : {}) })))
+  importData(hunt, rows(3, () => ({ sent: 2, source: 'Fair', reply: 4 })))
+  const by = Object.fromEntries(insights(hunt).rates.groups.find(g => g.by === 'Where you found it')!.rates.map(r => [r.label, r.call]))
+  assert.deepEqual(by, { Referral: 'better', Board: 'worse', Fair: 'few' })
+})
+test('every application lands in exactly one place in the flow', () => {
+  const { hunt } = aHunt()
+  importData(hunt, rows(50, i => ({ sent: i, ...(i % 7 === 0 ? { reply: 3 } : {}) })))
+  importData(hunt, { jobs: [{ company: 'Z', role: 'E', stage: 'rejected', applied_at: day(3) }] })
+  const f = insights(hunt).flow
+  assert.equal(f.nodes.filter(n => n.col === 4).reduce((a, n) => a + n.n, 0), 51)
+})
+test('with nothing sent it says so rather than showing zeros', () => {
+  assert.match(insightsText(insights(aHunt().hunt)), /Nothing has been applied to yet/)
+})
+test('the counts on every page agree with the picture of where applications went', () => {
+  const { hunt } = aHunt()
+  importData(hunt, rows(60, i => ({ sent: i, ...(i % 5 === 0 ? { reply: 2 } : {}) })))
+  hunt.book({ title: 'Old thread, booked', starts: '2026-03-05T11:00', minutes: 30, who: 'agent', job_id: hunt.allJobs()[0]!.id })
+  const i = insights(hunt), n = hunt.tabCounts(quietBefore(hunt.now(), i.quiet_after)), at = (id: string) => i.flow.nodes.find(x => x.id === id)?.n ?? 0
+  assert.deepEqual([at('waiting'), at('quiet'), at('open'), at('no')], [n.waiting, n.quiet, n.talking + n.interviewing + n.offer, n.rejected])
+  assert.equal(n.open, n.saved + n.waiting + n.talking + n.interviewing + n.offer)
+})

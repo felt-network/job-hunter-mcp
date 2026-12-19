@@ -1,0 +1,464 @@
+import { randomUUID } from 'node:crypto'
+import { type Db, inTx } from './db.ts'
+import { firstRules, rulesSchema, type Rules } from './rules.ts'
+import { companyKey, likeness, postingKey } from './text.ts'
+import { addDays, daysBetween, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
+
+export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
+export const DONE_STAGES = ['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'] as const
+export const STAGES = [...OPEN_STAGES, ...DONE_STAGES] as const
+export type Stage = typeof STAGES[number]
+
+export const EVENT_KINDS = ['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note'] as const
+export type EventKind = typeof EVENT_KINDS[number]
+export type AnyKind = EventKind | 'saved' | 'booked' | 'moved' | 'cancelled' | 'missed'
+
+export type Job = {
+  id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
+  remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: number | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string,
+}
+export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
+export type Ask = { id: number, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
+export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
+export type Meeting = {
+  id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null,
+  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null,
+}
+export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released' }
+export type Busy = { cal: string, uid: string, starts: string, ends: string, title: string, all_day: number }
+
+export const TABS = ['open', 'saved', 'waiting', 'talking', 'interviewing', 'offer', 'quiet', 'rejected', 'ended'] as const
+export type Tab = typeof TABS[number]
+
+export type NewJob = {
+  company: string, role: string, url?: string, source?: string, place?: string, remote?: boolean, pay_min?: number, pay_max?: number, pay_currency?: string, pay_per?: 'year' | 'hour',
+  fit?: number, fit_why?: string, description?: string,
+}
+export type Check = { verdict: 'go' | 'ask' | 'stop', reasons: string[], same_posting: Job | null, at_company: Job[] }
+
+export class Refusal extends Error {
+  readonly next: string
+  constructor(message: string, next = '') { super(message); this.next = next }
+}
+
+const STAGE_AFTER: Partial<Record<AnyKind, Stage>> = {
+  applied: 'applied', reply: 'talking', interviewed: 'interviewing', booked: 'interviewing', offer: 'offer', accepted: 'accepted', rejected: 'rejected', withdrawn: 'withdrawn', closed: 'closed', skipped: 'skipped',
+}
+const DEPTH: Record<Stage, number> = { saved: 0, skipped: 0, closed: 0, applied: 1, talking: 2, interviewing: 3, offer: 4, accepted: 5, rejected: 9, withdrawn: 9 }
+const ENDS = new Set<AnyKind>(['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'])
+
+const overlaps = (a: { starts: string, ends: string }, starts: string, ends: string, gap = 0): boolean =>
+  new Date(a.starts).getTime() - gap * 60_000 < new Date(ends).getTime() && new Date(a.ends).getTime() + gap * 60_000 > new Date(starts).getTime()
+
+export class Hunt {
+  readonly db: Db
+  private readonly clock: () => Date
+  private readonly systemZone: string
+  constructor(db: Db, clock: () => Date = () => new Date(), systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+    this.db = db
+    this.clock = clock
+    this.systemZone = systemZone
+  }
+
+  now(): Date { return this.clock() }
+  private stamp(): string { return this.clock().toISOString() }
+  private all<T>(sql: string, ...args: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...args) as T[] }
+  private one<T>(sql: string, ...args: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...args) as T | undefined }
+  private run(sql: string, ...args: (string | number | null)[]): number { return Number(this.db.prepare(sql).run(...args).lastInsertRowid) }
+
+  setting(key: string): string | null { return this.one<{ value: string }>('select value from settings where key = ?', key)?.value ?? null }
+  set(key: string, value: string | null): void {
+    if (value === null) this.run('delete from settings where key = ?', key)
+    else this.run('insert into settings (key, value) values (?, ?) on conflict (key) do update set value = excluded.value', key, value)
+  }
+
+  rules(): Rules {
+    const saved = this.setting('rules')
+    return saved === null ? firstRules(this.systemZone) : rulesSchema.parse({ ...firstRules(this.systemZone), ...JSON.parse(saved) })
+  }
+  isSetUp(): boolean { return this.setting('rules') !== null }
+  setRules(change: Partial<Rules>): Rules {
+    const next = rulesSchema.parse({ ...this.rules(), ...change })
+    if (next.meet_from >= next.meet_until) throw new Refusal(`Interviews can't start at ${next.meet_from} and be over by ${next.meet_until}.`)
+    this.set('rules', JSON.stringify(next))
+    return next
+  }
+
+  job(id: number): Job {
+    const row = this.one<Job>('select * from jobs where id = ?', id)
+    if (!row) throw new Refusal(`There is no job #${id}.`)
+    return row
+  }
+  jobEvents(id: number): HuntEvent[] { return this.all('select * from events where job_id = ? order by at, id', id) }
+  jobMeetings(id: number): Meeting[] { return this.all('select * from meetings where job_id = ? order by starts', id) }
+  allJobs(): Job[] { return this.all('select * from jobs') }
+  allEvents(): HuntEvent[] { return this.all('select * from events where job_id is not null order by at, id') }
+
+  private tabSql(tab: Tab, quietBefore: string): [string, string[]] {
+    const now = this.stamp(), soon = `exists (select 1 from meetings m where m.job_id = jobs.id and m.state = 'booked' and m.ends > ?)`
+    const quiet = `(stage in ('applied','talking','interviewing','offer') and last_at < ? and not ${soon})`, q = [quietBefore, now]
+    if (tab === 'quiet') return [quiet, q]
+    if (tab === 'open') return [`(stage in (${OPEN_STAGES.map(s => `'${s}'`).join(',')}) and not ${quiet})`, q]
+    if (tab === 'saved' || tab === 'rejected') return [`stage = '${tab}'`, []]
+    if (tab === 'ended') return [`stage in ('accepted','withdrawn','closed','skipped')`, []]
+    return [`(stage = '${tab === 'waiting' ? 'applied' : tab}' and not ${quiet})`, q]
+  }
+  tabCounts(quietBefore: string): Record<Tab, number> {
+    return Object.fromEntries(TABS.map((t) => { const [sql, args] = this.tabSql(t, quietBefore); return [t, this.one<{ n: number }>(`select count(*) n from jobs where ${sql}`, ...args)!.n] })) as Record<Tab, number>
+  }
+  upcomingJobs(): Set<number> { return new Set(this.all<{ job_id: number }>(`select distinct job_id from meetings where job_id is not null and state = 'booked' and ends > ?`, this.stamp()).map(r => r.job_id)) }
+
+  jobs(q: { text?: string, stage?: Stage, open?: boolean, tab?: Tab, quietBefore?: string, limit?: number, offset?: number } = {}): { rows: Job[], total: number } {
+    const where: string[] = [], args: (string | number)[] = []
+    if (q.tab) { if (!q.quietBefore) throw new Error('a tab needs quietBefore'); const [sql, a] = this.tabSql(q.tab, q.quietBefore); where.push(sql); args.push(...a) }
+    if (q.stage) { where.push('stage = ?'); args.push(q.stage) }
+    if (q.open) where.push(`stage in (${OPEN_STAGES.map(s => `'${s}'`).join(',')})`)
+    if (q.text?.trim()) {
+      const key = companyKey(q.text)
+      const like = `%${q.text.trim().replace(/[\\%_]/g, c => `\\${c}`)}%`
+      where.push(`(company_key like ? escape '\\' or role like ? escape '\\' or company like ? escape '\\' or id in (select job_id from events where text like ? escape '\\' or person like ? escape '\\'))`)
+      args.push(`%${key.replace(/[\\%_]/g, '')}%`, like, like, like, like)
+    }
+    const sql = where.length ? ` where ${where.join(' and ')}` : ''
+    const total = this.one<{ n: number }>(`select count(*) n from jobs${sql}`, ...args)!.n
+    return { total, rows: this.all(`select * from jobs${sql} order by last_at desc, id desc limit ? offset ?`, ...args, q.limit ?? 50, q.offset ?? 0) }
+  }
+
+  saveJob(n: NewJob, who: string, at = this.stamp()): { job: Job, made: boolean } {
+    if (n.company.trim() === '' || n.role.trim() === '') throw new Refusal('A job needs a company and a role.')
+    const key = n.url ? postingKey(n.url) : null
+    const known = key ? this.one<Job>('select * from jobs where posting_key = ?', key) : undefined
+    if (known) return { job: known, made: false }
+    if (!key) {
+      const twin = this.all<Job>('select * from jobs where company_key = ? and posting_key is null', companyKey(n.company)).find(j => likeness(j.role, n.role) === 1 && (OPEN_STAGES as readonly string[]).includes(j.stage))
+      if (twin) return { job: twin, made: false }
+    }
+    return inTx(this.db, () => {
+      const id = this.run(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, last_at)
+        values (?,?,?,?,?,?,?,?,?,?,?,?,'saved',?,?,?,?,?)`,
+      n.company.trim(), companyKey(n.company), n.role.trim(), n.url ?? null, key, n.source ?? null, n.place ?? null, n.remote === undefined ? null : Number(n.remote),
+      n.pay_min ?? null, n.pay_max ?? null, n.pay_currency ?? null, n.pay_per ?? null, n.fit ?? null, n.fit_why ?? null, n.description ?? null, at, at)
+      this.addEvent({ job_id: id, at, kind: 'saved', text: n.fit_why ?? 'Saved', who })
+      return { job: this.job(id), made: true }
+    })
+  }
+
+  changeJob(id: number, change: Partial<NewJob>): Job {
+    this.job(id)
+    const cols: Record<string, string | number | null> = {}
+    for (const [k, v] of Object.entries(change)) if (v !== undefined) cols[k] = typeof v === 'boolean' ? Number(v) : v as string | number
+    if (change.company) cols.company_key = companyKey(change.company)
+    if (change.url) {
+      cols.posting_key = postingKey(change.url)
+      const other = this.one<Job>('select * from jobs where posting_key = ? and id <> ?', cols.posting_key, id)
+      if (other) throw new Refusal(`That posting is already job #${other.id}, ${other.company}, ${other.role}.`)
+    }
+    const names = Object.keys(cols)
+    if (names.length) this.run(`update jobs set ${names.map(c => `${c} = ?`).join(', ')} where id = ?`, ...names.map(c => cols[c]!), id)
+    return this.job(id)
+  }
+
+  private addEvent(e: { job_id: number | null, at: string, kind: AnyKind, text: string, who: string, person?: string, needs_reply?: boolean, source_ref?: string }): number {
+    const id = this.run('insert into events (job_id, at, logged_at, kind, text, who, person, needs_reply, source_ref) values (?,?,?,?,?,?,?,?,?)',
+      e.job_id, e.at, this.stamp(), e.kind, e.text, e.who, e.person ?? null, Number(e.needs_reply ?? false), e.source_ref ?? null)
+    if (e.job_id !== null) this.run('update jobs set last_at = max(last_at, ?) where id = ?', e.at, e.job_id)
+    return id
+  }
+
+  check(n: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour' }): Check {
+    const rules = this.rules(), reasons: string[] = []
+    let verdict: Check['verdict'] = 'go'
+    const worse = (v: 'ask' | 'stop', why: string) => { reasons.push(why); if (v === 'stop' || verdict === 'go') verdict = v }
+    const key = n.url ? postingKey(n.url) : null
+    const same = key ? this.one<Job>('select * from jobs where posting_key = ?', key) ?? null : null
+    const ck = companyKey(n.company)
+    const atCompany = this.all<Job>('select * from jobs where company_key = ? order by coalesce(applied_at, added_at) desc', ck)
+    const day = (iso: string) => localDate(new Date(iso), rules.time_zone)
+    if (same?.applied_at) worse('stop', `Already applied to this exact posting on ${day(same.applied_at)} (job #${same.id}).`)
+    else if (same && (DONE_STAGES as readonly string[]).includes(same.stage)) worse('ask', `This posting was marked ${same.stage} (job #${same.id}).`)
+    if (rules.never.some(c => companyKey(c) === ck)) worse('stop', `${n.company} is on the never-apply list.`)
+    const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
+    const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)
+    if (recent.length >= rules.per_company) worse('stop', `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
+    else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (${day(j.applied_at!)}, now ${j.stage})`).join('; ')}.`)
+    if (n.role) {
+      const twin = recent.find(j => likeness(j.role, n.role!) >= 0.8)
+      if (twin) worse('ask', `"${twin.role}" there (job #${twin.id}) looks like the same role, posted again or on another site.`)
+    }
+    const talking = atCompany.filter(j => j.id !== same?.id && ['talking', 'interviewing', 'offer'].includes(j.stage))
+    if (talking.length > 0) worse('ask', `They are already in touch about ${talking.map(j => `${j.role} (job #${j.id})`).join(', ')}. A second application can look careless.`)
+    const pay = n.pay_max ?? same?.pay_max ?? undefined, per = n.pay_per ?? same?.pay_per ?? 'year'
+    if (rules.pay_floor !== null && pay !== undefined && per === 'year' && pay < rules.pay_floor) worse('ask', `It pays at most ${pay.toLocaleString('en-US')} and the floor is ${rules.pay_floor.toLocaleString('en-US')}.`)
+    if (rules.agent_applies === 'asks' && verdict === 'go') {
+      const approved = same && this.approval(same.id)
+      if (approved === 'Apply') reasons.push('The person approved this one.')
+      else if (approved) worse('stop', `The person said: ${approved}.`)
+      else worse('ask', 'The person approves each application before it goes out. Don\'t fill in or send this form yet. Use ask_person with approve_job, then work on other jobs: today shows their answer.')
+    }
+    return { verdict, reasons, same_posting: same, at_company: atCompany.filter(j => j.id !== same?.id).slice(0, 10) }
+  }
+
+  log(e: { job_id: number, kind: EventKind, text: string, who: string, at?: string, person?: string, needs_reply?: boolean, source_ref?: string }): { event: number, job: Job } {
+    const job = this.job(e.job_id), zone = this.rules().time_zone
+    const at = e.at ? parseWhen(e.at, zone).toISOString() : this.stamp()
+    if (new Date(at).getTime() > this.clock().getTime() + 5 * 60_000) throw new Refusal(`${sayWhen(at, zone)} hasn't happened yet. log_event is for what has happened; book is for what will.`)
+    if (e.text.trim() === '') throw new Refusal('Say what happened.')
+    if (e.kind === 'applied') {
+      if (job.applied_at) throw new Refusal(`Job #${job.id} was already applied to on ${sayWhen(job.applied_at, zone)}: ${job.proof}`)
+      if (e.text.trim().length < 8) throw new Refusal('An application counts as sent only with proof: the words the page showed after Submit, or the subject of the email confirming it.', 'Put them in text.')
+    }
+    return inTx(this.db, () => {
+      const event = this.addEvent({ ...e, at, needs_reply: e.kind === 'reply' && (e.needs_reply ?? false) })
+      if (e.kind === 'applied') this.run('update jobs set applied_at = ?, proof = ? where id = ?', at, e.text.trim(), job.id)
+      if (e.kind === 'answered') this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null and at <= ?', at, job.id, at)
+      if (ENDS.has(e.kind)) {
+        this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null', at, job.id)
+        this.run(`update holds set state = 'released' where job_id = ? and state = 'offered'`, job.id)
+      }
+      if (e.kind === 'applied' || ENDS.has(e.kind)) this.run(`update asks set dropped_at = ? where answered_at is null and dropped_at is null and choices = ? and id in (select ask_id from ask_jobs where job_id = ?)`, this.stamp(), APPROVE, job.id)
+      const next = STAGE_AFTER[e.kind]
+      if (next && (ENDS.has(e.kind) || DEPTH[next] > DEPTH[job.stage] || (DEPTH[job.stage] === 9 && DEPTH[next] >= 2) || ['closed', 'skipped'].includes(job.stage))) this.run('update jobs set stage = ? where id = ?', next, job.id)
+      return { event, job: this.job(job.id) }
+    })
+  }
+
+  ask(a: { question: string, why: string, choices?: string[], jobs?: number[] }): Ask {
+    for (const id of a.jobs ?? []) this.job(id)
+    const open = this.openAsks().find(o => likeness(o.question, a.question) >= 0.85 && o.choices === (a.choices ? JSON.stringify(a.choices) : null) && a.choices === undefined)
+    return inTx(this.db, () => {
+      const id = open?.id ?? this.run('insert into asks (question, why, choices, asked_at) values (?,?,?,?)', a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, this.stamp())
+      for (const j of a.jobs ?? []) this.run('insert or ignore into ask_jobs (ask_id, job_id) values (?,?)', id, j)
+      return this.one<Ask>('select * from asks where id = ?', id)!
+    })
+  }
+  approval(jobId: number): string | null {
+    return this.one<Ask>('select a.* from asks a join ask_jobs k on k.ask_id = a.id where k.job_id = ? and a.answer is not null and a.choices = ? order by a.answered_at desc', jobId, APPROVE)?.answer ?? null
+  }
+  askApproval(jobId: number): Ask {
+    const job = this.job(jobId)
+    const open = this.openAsks().find(o => o.choices === APPROVE && o.jobs.some(j => j.id === jobId))
+    if (open) return open
+    return this.ask({ question: `Apply to ${job.company} for ${job.role}?`, why: job.fit_why ?? 'It matches what you asked for.', choices: JSON.parse(APPROVE) as string[], jobs: [jobId] })
+  }
+  sentUnasked(jobId: number): void {
+    const job = this.job(jobId)
+    this.ask({ question: `Your agent applied to ${job.company} without asking you.`, why: `${job.role}. Your rules say it asks before each application goes out.`, choices: JSON.parse(UNASKED) as string[], jobs: [jobId] })
+  }
+  openAsks(): (Ask & { jobs: Job[] })[] {
+    return this.all<Ask>('select * from asks where answered_at is null and dropped_at is null order by asked_at').map(a => ({ ...a, jobs: this.askJobs(a.id) }))
+      .sort((a, b) => b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
+  }
+  askJobs(id: number): Job[] { return this.all('select j.* from jobs j join ask_jobs k on k.job_id = j.id where k.ask_id = ?', id) }
+  answeredSince(at: string): (Ask & { jobs: Job[] })[] { return this.all<Ask>('select * from asks where answered_at > ? order by answered_at', at).map(a => ({ ...a, jobs: this.askJobs(a.id) })) }
+  answerAsk(id: number, answer: string, remember = true): Ask {
+    const ask = this.one<Ask>('select * from asks where id = ?', id)
+    if (!ask) throw new Refusal(`There is no question #${id}.`)
+    if (answer.trim() === '') throw new Refusal('The answer is empty.')
+    return inTx(this.db, () => {
+      this.run('update asks set answer = ?, answered_at = ?, dropped_at = null where id = ?', answer.trim(), this.stamp(), id)
+      if (ask.choices === APPROVE) {
+        if (answer.trim() === 'Skip') for (const j of this.askJobs(id)) {
+          this.addEvent({ job_id: j.id, at: this.stamp(), kind: 'skipped', text: 'You said to skip it', who: 'you' })
+          this.run(`update jobs set stage = 'skipped' where id = ? and applied_at is null`, j.id)
+        }
+      }
+      else if (remember && ask.choices !== UNASKED) this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you' })
+      return this.one<Ask>('select * from asks where id = ?', id)!
+    })
+  }
+  reopenAsk(id: number): void {
+    const ask = this.one<Ask>('select * from asks where id = ?', id)
+    if (!ask?.answered_at) throw new Refusal('That question has no answer to take back.')
+    inTx(this.db, () => {
+      this.run('update asks set answer = null, answered_at = null where id = ?', id)
+      if (ask.choices === APPROVE) {
+        if (ask.answer === 'Skip') for (const j of this.askJobs(id)) if (j.stage === 'skipped') {
+          this.run(`update jobs set stage = 'saved' where id = ?`, j.id)
+          this.addEvent({ job_id: j.id, at: this.stamp(), kind: 'note', text: 'You changed your mind about skipping it', who: 'you' })
+        }
+      }
+      else this.run('delete from answers where question = ? and answer = ? and said_at >= ?', ask.question, ask.answer!, ask.answered_at!)
+    })
+  }
+  dropAsk(id: number): void { this.run('update asks set dropped_at = ? where id = ? and answered_at is null', this.stamp(), id) }
+
+  answers(): Answer[] { return this.all('select * from answers order by question collate nocase') }
+  saveAnswer(a: { question: string, answer: string, said_by: string, private?: boolean }): Answer {
+    if (a.question.trim() === '' || a.answer.trim() === '') throw new Refusal('An answer needs a question and the words.')
+    const old = this.answers().find(x => likeness(x.question, a.question) === 1)
+    const id = old
+      ? (this.run('update answers set question = ?, answer = ?, said_by = ?, said_at = ?, private = ? where id = ?', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), a.private === undefined ? old.private : Number(a.private), old.id), old.id)
+      : this.run('insert into answers (question, answer, said_by, said_at, private) values (?,?,?,?,?)', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), Number(a.private ?? false))
+    return this.one<Answer>('select * from answers where id = ?', id)!
+  }
+  forgetAnswer(id: number): void { this.run('delete from answers where id = ?', id) }
+  findAnswers(question: string, atLeast = 0.34, limit = 3): (Answer & { match: number })[] {
+    return this.answers().map(a => ({ ...a, match: likeness(a.question, question) })).filter(a => a.match >= atLeast).sort((a, b) => b.match - a.match).slice(0, limit)
+  }
+
+  meetings(from: string, to: string): Meeting[] { return this.all(`select * from meetings where ends > ? and starts < ? order by starts`, from, to) }
+  meeting(id: number): Meeting {
+    const m = this.one<Meeting>('select * from meetings where id = ?', id)
+    if (!m) throw new Refusal(`There is no meeting #${id}.`)
+    return m
+  }
+  holds(): Hold[] { return this.all(`select * from holds where state = 'offered' and ends > ? order by starts`, this.stamp()) }
+  busy(from: string, to: string): Busy[] { return this.all('select * from busy where ends > ? and starts < ? order by starts', from, to) }
+  setBusy(cal: string, rows: Omit<Busy, 'cal'>[]): void {
+    inTx(this.db, () => {
+      this.run('delete from busy where cal = ?', cal)
+      const put = this.db.prepare('insert or replace into busy (cal, uid, starts, ends, title, all_day) values (?,?,?,?,?,?)')
+      for (const r of rows) put.run(cal, r.uid, r.starts, r.ends, r.title, r.all_day)
+    })
+  }
+  dropBusy(cal: string): void { this.run('delete from busy where cal = ?', cal) }
+
+  clashes(starts: string, ends: string, not: { meeting?: number, job?: number | null } = {}): string[] {
+    const rules = this.rules(), zone = rules.time_zone, out: string[] = []
+    for (const m of this.meetings(addIso(starts, -1), addIso(ends, 1))) if (m.state === 'booked' && m.id !== not.meeting && overlaps(m, starts, ends, rules.gap_minutes)) out.push(`${m.title}, ${sayWhen(m.starts, zone)}`)
+    for (const h of this.holds()) if (overlaps(h, starts, ends, rules.gap_minutes) && !(not.job && h.job_id === not.job)) out.push(`${sayWhen(h.starts, zone)} was offered to ${h.person}`)
+    const ours = new Set(this.all<{ uid: string }>('select uid from meetings').map(m => m.uid))
+    for (const b of this.busy(addIso(starts, -1), addIso(ends, 1))) if (!ours.has(b.uid) && !b.all_day && overlaps(b, starts, ends)) out.push(`"${b.title}" on the calendar, ${sayWhen(b.starts, zone)}`)
+    return out
+  }
+
+  freeTimes(q: { minutes: number, from?: string, to?: string, limit?: number }): { starts: string, ends: string }[] {
+    const rules = this.rules(), zone = rules.time_zone, now = this.clock()
+    const first = q.from ? parseWhen(q.from, zone) : new Date(now.getTime() + 60 * 60_000)
+    const last = q.to ? (/^\d{4}-\d{2}-\d{2}$/.test(q.to.trim()) ? parseWhen(addDays(q.to.trim(), 1), zone) : parseWhen(q.to, zone)) : new Date(now.getTime() + 8 * 86_400_000)
+    const out: { starts: string, ends: string }[] = []
+    for (let day = localDate(first, zone); day <= localDate(last, zone) && out.length < (q.limit ?? 40); day = addDays(day, 1)) {
+      if (!rules.meet_days.includes(weekday(day)) || rules.days_off.includes(day)) continue
+      const close = wallToUtc(day, rules.meet_until, zone).getTime()
+      for (let t = wallToUtc(day, rules.meet_from, zone).getTime(); t + q.minutes * 60_000 <= close; t += rules.start_on * 60_000) {
+        if (t < first.getTime() || t <= now.getTime() || t + q.minutes * 60_000 > last.getTime()) continue
+        const starts = new Date(t).toISOString(), ends = new Date(t + q.minutes * 60_000).toISOString()
+        if (this.clashes(starts, ends).length === 0) out.push({ starts, ends })
+        if (out.length >= (q.limit ?? 40)) break
+      }
+    }
+    return out
+  }
+
+  holdTimes(h: { person: string, job_id?: number, slots: { starts: string, minutes: number }[] }): Hold[] {
+    if (h.job_id !== undefined) this.job(h.job_id)
+    const zone = this.rules().time_zone
+    const rows = h.slots.map(s => { const at = parseWhen(s.starts, zone); return { starts: at.toISOString(), ends: new Date(at.getTime() + s.minutes * 60_000).toISOString() } })
+    for (const r of rows) {
+      const why = [...this.outsideHours(r.starts, r.ends), ...this.clashes(r.starts, r.ends, { job: h.job_id ?? null })]
+      if (why.length) throw new Refusal(`${sayWhen(r.starts, zone)} can't be offered: ${why.join('; ')}. Nothing was held.`)
+    }
+    return inTx(this.db, () => rows.map((r) => {
+      const id = this.run(`insert into holds (job_id, person, starts, ends, made_at, state) values (?,?,?,?,?,'offered')`, h.job_id ?? null, h.person, r.starts, r.ends, this.stamp())
+      return this.one<Hold>('select * from holds where id = ?', id)!
+    }))
+  }
+  releaseHolds(q: { ids?: number[], job_id?: number, person?: string }): number {
+    const gone = this.holds().filter(h => q.ids?.includes(h.id) || (q.job_id !== undefined && h.job_id === q.job_id) || (q.person !== undefined && h.person.toLowerCase() === q.person.toLowerCase()))
+    for (const h of gone) this.run(`update holds set state = 'released' where id = ?`, h.id)
+    return gone.length
+  }
+
+  outsideHours(starts: string, ends: string): string[] {
+    const rules = this.rules(), zone = rules.time_zone, day = localDate(new Date(starts), zone), out: string[] = []
+    if (!rules.meet_days.includes(weekday(day))) out.push(`${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekday(day)]} is not a day they take interviews`)
+    if (rules.days_off.includes(day)) out.push(`${day} is a day off`)
+    if (new Date(starts) < wallToUtc(day, rules.meet_from, zone)) out.push(`it starts before ${rules.meet_from}, the earliest they take interviews`)
+    if (new Date(ends) > wallToUtc(day, rules.meet_until, zone)) out.push(`it ends after ${rules.meet_until}`)
+    return out
+  }
+
+  book(b: { title: string, starts: string, minutes: number, who: string, job_id?: number, kind?: string, link?: string, with_whom?: string, prep?: string, anyway?: string }): Meeting {
+    const rules = this.rules(), zone = rules.time_zone
+    if (b.job_id !== undefined) this.job(b.job_id)
+    const at = parseWhen(b.starts, zone), starts = at.toISOString(), ends = new Date(at.getTime() + b.minutes * 60_000).toISOString()
+    if (at <= this.clock()) throw new Refusal(`${sayWhen(starts, zone)} has already passed.`)
+    const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { job: b.job_id ?? null })]
+    if (why.length && !b.anyway) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. Nothing was booked.`, 'If the person says yes to it anyway, book again with said set to their words.')
+    return inTx(this.db, () => {
+      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, alerts, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,'booked',?,'pending')`,
+        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, b.prep ?? null, JSON.stringify(rules.alerts), this.stamp())
+      if (b.job_id !== undefined) {
+        this.addEvent({ job_id: b.job_id, at: this.stamp(), kind: 'booked', text: `${b.title.trim()}, ${sayWhen(starts, zone)}${b.anyway ? `. Booked anyway: ${b.anyway}` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
+        for (const h of this.holds()) if (h.job_id === b.job_id) this.run('update holds set state = ? where id = ?', overlaps(h, starts, ends) ? 'taken' : 'released', h.id)
+        this.run('update events set answered_at = ? where job_id = ? and needs_reply = 1 and answered_at is null', this.stamp(), b.job_id)
+        const job = this.job(b.job_id)
+        if (DEPTH[job.stage] < 3 || DEPTH[job.stage] === 9) this.run(`update jobs set stage = 'interviewing' where id = ?`, b.job_id)
+      }
+      return this.meeting(id)
+    })
+  }
+
+  changeMeeting(id: number, c: { title?: string, starts?: string, minutes?: number, link?: string, with_whom?: string, prep?: string, anyway?: string, who: string }): Meeting {
+    const m = this.meeting(id), zone = this.rules().time_zone
+    if (m.state === 'cancelled') throw new Refusal(`Meeting #${id} was cancelled. Book a new one.`)
+    const length = new Date(m.ends).getTime() - new Date(m.starts).getTime()
+    const starts = c.starts ? parseWhen(c.starts, zone).toISOString() : m.starts
+    const ends = new Date(new Date(starts).getTime() + (c.minutes ? c.minutes * 60_000 : length)).toISOString()
+    const moved = starts !== m.starts || ends !== m.ends
+    if (moved && !c.anyway) {
+      const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { meeting: id, job: m.job_id })]
+      if (why.length) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. The meeting stays at ${sayWhen(m.starts, zone)}.`, 'If the person says yes to it anyway, try again with said set to their words.')
+    }
+    return inTx(this.db, () => {
+      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, state = 'booked', cal_state = 'pending' where id = ?`,
+        c.title ?? m.title, starts, ends, c.link ?? m.link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, id)
+      if (moved && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'moved', text: `${c.title ?? m.title} moved from ${sayWhen(m.starts, zone)} to ${sayWhen(starts, zone)}`, who: c.who })
+      return this.meeting(id)
+    })
+  }
+  cancelMeeting(id: number, why: string, who: string): Meeting {
+    const m = this.meeting(id)
+    if (m.state === 'cancelled') return m
+    return inTx(this.db, () => {
+      this.run(`update meetings set state = 'cancelled', cal_state = 'pending', outcome = ? where id = ?`, why, id)
+      if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'cancelled', text: `${m.title} cancelled: ${why}`, who })
+      return this.meeting(id)
+    })
+  }
+  finishMeeting(id: number, how: 'done' | 'missed', text: string, who: string): Meeting {
+    const m = this.meeting(id)
+    if (new Date(m.starts) > this.clock()) throw new Refusal(`${m.title} hasn't started yet.`)
+    return inTx(this.db, () => {
+      this.run('update meetings set state = ?, outcome = ? where id = ?', how, text, id)
+      if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: how === 'done' ? m.ends < this.stamp() ? m.ends : this.stamp() : this.stamp(), kind: how === 'done' ? 'interviewed' : 'missed', text, who })
+      return this.meeting(id)
+    })
+  }
+  unfinishedMeetings(): Meeting[] { return this.all(`select * from meetings where state = 'booked' and ends < ? order by starts`, this.stamp()) }
+  pendingForCalendar(): Meeting[] { return this.all(`select * from meetings where cal_state in ('pending','error') and (ends > ? or state = 'cancelled') order by starts`, this.stamp()) }
+  setCal(id: number, state: Meeting['cal_state'], ref: string | null, error: string | null = null): void { this.run('update meetings set cal_state = ?, cal_ref = ?, cal_error = ? where id = ?', state, ref, error, id) }
+  calendarMoved(id: number, starts: string, ends: string): void {
+    const m = this.meeting(id), zone = this.rules().time_zone
+    this.run('update meetings set starts = ?, ends = ? where id = ?', starts, ends, id)
+    if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'moved', text: `${m.title} was moved on the calendar, from ${sayWhen(m.starts, zone)} to ${sayWhen(starts, zone)}`, who: 'calendar' })
+  }
+  calendarRemoved(id: number): void {
+    const m = this.meeting(id)
+    this.run(`update meetings set state = 'cancelled', cal_state = 'synced', outcome = 'Deleted from the calendar' where id = ?`, id)
+    if (m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'cancelled', text: `${m.title} was deleted from the calendar`, who: 'calendar' })
+  }
+
+  owedReplies(): (HuntEvent & { job: Job })[] {
+    return this.all<HuntEvent>('select * from events where needs_reply = 1 and answered_at is null and job_id is not null order by at').map(e => ({ ...e, job: this.job(e.job_id!) }))
+  }
+  noReceipt(): Job[] {
+    const dayAgo = new Date(this.clock().getTime() - 86_400_000).toISOString(), monthAgo = new Date(this.clock().getTime() - 14 * 86_400_000).toISOString()
+    return this.all(`select * from jobs j where stage = 'applied' and applied_at < ? and applied_at > ? and not exists (select 1 from events e where e.job_id = j.id and e.kind in ('receipt','reply')) order by applied_at desc`, dayAgo, monthAgo)
+  }
+  recent(limit: number): (HuntEvent & { company: string | null, role: string | null })[] {
+    return this.all(`select e.*, j.company, j.role from events e left join jobs j on j.id = e.job_id where e.kind <> 'receipt' order by e.at desc, e.id desc limit ?`, limit)
+  }
+  countsBy(): Record<Stage, number> {
+    const out = Object.fromEntries(STAGES.map(s => [s, 0])) as Record<Stage, number>
+    for (const r of this.all<{ stage: Stage, n: number }>('select stage, count(*) n from jobs group by stage')) out[r.stage] = r.n
+    return out
+  }
+  ageDays(iso: string): number { return daysBetween(iso, this.clock()) }
+  version(): number { return (this.db.prepare('pragma data_version').get() as { data_version: number }).data_version }
+}
+
+export const APPROVE = JSON.stringify(['Apply', 'Skip'])
+export const UNASKED = JSON.stringify(['That\'s fine', 'Always ask me first'])
+const addIso = (iso: string, days: number): string => new Date(new Date(iso).getTime() + days * 86_400_000).toISOString()

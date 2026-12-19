@@ -1,0 +1,231 @@
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { extname, join, normalize } from 'node:path'
+import { z } from 'zod'
+import { addBoards, boards, dropBoard } from './boards.ts'
+import { CalDav, ICLOUD } from './calendar/caldav.ts'
+import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
+import { calendarFile } from './calendar/ics.ts'
+import type { CalendarSync, Vault } from './calendar/sync.ts'
+import { EVENT_KINDS, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
+import { exportCsv, exportJson, importText } from './import.ts'
+import { type Insights, insights, quietBefore } from './insights.ts'
+import { rulesSchema } from './rules.ts'
+import { hunterServer, VERSION } from './tools.ts'
+
+export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, get?: typeof fetch }
+
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+export const isLoopback = (h: string): boolean => LOOPBACK.has(h)
+const MOST_BODY = 12_000_000
+
+class Http extends Error {
+  readonly status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
+}
+
+const id = z.object({ id: z.number().int() })
+const oauth = new Map<string, { verifier: string, client: GoogleClient, redirect: string, at: number }>()
+
+export function webServer(o: WebOptions): Server {
+  const { hunt, sync, vault } = o, get = o.get ?? fetch
+  const live = new Set<ServerResponse>()
+  const feedToken = () => { const t = hunt.setting('feed_token'); if (t) return t; const n = randomBytes(24).toString('base64url'); hunt.set('feed_token', n); return n }
+  const changes = () => `${hunt.version()}:${(hunt.db.prepare('select total_changes() n').get() as { n: number }).n}`
+  let last = changes(), kept: { at: string, value: Insights } | null = null
+  const numbers = (): Insights => { const at = `${changes()}:${hunt.now().toISOString().slice(0, 13)}`; if (kept?.at !== at) kept = { at, value: insights(hunt) }; return kept.value }
+  const cutoff = () => quietBefore(hunt.now(), numbers().quiet_after)
+  const beat = setInterval(() => { const now = changes(); if (now !== last) { last = now; for (const r of live) r.write('data: changed\n\n') } }, 700)
+  const keep = setInterval(() => { for (const r of live) r.write(': still here\n\n') }, 25_000)
+  const step = setInterval(() => { const s = sync.status(); if (s.kind === 'google' || s.kind === 'caldav' || s.read_only.length) void sync.sync() }, 5 * 60_000)
+
+  const state = () => {
+    const now = hunt.now(), day = 86_400_000
+    return {
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(),
+      owed: hunt.owedReplies(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
+      holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length,
+    }
+  }
+  const setup = () => {
+    const base = `http://127.0.0.1:${o.port}`, s = vault.read()
+    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), starter: JSON.parse(readFileSync(o.starter, 'utf8')).boards.length as number, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
+  }
+  const googleClient = (): GoogleClient | null => {
+    const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
+    return env && secret ? { client_id: env, client_secret: secret } : vault.read().google_client ?? null
+  }
+
+  const actions: Record<string, (body: unknown) => unknown> = {
+    rules: b => hunt.setRules(rulesSchema.partial().parse(b)),
+    answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
+    reopen_ask: b => hunt.reopenAsk(id.parse(b).id),
+    drop_ask: b => hunt.dropAsk(id.parse(b).id),
+    save_answer: (b) => { const a = z.object({ question: z.string(), answer: z.string(), private: z.boolean() }).parse(b); return hunt.saveAnswer({ ...a, said_by: 'you' }) },
+    forget_answer: b => hunt.forgetAnswer(id.parse(b).id),
+    add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); return hunt.saveJob(j, 'you') },
+    log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
+    book: async (b) => { const m = hunt.book({ ...z.object({ title: z.string(), starts: z.string(), minutes: z.number().int().min(5).max(600), job_id: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b), who: 'you' }); await push(); return hunt.meeting(m.id) },
+    change_meeting: async (b) => { const { id: n, ...c } = id.extend({ title: z.string().optional(), starts: z.string().optional(), minutes: z.number().int().optional(), link: z.string().optional(), with_whom: z.string().optional(), prep: z.string().optional(), anyway: z.string().optional() }).parse(b); hunt.changeMeeting(n, { ...c, who: 'you' }); await push(); return hunt.meeting(n) },
+    cancel_meeting: async (b) => { const c = id.extend({ why: z.string() }).parse(b); hunt.cancelMeeting(c.id, c.why, 'you'); await push() },
+    finish_meeting: (b) => { const c = id.extend({ how: z.enum(['done', 'missed']), text: z.string() }).parse(b); return hunt.finishMeeting(c.id, c.how, c.text.trim() || (c.how === 'done' ? 'It took place' : 'It didn\'t happen'), 'you') },
+    release_hold: b => hunt.releaseHolds({ ids: [id.parse(b).id] }),
+    sync: () => sync.sync(),
+    caldav_list: async (b) => {
+      const l = z.object({ apple: z.boolean(), server: z.string().optional(), user: z.string().min(1), password: z.string().min(1) }).parse(b)
+      return new CalDav({ kind: 'caldav', server: serverAt(l), user: l.user.trim(), password: l.apple ? l.password.replace(/\s/g, '') : l.password, calendar: '', name: '' }, get).list()
+    },
+    caldav_connect: async (b) => {
+      const l = z.object({ apple: z.boolean(), server: z.string().optional(), user: z.string(), password: z.string(), calendar: z.string().url(), name: z.string() }).parse(b)
+      await sync.connect({ kind: 'caldav', server: serverAt(l), user: l.user.trim(), password: l.apple ? l.password.replace(/\s/g, '') : l.password, calendar: l.calendar, name: l.apple ? `Apple Calendar, ${l.name}` : l.name })
+    },
+    google_client: (b) => { const c = z.object({ client_id: z.string().trim().regex(/\.apps\.googleusercontent\.com$/, 'A client ID ends in .apps.googleusercontent.com'), client_secret: z.string().trim().min(8) }).parse(b); vault.write({ ...vault.read(), google_client: c }) },
+    google_calendars: async () => { const c = vault.read().calendar; return c?.kind === 'google' ? new Google(c, get).list() : [] },
+    google_calendar: async (b) => { const c = z.object({ url: z.string(), name: z.string() }).parse(b), cur = vault.read().calendar; if (cur?.kind !== 'google') throw new Refusal('Google Calendar isn\'t connected.'); await sync.connect({ ...cur, calendar: c.url, name: `Google Calendar, ${c.name}` }) },
+    disconnect_calendar: () => sync.disconnect(),
+    add_feed: async (b) => { const f = z.object({ url: z.string(), name: z.string().min(1) }).parse(b); return { entries: await sync.addFeed(f.url, f.name.trim()) } },
+    drop_feed: b => sync.dropFeed(z.object({ name: z.string() }).parse(b).name),
+    add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
+    starter_boards: () => {
+      const list = JSON.parse(readFileSync(o.starter, 'utf8')).boards as [string, string, string][]
+      const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)')
+      return { added: list.reduce((n, [ats, board, company]) => n + Number(put.run(ats, board, company, hunt.now().toISOString()).changes), 0) }
+    },
+    drop_board: (b) => { const x = z.object({ ats: z.string(), board: z.string() }).parse(b); return dropBoard(hunt, x.ats, x.board) },
+    import: b => importText(hunt, z.object({ text: z.string() }).parse(b).text),
+  }
+  const serverAt = (l: { apple: boolean, server?: string | undefined }): string => {
+    if (l.apple) return ICLOUD
+    const at = l.server?.trim() ?? ''
+    if (!URL.canParse(at)) throw new Refusal('The server address should look like https://caldav.example.com/.')
+    const u = new URL(at)
+    if (u.protocol !== 'https:' && !isLoopback(u.hostname)) throw new Refusal('The server address has to start with https://, so the password isn\'t sent in the open.')
+    return u.href
+  }
+  const push = async () => { const k = sync.status().kind; if (k === 'google' || k === 'caldav') await sync.sync() }
+
+  const allowed = (req: IncomingMessage, url: URL, res: ServerResponse): boolean => {
+    const host = (req.headers.host ?? '').replace(/:\d+$/, '')
+    if (o.token === null) { if (!isLoopback(host)) throw new Http(403, 'This dashboard only answers on this computer.') }
+    const origin = req.headers.origin
+    if (origin && origin !== 'null' && new URL(origin).host !== req.headers.host) throw new Http(403, 'Another site tried to use this dashboard.')
+    if (origin === 'null' && req.method !== 'GET') throw new Http(403, 'Another site tried to use this dashboard.')
+    if (req.headers['sec-fetch-site'] === 'cross-site' && (url.pathname.startsWith('/api') || url.pathname === '/mcp')) throw new Http(403, 'Another site tried to use this dashboard.')
+    if (o.token === null) return true
+    const same = (t: string | null | undefined) => { const a = Buffer.from(t ?? ''), b = Buffer.from(o.token!); return a.length === b.length && timingSafeEqual(a, b) }
+    if (same(url.searchParams.get('token')) && req.method === 'GET') {
+      res.writeHead(303, { 'set-cookie': `job_hunter=${encodeURIComponent(o.token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`, location: '/' }).end()
+      return false
+    }
+    if (same(req.headers.authorization?.replace(/^Bearer /, ''))) return true
+    const cookie = /(?:^|; )job_hunter=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    if (same(cookie === undefined ? null : decodeURIComponent(cookie))) return true
+    throw new Http(401, 'Open the link with the token in it that job-hunter-mcp printed when it started.')
+  }
+
+  const body = async (req: IncomingMessage): Promise<unknown> => {
+    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Http(415, 'Send JSON.')
+    const parts: Buffer[] = []
+    let size = 0
+    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > MOST_BODY) throw new Http(413, 'That is too big.'); parts.push(c) }
+    const t = Buffer.concat(parts).toString('utf8')
+    return t === '' ? {} : JSON.parse(t)
+  }
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const url = new URL(req.url ?? '/', 'http://local'), path = url.pathname, q = url.searchParams
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.setHeader('referrer-policy', 'no-referrer')
+    res.setHeader('content-security-policy', 'default-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data:; frame-ancestors \'none\'; base-uri \'none\'; form-action \'self\'')
+    const send = (data: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(data ?? { ok: true })) }
+    const feed = /^\/feed\/([\w-]+)\.ics$/.exec(path)
+    if (feed) {
+      if (feed[1] !== hunt.setting('feed_token')) throw new Http(404, 'No such calendar.')
+      const from = new Date(hunt.now().getTime() - 60 * 86_400_000).toISOString()
+      res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-cache' }).end(calendarFile(hunt.meetings(from, '2100-01-01T00:00:00.000Z'), 'Job hunt', Math.floor(hunt.now().getTime() / 60_000) % 1_000_000))
+      return
+    }
+    if (path === '/api/hello') { send({ app: 'job-hunter-mcp', version: VERSION }); return }
+    if (!allowed(req, url, res)) return
+    if (path === '/mcp') {
+      const server = hunterServer({ hunt, sync, who: 'agent', dashboard: () => `http://127.0.0.1:${o.port}`, get })
+      const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+      res.on('close', () => { void t.close(); void server.close() })
+      await server.connect(t as never)
+      await t.handleRequest(req, res, req.method === 'POST' ? await body(req) : undefined)
+      return
+    }
+    if (path === '/oauth/google/start') {
+      const client = googleClient()
+      if (!client) throw new Http(400, 'There is no Google client yet. Add one on the Setup page.')
+      const redirect = `http://127.0.0.1:${o.port}/oauth/google`, s = startSignIn(client, redirect)
+      oauth.set(s.state, { verifier: s.verifier, client, redirect, at: Date.now() })
+      res.writeHead(303, { location: s.url }).end()
+      return
+    }
+    if (path === '/oauth/google') {
+      const s = oauth.get(q.get('state') ?? '')
+      oauth.delete(q.get('state') ?? '')
+      if (!s || Date.now() - s.at > 15 * 60_000) throw new Http(400, 'That sign-in has expired. Start again from the Setup page.')
+      if (q.get('error')) { res.writeHead(303, { location: `/#/setup?problem=${encodeURIComponent('Google says the sign-in was cancelled.')}` }).end(); return }
+      try { await sync.connect({ kind: 'google', ...s.client, refresh_token: await finishSignIn(s.client, q.get('code') ?? '', s.verifier, s.redirect, get), calendar: 'primary', name: 'Google Calendar' }) }
+      catch (e) { res.writeHead(303, { location: `/#/setup?problem=${encodeURIComponent((e as Error).message)}` }).end(); return }
+      res.writeHead(303, { location: '/#/setup?connected=google' }).end()
+      return
+    }
+    if (path === '/api/live') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }).write('retry: 2000\n\n')
+      live.add(res); req.on('close', () => live.delete(res))
+      return
+    }
+    if (path.startsWith('/api/do/')) {
+      if (req.method !== 'POST') throw new Http(405, 'Use POST.')
+      const run = Object.hasOwn(actions, path.slice(8)) ? actions[path.slice(8)] : undefined
+      if (!run) throw new Http(404, 'No such action.')
+      send(await run(await body(req)))
+      return
+    }
+    if (path.startsWith('/api/')) {
+      if (req.method !== 'GET') throw new Http(405, 'Use GET.')
+      if (path === '/api/state') { send(state()); return }
+      if (path === '/api/insights') { send(numbers()); return }
+      if (path === '/api/setup') { send(setup()); return }
+      if (path === '/api/answers') { send(hunt.answers()); return }
+      if (path === '/api/jobs') { const tab = q.get('tab'); send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
+      const one = /^\/api\/jobs\/(\d+)$/.exec(path)
+      if (one) { const n = Number(one[1]), job = hunt.job(n); send({ job, events: hunt.jobEvents(n), meetings: hunt.jobMeetings(n), others: hunt.check({ company: job.company }).at_company.filter(j => j.id !== n) }); return }
+      if (path === '/api/calendar') {
+        const from = new Date(q.get('from') ?? ''), to = new Date(q.get('to') ?? '')
+        if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new Http(400, 'from and to are needed.')
+        const meetings = hunt.meetings(from.toISOString(), to.toISOString()).filter(m => m.state !== 'cancelled'), ours = new Set(meetings.map(m => m.uid))
+        send({ meetings, holds: hunt.holds(), busy: hunt.busy(from.toISOString(), to.toISOString()).filter(b => !ours.has(b.uid)) })
+        return
+      }
+      if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }
+      if (path === '/api/export.json') { res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="job-hunt.json"' }).end(JSON.stringify(exportJson(hunt), null, 2)); return }
+      throw new Http(404, 'No such page.')
+    }
+    const file = normalize(path === '/' ? '/index.html' : path), at = join(o.assets, file)
+    if (!at.startsWith(o.assets) || !existsSync(at) || !TYPES[extname(at)]) throw new Http(404, 'No such page.')
+    res.writeHead(200, { 'content-type': TYPES[extname(at)]!, 'cache-control': extname(at) === '.woff2' ? 'public, max-age=31536000' : 'no-cache' }).end(readFileSync(at))
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e: unknown) => {
+      const status = e instanceof Http ? e.status : e instanceof Refusal || e instanceof z.ZodError || e instanceof SyntaxError ? 400 : 500
+      const message = e instanceof z.ZodError ? e.issues.map(i => i.message).join('. ') : (e as Error).message
+      if (res.headersSent) { res.end(); return }
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: message }))
+    })
+  })
+  server.on('close', () => { clearInterval(beat); clearInterval(keep); clearInterval(step) })
+  return server
+}
+
+export async function alreadyServing(port: number): Promise<boolean> {
+  try { const r = await fetch(`http://127.0.0.1:${port}/api/hello`, { signal: AbortSignal.timeout(1500) }); return (await r.json() as { app?: string }).app === 'job-hunter-mcp' }
+  catch { return false }
+}
