@@ -66,6 +66,13 @@ test('the form check shows what is answered, what is missing, and a line that fo
   assert.match(text, /Please answer in your own words/)
   assert.doesNotMatch(text, /555-0100/)
 })
+test('a form that asks about the office is settled before anything is written, unless they have answered it', async () => {
+  const office = 'Are you able to come into the office four days per week?', of = async (title: string, answer?: string) => { const { hunt, say } = await anAgent(form([field(title)])); hunt.setRules({ remote: 'only' }); if (answer) hunt.saveAnswer({ question: title, answer, said_by: 'you' }); return (await say('check_before_applying', { company: 'Acme', url: ASHBY })).text }
+  assert.match(await of(office), /^ASK[\s\S]*SETTLE THIS FIRST[\s\S]*four days per week\?"[\s\S]*They want remote work only/)
+  assert.match(await of('Do you currently live in Germany?'), /^GO[\s\S]*SETTLE THIS FIRST/)
+  assert.doesNotMatch(await of(office, 'No'), /SETTLE THIS FIRST/)
+  for (const q of ['Which US state do you currently live in?', 'Are you willing to travel for on-site customer visits?', 'Do you live in the United States?']) assert.doesNotMatch(await of(q), /SETTLE THIS FIRST/, q)
+})
 test('a posting that is gone is a stop, and one whose site won\'t answer is not called gone', async () => {
   assert.match((await (await anAgent({ 'non-user-graphql': { data: { jobPosting: null } } })).say('check_before_applying', { company: 'Acme', url: ASHBY })).text, /^STOP[\s\S]*closed/)
   const { text } = await (await anAgent({ 'non-user-graphql': new Response('', { status: 503 }) })).say('check_before_applying', { company: 'Acme', url: ASHBY })

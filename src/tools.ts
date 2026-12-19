@@ -2,7 +2,7 @@ import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { missingBasics, basicRank, toldOf } from './basics.ts'
-import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
+import { addBoards, asksWhere, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
@@ -229,6 +229,11 @@ export function hunterServer(c: Context): McpServer {
           const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
           const need = asked.filter(q => q.required && q.answer === null && !q.file && (!q.hint || /^ASK/.test(q.hint.say)))
+          const where = asked.filter(q => q.required && asksWhere(q.question) && !(q.answer !== null && q.sure)), quoted = where.map(q => `"${clip(q.question, 260)}"`).join(' ')
+          if (where.length) {
+            if (verdict === 'go' && where.some(q => asksWhere(q.question) === 'work')) verdict = 'ask'
+            r.reasons.push(`SETTLE THIS FIRST, before you write anything. The form asks where they live or would work, whatever the posting says, and a no can end it: ${quoted} If where they live or something they've said answers it, go by that, and leave the job if it rules them out.${{ only: ' They want remote work only.', prefer: ' They want remote work if they can get it.', any: '' }[hunt.rules().remote]} If nothing answers it, ask_person with these words and carry on with another job.`)
+          }
           if (asked.some(q => q.hint?.theirs)) { if (verdict === 'go') verdict = 'ask'; r.reasons.push('The form asks whether a person or a program is filling it in. That box is the person\'s to tick, so they finish and send this one themselves. Get everything else ready for them.') }
           const quote = (stops: boolean) => form.ai.filter(l => l.stops === stops).map(l => `"${l.line}"`).join(' '), stops = quote(true), says = quote(false)
           if (stops) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(`They have a rule about AI or the applicant's own words. If it rules you out, the person writes those answers themselves: ${stops}`) }

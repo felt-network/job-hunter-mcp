@@ -311,6 +311,13 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
 const HEARD = /\bhow did you (first )?(hear|learn|find)\b|\bwhere did you (first )?(hear|learn|find)\b/i
 const FILE = /\b(resume|cv|curriculum vitae|cover letter)\b/i
 type Match = { answer: string | null, from: string | null, sure: boolean }
+const WHERE = /\b((in|from|out of|at|into)[- ]?(the |our |an |one of our )?(\w+ ){0,4}offices?|on[- ]?site|in[- ]?person|hybrid|commut(e|ing)|relocat\w*|days? ?(a|per|\/) ?week)\b/i, AWAY = /\b(customers?|clients?|interviews?|travel)\b/i
+const LIVES = /\b(do you (currently )?(live|reside)|are you (currently )?(based|located|living|residing))\b(?!.{0,40}\b(united states|u\.?s\.?a?|country)\b)/i
+export function asksWhere(question: string): 'work' | 'live' | null {
+  if (/^(which|what)\b/i.test(question.trim())) return null
+  if (WHERE.test(question) && (!AWAY.test(question) || /\b(relocat\w*|days? ?(a|per|\/) ?week)\b/i.test(question))) return 'work'
+  return LIVES.test(question) ? 'live' : null
+}
 export type Hint = { say: string, theirs: boolean }
 const AGREE = /\b(i|you) (hereby )?(certify|acknowledge|agree|confirm|consent|understand|attest|affirm|have read)\b|\b(acknowledg\w+|certification|privacy (notice|policy|statement)|processing of personal data)\b/i
 const LATEST = /^(what is |who is |please (list|provide|enter|share) )?(your |the name of your )?(most recent|current|last|present|current or most recent|most recent or current|most recent current)( or (most recent|current|last|previous))? (employer|company|job title|title|position|role|job)( name)?( here)?$|^current company name$/
