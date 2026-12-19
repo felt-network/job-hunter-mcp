@@ -1,8 +1,14 @@
 import { useState } from 'preact/hooks'
 import { clock, type Meeting, shortDay, type State, useAct, weekdayName } from './lib.ts'
+import { type Bit, type Block, readNotes } from './notes.ts'
 import { Area, Field, filled, formData, Problem, Sheet } from './ui.tsx'
 
-export const Prep = ({ text }: { text: string }) => <div class="prep">{text.split('\n').filter(l => l.trim()).map(l => (/^[^.?!]{2,80}:$/.test(l.trim()) ? <h4>{l.trim().slice(0, -1)}</h4> : <p>{l}</p>))}</div>
+const Bits = ({ of }: { of: Bit[] }) => <>{of.map(b => (b.href ? <a href={b.href} target="_blank" rel="noreferrer">{b.text}</a> : b.strong ? <b>{b.text}</b> : b.text))}</>
+const Blocks = ({ of }: { of: Block[] }) => <>{of.map(b => (b.kind === 'head' ? <h4>{b.text}</h4> : b.kind === 'list' ? <ul>{b.items.map(i => <li><Bits of={i} /></li>)}</ul> : <p><Bits of={b.bits} /></p>))}</>
+export function Prep({ text }: { text: string }) {
+  const { first, more } = readNotes(text)
+  return <div class="prep"><Blocks of={first} />{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
+}
 
 const localInput = (iso: string, zone?: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` }
 
@@ -23,7 +29,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, zone }: { id: 
       {mode === 'change' && <form onSubmit={(e) => { void run('change_meeting', { id, ...(() => { const { minutes: n, ...d } = filled(formData(e)); return { ...d, minutes: Number(n) } })() }).then((r) => { if (r) setMode('read') }) }}>
         <Field label="What it's called" name="title" defaultValue={m.title} required />
         <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={localInput(m.starts, zone)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={String(minutes)} required /></div>
-        <Field label="Link or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} /><Area label="Notes" name="prep" defaultValue={m.prep ?? ''} rows={7} />
+        <Field label="Link or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} /><Area label="Notes" name="prep" defaultValue={m.prep ?? ''} rows={14} hint="A line that only says More: folds away everything under it." />
         {problem && /doesn't work/.test(problem) && <Field label="Do it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
         <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setMode('read')}>Back</button></div>
       </form>}

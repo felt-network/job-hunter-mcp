@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addBoards, fits, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches } from '../src/boards.ts'
 import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
+import { readNotes } from '../web/notes.ts'
 import { ageOf, aiLines, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
 
@@ -201,4 +202,16 @@ test('Lever is asked no more than once a second', async () => {
   const at: number[] = [], get = (async () => { at.push(Date.now()); return new Response('[]') }) as typeof fetch
   await Promise.all([readBoard(get, 'lever', 'a'), readBoard(get, 'lever', 'b')])
   assert.ok(at[1]! - at[0]! >= 990, `${at[1]! - at[0]!} ms apart`)
+})
+test('notes keep their points, links and labels, and fold away what comes after More', () => {
+  const { first, more } = readNotes('Who they are:\nJoin: https://meet.example.com/abc-def.\n- Rails and Go\n- See https://www.acme.com/docs/\nAsk about pay.\n\n----- MORE IF YOU WANT IT -----\nMoney raised: $10M')
+  assert.deepEqual(first, [
+    { kind: 'head', text: 'Who they are' },
+    { kind: 'line', bits: [{ text: 'Join: ', strong: true }, { text: 'meet.example.com/abc-def', href: 'https://meet.example.com/abc-def' }, { text: '.' }] },
+    { kind: 'list', items: [[{ text: 'Rails and Go' }], [{ text: 'See ' }, { text: 'acme.com/docs', href: 'https://www.acme.com/docs/' }]] },
+    { kind: 'line', bits: [{ text: 'Ask about pay.' }] },
+  ])
+  assert.deepEqual(more, [{ kind: 'line', bits: [{ text: 'Money raised: ', strong: true }, { text: '$10M' }] }])
+  assert.deepEqual(readNotes('He asked for more: say yes.').more, [])
+  assert.deepEqual(readNotes('Bring two more examples').more, [])
 })
