@@ -1,3 +1,4 @@
+import { sideBySide } from '../src/time.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clock, localInput, useZone } from '../web/lib.ts'
@@ -9,4 +10,10 @@ test('the form to change a meeting opens on the time the page shows, whatever zo
     assert.match(clock(at), new RegExp(`^${shown}`))
     assert.equal(localInput(at), field)
   }
+})
+test('two things at the same time stand side by side, and neither covers the other', () => {
+  const at = (a: string, b: string) => ({ starts: `2026-03-04T${a}:00.000Z`, ends: `2026-03-04T${b}:00.000Z` }), day = [at('10:30', '11:30'), at('10:30', '11:00'), at('11:00', '11:30'), at('11:30', '12:00'), at('13:00', '14:00')]
+  const m = sideBySide(day)
+  assert.deepEqual(day.map(x => [m.get(x)!.at, m.get(x)!.of]), [[0, 2], [1, 2], [1, 2], [0, 1], [0, 1]])
+  assert.equal(sideBySide([]).size, 0)
 })

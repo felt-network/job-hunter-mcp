@@ -77,3 +77,17 @@ export const sayDay = (at: Date | string, zone: Zone): string => new Intl.DateTi
 }).format(new Date(at))
 
 export const daysBetween = (from: string, to: Date): number => (to.getTime() - new Date(from).getTime()) / 86_400_000
+
+export type Span = { starts: string, ends: string }
+export function sideBySide<T extends Span>(list: T[]): Map<T, { at: number, of: number }> {
+  const out = new Map<T, { at: number, of: number }>(); let group: T[] = [], until = 0
+  const close = () => { const of = Math.max(0, ...group.map(x => out.get(x)!.at + 1)); for (const x of group) out.get(x)!.of = of; group = [] }
+  for (const x of [...list].sort((a, b) => Date.parse(a.starts) - Date.parse(b.starts) || Date.parse(b.ends) - Date.parse(a.ends))) {
+    if (Date.parse(x.starts) >= until) close()
+    const taken = new Set(group.filter(g => Date.parse(g.ends) > Date.parse(x.starts)).map(g => out.get(g)!.at)); let at = 0
+    while (taken.has(at)) at++
+    out.set(x, { at, of: 1 }); group.push(x); until = Math.max(until, Date.parse(x.ends))
+  }
+  close()
+  return out
+}
