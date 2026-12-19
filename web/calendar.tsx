@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks'
 import { addDays, DAY_KEYS, hoursOn, localTime, wallToUtc, weekday } from '../src/time.ts'
 import { type Busy, clock, dateKey, type Hold, type Meeting, monthDay, type State, useAct, useData } from './lib.ts'
-import { MeetingSheet, NewMeeting } from './meeting.tsx'
-import { Loading, Problem, Sheet } from './ui.tsx'
+import { type Kept, KeptFree, MeetingSheet, NewMeeting } from './meeting.tsx'
+import { Loading, Problem } from './ui.tsx'
 
-type Cal = { meetings: Meeting[], holds: Hold[], busy: Busy[] }
+type Cal = { meetings: Meeting[], holds: Kept[], busy: Busy[] }
 const hours = (hm: string) => Number(hm.slice(0, 2)) + Number(hm.slice(3)) / 60
 const short = (x: { starts: string, ends: string }) => { const n = (Date.parse(x.ends) - Date.parse(x.starts)) / 60_000; return n < 40 ? ' tiny' : n < 60 ? ' short' : '' }
 const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -13,7 +13,7 @@ export function Calendar({ s }: { s: State }) {
   const r = s.rules, zone = r.time_zone, today = dateKey(s.now), thisMonday = addDays(today, -((weekday(today) + 6) % 7))
   const still = [...s.meetings.map(m => m.starts), ...s.tasks.flatMap(t => (t.due !== null && t.due > s.now ? [t.due] : []))].some(at => dateKey(at) < addDays(thisMonday, 7))
   const over = !still && !Array.from({ length: 7 }, (_, i) => addDays(thisMonday, i)).some((d) => { const h = hoursOn(r, d); return h && wallToUtc(d, h.until, zone) > new Date(s.now) })
-  const home = over ? addDays(thisMonday, 7) : thisMonday, [week, setWeek] = useState(home), [open, setOpen] = useState<number | null>(null), [adding, setAdding] = useState(false), [held, setHeld] = useState<Hold | null>(null), { run, busy, problem } = useAct()
+  const home = over ? addDays(thisMonday, 7) : thisMonday, [week, setWeek] = useState(home), [open, setOpen] = useState<number | null>(null), [adding, setAdding] = useState(false), [held, setHeld] = useState<Kept | null>(null), { run, busy, problem } = useAct()
   const from = wallToUtc(week, '00:00', zone), to = wallToUtc(addDays(week, 7), '00:00', zone)
   const { data, error } = useData<Cal>(`/api/calendar?from=${from.toISOString()}&to=${to.toISOString()}`)
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
@@ -46,7 +46,7 @@ export function Calendar({ s }: { s: State }) {
                 {d === today && (() => { const n = hours(localTime(new Date(s.now), zone)); return n > first && n < last ? <i class="line-now" style={{ top: `${top(n)}px` }} /> : null })()}
                 {[
                   ...data.busy.filter(b => !b.all_day && on(b, d)).map(b => ({ at: b.starts, el: <div class={`box busy${short(b)}`} style={place(b, d)}><b>{b.title}</b><span>{clock(b.starts)}</span></div> })),
-                  ...data.holds.filter(h => on(h, d)).map(h => ({ at: h.starts, el: <button class={`box hold${short(h)}`} style={place(h, d)} onClick={() => setHeld(h)}><b>{h.person}</b><span>{clock(h.starts)}<span class="says">, kept free</span></span></button> })),
+                  ...data.holds.filter(h => on(h, d)).map(h => ({ at: h.starts, el: <button class={`box hold${short(h)}`} style={place(h, d)} onClick={() => setHeld(h)}><b>{[h.person, h.company].filter(Boolean).join(', ')}</b><span>{clock(h.starts)}<span class="says">, kept free</span></span></button> })),
                   ...data.meetings.filter(m => on(m, d)).map(m => ({ at: m.starts, el: <button class={`box meet${short(m)}${m.state !== 'booked' ? ' past' : ''}`} style={place(m, d)} onClick={() => setOpen(m.id)}><b>{m.title}</b><span>{clock(m.starts)}</span></button> })),
                 ].sort((a, b) => a.at.localeCompare(b.at)).map(x => x.el)}
                 {data.busy.length + data.holds.length + data.meetings.length > 0 && !all.some(x => on(x, d)) && dues(d).length === 0 && <span class="nothing">Nothing on</span>}
@@ -56,7 +56,7 @@ export function Calendar({ s }: { s: State }) {
         {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">This only shows what's booked here. <a href="#/setup/calendar">Connect your calendar</a> to see the rest of your week and keep both in step.</p>}
       </>}
       {open !== null && data && <MeetingSheet id={open} meetings={data.meetings} asked={s.asked} now={s.now} loose={s.calendar.kind === 'none'} onClose={() => setOpen(null)} />}
-      {held && <Sheet title={`Kept free for ${held.person}`} sub={`${NAMES[weekday(dateKey(held.starts))]}, ${monthDay(held.starts)} at ${clock(held.starts)}`} onClose={() => setHeld(null)}><p>Nothing else can be booked here until they pick a time or you let it go.</p><div class="row"><button class="ink" disabled={busy} onClick={() => { void run('release_hold', { id: held.id }).then((x) => { if (x) setHeld(null) }) }}>Let it go</button></div><p class="fine">Letting it go doesn't tell them. If they've been offered it, someone should.</p></Sheet>}
+      {held && <KeptFree h={held} onClose={() => setHeld(null)} />}
       {adding && <NewMeeting onClose={() => setAdding(false)} />}
     </main>
   )

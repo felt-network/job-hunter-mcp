@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
-import { MeetingSheet, Notes, Prep, TheyAsk } from './meeting.tsx'
+import { type Kept, KeptFree, MeetingSheet, Notes, Prep, TheyAsk } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
@@ -175,10 +175,11 @@ function Silent({ rows, s }: { rows: Job[], s: State }) {
 }
 
 function Held({ s }: { s: State }) {
+  const [open, setOpen] = useState<Kept | null>(null)
   const who = new Map<string, State['holds']>()
   for (const h of s.holds) { const k = [h.person, h.company].filter(Boolean).join(', '); who.set(k, [...who.get(k) ?? [], h]) }
   if (who.size === 0) return null
-  return <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}</span><span>{times.map(h => <span key={h.id}>{dayWord(h.starts, s.now)} {clock(h.starts)}</span>)}</span></li>)}</ul></section>
+  return <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these. Press one when they pick it.</p><ul class="then held">{[...who].map(([k, times]) => <li key={k}><span>{k}</span><span>{times.map(h => <button class="link" key={h.id} onClick={() => setOpen(h)}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span></li>)}</ul>{open && <KeptFree h={open} onClose={() => setOpen(null)} />}</section>
 }
 
 function Waiting({ s }: { s: State }) {

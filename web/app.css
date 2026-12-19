@@ -74,7 +74,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 .jobs li:has(> .decide) > a { border-bottom: 0; padding-bottom: 0; } .jobs li:has(> .decide) { border-bottom: 1px solid var(--line); padding-bottom: 1rem; } .undo { margin-top: 1.4rem; padding: .7rem 1rem .55rem; background: var(--panel); border-radius: 4px; } p.decide { margin-top: .7rem; }
 [role=status] { margin-top: .8rem; }
 .low { margin-top: .6rem; padding: .5rem .8rem .4rem; border-left: 4px solid var(--bad); background: var(--soft); max-width: 60ch; }
-.held li > :last-child > span { display: block; } .silent { margin-top: 1.8rem; } .silent [role=status] { margin: 0; }
+.held li > :last-child > button { display: block; margin-left: auto; } .silent { margin-top: 1.8rem; } .silent [role=status] { margin: 0; }
 .then .sites { display: flex; gap: 1rem; color: var(--ink); }
 .to-decide li { padding: 1.1rem 0 1.2rem; border-bottom: 1px solid var(--line); } .to-decide h3 { font-size: 1.125rem; font-weight: 500; } .to-decide h3 a { font-weight: 750; } .to-decide li p { max-width: 64ch; } .asks > ul + .to-decide { margin-top: 2.4rem; } .to-decide:first-child { margin-top: 0; } .split.calm:not(:has(.play)) { display: block; } .split.calm:not(:has(.play)) aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 2rem 3rem; } .split.calm:not(:has(.play)) aside section { margin: 0; }
 .jobs-part { margin-top: 2.2rem; } .jobs-part > .fine { margin-top: .3rem; max-width: 72ch; } .tools + .fine + .jobs-part, .tools + .jobs-part:has(> ul:first-child) { margin-top: .6rem; }

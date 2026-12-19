@@ -50,9 +50,10 @@ export function webServer(o: WebOptions): Server {
     return {
       now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
-      holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
+      holds: held(), recent: hunt.recent(40), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
     }
   }
+  const held = () => hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
     return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), starter: JSON.parse(readFileSync(o.starter, 'utf8')).boards.length as number, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
@@ -232,7 +233,7 @@ export function webServer(o: WebOptions): Server {
         const from = new Date(q.get('from') ?? ''), to = new Date(q.get('to') ?? '')
         if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new Http(400, 'from and to are needed.')
         const meetings = hunt.meetings(from.toISOString(), to.toISOString()).filter(m => m.state !== 'cancelled'), ours = new Set(meetings.map(m => m.uid))
-        send({ meetings, holds: hunt.holds(), busy: hunt.busy(from.toISOString(), to.toISOString()).filter(b => !ours.has(b.uid)) })
+        send({ meetings, holds: held(), busy: hunt.busy(from.toISOString(), to.toISOString()).filter(b => !ours.has(b.uid)) })
         return
       }
       if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }

@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf } from './match.tsx'
 import { type Bit, type Block, readNotes } from './notes.ts'
-import { Area, Field, filled, formData, Problem, Sheet } from './ui.tsx'
+import { Area, Field, filled, formData, Pick, Problem, Sheet } from './ui.tsx'
 
 const Bits = ({ of }: { of: Bit[] }) => <>{of.map(b => (b.href ? <a href={b.href} target="_blank" rel="noreferrer">{b.text}</a> : b.strong ? <b>{b.text}</b> : b.text))}</>
 const Blocks = ({ of }: { of: Block[] }) => <>{of.map(b => (b.kind === 'head' ? <h4>{b.text}</h4> : b.kind === 'list' ? <ul>{b.items.map(i => <li><Bits of={i} /></li>)}</ul> : <p><Bits of={b.bits} /></p>))}</>
@@ -53,7 +53,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id:
       {mode === 'change' && <form onSubmit={(e) => { void run('change_meeting', { id, ...(() => { const { minutes: n, ...d } = filled(formData(e)); return { ...d, minutes: Number(n) } })() }).then((r) => { if (r) setMode('read') }) }}>
         <Field label="What it's called" name="title" defaultValue={m.title} required />
         <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={localInput(m.starts)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={String(minutes)} required /></div>
-        <Field label="Link or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} />
+        <Field label="Link, address or phone" name="link" defaultValue={m.link ?? ''} /><Field label="Who with" name="with_whom" defaultValue={m.with_whom ?? ''} />
         {problem && /doesn't work/.test(problem) && <Field label="Do it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
         <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={() => setMode('read')}>Back</button></div>
       </form>}
@@ -65,17 +65,29 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id:
   )
 }
 
-export function NewMeeting({ onClose, job }: { onClose: () => void, job?: { id: number, company: string } }) {
-  const { run, busy, problem } = useAct()
+export type Kept = State['holds'][number]
+const IN_PLAY = ['talking', 'interviewing', 'offer'] as const
+function WhichJob() {
+  const lists = IN_PLAY.map(t => useData<{ rows: Job[] }>(`/api/jobs?tab=${t}`).data?.rows ?? []), jobs = lists.flat().sort((a, b) => a.company.localeCompare(b.company))
+  return jobs.length > 0 ? <Pick label="Which job is it for?" name="job_id" options={[['', 'None of these'], ...jobs.map(j => [String(j.id), `${j.company}, ${j.role}`] as [string, string])]} /> : null
+}
+export function NewMeeting({ onClose, job, kept }: { onClose: () => void, job?: { id: number, company: string }, kept?: Kept }) {
+  const { run, busy, problem } = useAct(), about = job?.id ?? kept?.job_id ?? null
   return (
-    <Sheet title="Book a meeting" onClose={onClose}>
-      <form onSubmit={(e) => { const { minutes, ...d } = filled(formData(e)); void run('book', { ...d, minutes: Number(minutes), ...(job ? { job_id: job.id } : {}) }).then((r) => { if (r) onClose() }) }}>
-        <Field label="What it's called" name="title" defaultValue={job ? `${job.company}, ` : ''} required hint="Company first, so it reads well on a phone." />
-        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue="30" required /></div>
-        <Field label="Link or phone" name="link" /><Field label="Who with" name="with_whom" /><Area label="Notes" name="prep" />
+    <Sheet title={kept ? `${kept.person} picked this` : 'Book a meeting'} {...(kept ? { sub: `${weekdayName(kept.starts)}, ${shortDay(kept.starts).split(', ').at(-1)} at ${clock(kept.starts)}` } : {})} onClose={onClose}>
+      <form onSubmit={(e) => { const { minutes, job_id, ...d } = filled(formData(e)), id = about ?? (job_id ? Number(job_id) : null); void run('book', { ...d, minutes: Number(minutes), ...(id === null ? {} : { job_id: id }) }).then((r) => { if (r) onClose() }) }}>
+        {about === null && <WhichJob />}
+        <Field label="What it's called" name="title" defaultValue={kept ? [kept.company, kept.person].filter(Boolean).join(', ') : job ? `${job.company}, ` : ''} required hint="Company first, so it reads well on a phone." />
+        <div class="pair"><Field label="Starts" name="starts" type="datetime-local" defaultValue={kept && localInput(kept.starts)} required /><Field label="Minutes" name="minutes" type="number" min={5} max={600} defaultValue={kept ? String(Math.round((Date.parse(kept.ends) - Date.parse(kept.starts)) / 60_000)) : '30'} required /></div>
+        <Field label="Link, address or phone" name="link" /><Field label="Who with" name="with_whom" defaultValue={kept?.person} />{!kept && <Area label="Notes" name="prep" />}
         {problem && /doesn't work/.test(problem) && <Field label="Book it anyway because" name="anyway" hint="Only if you mean it. This is written into the history." />}
         <Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Book it</button></div>
       </form>
     </Sheet>
   )
+}
+export function KeptFree({ h, onClose }: { h: Kept, onClose: () => void }) {
+  const { run, busy, problem } = useAct(), [picked, setPicked] = useState(false)
+  if (picked) return <NewMeeting kept={h} onClose={onClose} />
+  return <Sheet title={`Kept free for ${h.person}`} sub={`${weekdayName(h.starts)}, ${shortDay(h.starts).split(', ').at(-1)} at ${clock(h.starts)}`} onClose={onClose}><p>Nobody else is offered this time until {h.person} picks one or you let it go.</p><div class="row"><button class="ink" onClick={() => setPicked(true)}>They picked this one</button><button disabled={busy} onClick={() => { void run('release_hold', { id: h.id }).then((x) => { if (x) onClose() }) }}>Let it go</button></div><Problem>{problem}</Problem><p class="fine">Letting it go doesn't tell them. If they've been offered it, someone should.</p></Sheet>
 }
