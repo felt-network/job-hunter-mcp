@@ -56,6 +56,15 @@ test('when bookings need a yes, booking, moving and cancelling are all refused w
   clock.now = '2026-03-05T20:00:00.000Z'
   assert.ok(!(await say('book', { id: 1, went: 'Well' })).refused)
 })
+test('a second question about office time is turned into one about their rule', async () => {
+  const { hunt, say } = await anAgent(), id = (company: string) => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id, acme = id('Acme'), oak = id('Oakline')
+  assert.ok(!(await say('ask_person', { question: 'Would you take a job in Acme\'s Reno office?', why: 'Acme', choices: ['Yes', 'No'], jobs: [acme] })).refused)
+  const r = await say('ask_person', { question: 'Apply to Oakline, even if it means three days a week in Sparks?', why: 'Oakline', choices: ['Yes', 'No'], jobs: [oak] })
+  assert.ok(r.refused); assert.match(r.text, /#1 "Would you take[\s\S]*rule once/)
+  assert.ok(!(await say('ask_person', { question: 'Have you used Microsoft Office?', why: 'The form asks', choices: ['Yes', 'No'], jobs: [oak] })).refused)
+  await say('ask_person', { drop: 1 })
+  assert.ok(!(await say('ask_person', { question: 'How much time in an office would you do for the right job?', why: 'Acme and Oakline', choices: ['Remote only', 'Up to 3 days a week'], jobs: [acme, oak] })).refused)
+})
 test('a stretch offered to somebody is written down and shown, holds nothing, and goes when they are booked', async () => {
   const { hunt, say } = await anAgent()
   const id = (company: string) => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id, acme = id('Acme'), oak = id('Oakline')

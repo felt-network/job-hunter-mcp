@@ -27,7 +27,7 @@ export function AskCard({ a, now, here, quick, fold, onDone }: { a: State['asks'
         : atLength(a.question) ? <form class="long" onSubmit={(e) => { e.preventDefault(); answer(text) }}><textarea aria-labelledby={`ask${a.id}`} rows={2} value={text} onInput={e => setText(e.currentTarget.value)} required /><div class="row"><button class="ink" disabled={busy}>Save it</button></div></form>
         : line}
       <Problem>{problem}</Problem>
-      <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
+      <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 2 ? <span class="co">For {a.jobs.length} jobs, at {at.map((c, i) => <>{i > 0 && (i === at.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${a.jobs.find(j => j.company === c)!.id}`}>{c}</a></>)}. </span> : !here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
     </>
   )
   if (fold) return <li class="fold"><details name="asks"><summary><h3 id={`ask${a.id}`}>{a.question}</h3>{at.length > 0 && !(at.length === 1 && a.question.includes(at[0]!)) && <span class="fine">{at.length > 2 ? `${at[0]} and ${at.length - 1} more` : at.join(' and ')}</span>}</summary>{body}</details></li>

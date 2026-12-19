@@ -9,7 +9,7 @@ import { endsAt, insights, insightsText, quietBefore, talks } from './insights.t
 import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
+import { aboutOffice, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
@@ -304,7 +304,7 @@ export function hunterServer(c: Context): McpServer {
     return `Taken back. ${jobLine(hunt.takeBack(a.entry, who, a.why), zone())}`
   })
 
-  tool('ask_person', 'Ask the person', 'Put a question only the person can answer on their dashboard, with the jobs waiting on it. Ask once: the answer is saved for every later form. Look in answers and the resume first. Don\'t ask about a gap in the needs of a saved job: their dashboard already does. In a chat, just say it. Never ask for a password here. To get a yes or no on one application, pass approve_job and nothing else. To get a reply approved, pass approve_reply: they read it, change it if they like, and today gives you the final words to send.', {
+  tool('ask_person', 'Ask the person', 'Put a question only the person can answer on their dashboard, with the jobs waiting on it. Ask once: the answer is saved for every later form. If the same thing comes up at several employers, ask for their rule, not job by job, and don\'t ask what you could decide from what they\'ve said. Look in answers and the resume first. Don\'t ask about a gap in the needs of a saved job: their dashboard already does. In a chat, just say it. Never ask for a password here. To get a yes or no on one application, pass approve_job and nothing else. To get a reply approved, pass approve_reply: they read it, change it if they like, and today gives you the final words to send.', {
     question: z.string().optional().describe('One question, worded so it can be answered in a line. Background goes in why, not here: long ones are folded away. Quote the form if the wording matters'), why: z.string().optional().describe('What is waiting on it, in one line if you can'), choices: z.array(z.string()).min(2).max(6).optional().describe('If it is a choice. Up to four short ones, like Yes and No, take one tap'), jobs: z.array(z.number().int()).optional().describe('Ids of the jobs waiting on it'),
     approve_job: z.number().int().optional().describe('Ask whether to apply to this saved job'), approve_reply: z.strictObject({ job_id: z.number().int(), draft: z.string().describe('The whole message as it would go out, in the person\'s voice, signed with their name. Name each time in full, with the time zone'), to: z.string().optional().describe('Who it goes to. Left out, it is whoever wrote last and is waiting') }).optional().describe('Show a reply before it is sent. A second draft for the same job replaces the first'), drop: z.number().int().optional().describe('Take back question number n'),
   }, {}, (a) => {
@@ -313,6 +313,8 @@ export function hunterServer(c: Context): McpServer {
       if (!a.question || !a.why) throw new Refusal('A question needs question and why.')
       const at = a.jobs?.[0] === undefined ? null : hunt.job(a.jobs[0]).company, known = hunt.findAnswers(a.question, 0.8, 1, hunt.answersFor(at).filter(x => x.about !== null || !aboutThem(a.question!, at)))[0]
       if (known && !a.choices) throw new Refusal(`They already answered this on ${sayDay(known.said_at, zone())}: ${answerLine(known, zone(), false)}. Not asked again.`)
+      const same = aboutOffice(a.question) ? hunt.openAsks().filter(o => o.kind === 'question' && aboutOffice(o.question) && o.question !== a.question) : []
+      if (same.length) throw new Refusal(`They're already being asked about working from an office: ${same.map(o => `#${o.id} "${o.question}"`).join(', ')}. Job by job is the same question over and over.`, 'Ask for their rule once. Take those back with drop, then ask something like "How much time in an office would you do for the right job?", with choices that run from remote only to the most any of these jobs wants, every job it settles in jobs, and in why what each answer would mean for them. When they answer, keep it with rules, add_note, and decide the next ones by it.')
       return hunt.ask({ question: a.question, why: a.why, ...(a.choices ? { choices: a.choices } : {}), ...(a.jobs ? { jobs: a.jobs } : {}) })
     })()
     return `Question #${q.id} is on their dashboard. If you are talking with them now, ask it here too. Either way, carry on with other jobs: today shows the answer when it comes. If they answer here, save it with answers and answers_question ${q.id}.`
@@ -537,4 +539,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.66.0'
+export const VERSION = '0.67.0'
