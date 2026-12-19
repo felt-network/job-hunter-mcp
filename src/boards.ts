@@ -18,7 +18,7 @@ async function json(get: Fetch, url: string, init: RequestInit = {}): Promise<an
 }
 
 const enc = encodeURIComponent
-const LEVER_GAP = 1000
+const LEVER_GAP = 1100
 let leverFree = 0
 async function leverTurn(): Promise<void> {
   const wait = leverFree - Date.now()
