@@ -7,7 +7,7 @@ export type Done = { id: number, question: string, answer: string }
 const shortChoices = (a: State['asks'][number]): boolean => { const c = a.choices ? JSON.parse(a.choices) as string[] : []; return c.length > 0 && c.length <= 4 && c.every(x => x.length <= 18) && c.join('').length <= 40 }
 const ROW = { tap: 170, typed: 110, why: 130 }
 export const isQuick = (a: State['asks'][number]): boolean => a.kind === 'question' && a.said.length === 0 && a.why.length <= ROW.why && (a.choices === null ? a.question.length <= ROW.typed && !atLength(a.question) : a.question.length <= ROW.tap && shortChoices(a))
-export function AskCard({ a, now, here, quick, fold, onDone }: { a: State['asks'][number], now: string, here?: boolean, quick?: boolean, fold?: boolean, onDone: (d: Done) => void }) {
+export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDone }: { a: State['asks'][number], now: string, here?: boolean, quick?: boolean, fold?: boolean, note?: string, among?: string, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
   const at = [...new Set(a.jobs.map(j => j.company))], only = a.kind === 'question' && at.length === 1 && aboutThem(a.question, at[0]!) ? at[0]! : null
   const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
@@ -30,7 +30,7 @@ export function AskCard({ a, now, here, quick, fold, onDone }: { a: State['asks'
       <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 2 ? <span class="co">For {a.jobs.length} jobs, at {at.map((c, i) => <>{i > 0 && (i === at.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${a.jobs.find(j => j.company === c)!.id}`}>{c}</a></>)}. </span> : !here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
     </>
   )
-  if (fold) return <li class="fold"><details name="asks"><summary><h3 id={`ask${a.id}`}>{a.question}</h3>{at.length > 0 && !(at.length === 1 && a.question.includes(at[0]!)) && <span class="fine">{at.length > 2 ? `${at[0]} and ${at.length - 1} more` : at.join(' and ')}</span>}</summary>{body}</details></li>
+  if (fold) return <li class="fold"><details name={among}><summary><h3 id={`ask${a.id}`}>{a.question}</h3>{note ? <span class="fine"><b>{note}</b></span> : at.length > 0 && !(at.length === 1 && a.question.includes(at[0]!)) && <span class="fine">{at.length > 2 ? `${at[0]} and ${at.length - 1} more` : at.join(' and ')}</span>}</summary>{body}</details></li>
   return <li class="ask"><h3 id={`ask${a.id}`}>{a.question}</h3>{body}</li>
 }
 
