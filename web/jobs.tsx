@@ -1,3 +1,4 @@
+import { AskCard } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
 import { byDay, clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
@@ -144,6 +145,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.hear_by && <p><b>They said you'd hear by {byDay(j.hear_by, s.now)}.</b></p>}
+      {s.asks.some(a => a.kind === 'question' && a.jobs.some(x => x.id === id)) && <ul class="waiting">{s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id)).map(a => <AskCard key={a.id} a={a} now={now} here onDone={() => {}} />)}</ul>}
       <Verdict j={j} />
       <Match j={j} />
       <Told j={j} open />

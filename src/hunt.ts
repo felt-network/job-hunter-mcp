@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
-import { companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn, partOf } from './text.ts'
+import { aboutThem, named, companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn, partOf } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -43,7 +43,7 @@ export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null }
 export type Resume = { text: string, at: string, by: string }
 export const APPROVED_DRAFT = 'a draft you approved'
-export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number }
+export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number, about: string | null }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
   alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null,
@@ -428,8 +428,9 @@ export class Hunt {
   }
 
   ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string }): Ask {
-    for (const id of a.jobs ?? []) this.job(id)
-    const kind = a.kind ?? 'question', open = kind === 'question' && !a.choices ? this.openAsks().find(o => o.kind === 'question' && o.choices === null && likeness(o.question, a.question) >= 0.85) : undefined
+    const at = new Set((a.jobs ?? []).map(id => this.job(id).company_key))
+    if (at.size > 1 && aboutThem(a.question)) throw new Refusal('That question is about one company, and these jobs are at different ones.', 'Ask it once for each.')
+    const kind = a.kind ?? 'question', open = kind === 'question' && !a.choices ? this.openAsks().find(o => o.kind === 'question' && o.choices === null && likeness(o.question, a.question) >= 0.85 && (!aboutThem(a.question) || this.askJobs(o.id).every(j => at.has(j.company_key)))) : undefined
     return inTx(this.db, () => {
       const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at) values (?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp())
       for (const j of a.jobs ?? []) this.run('insert or ignore into ask_jobs (ask_id, job_id) values (?,?)', id, j)
@@ -528,9 +529,13 @@ export class Hunt {
           this.run(`update jobs set stage = 'skipped' where id = ? and applied_at is null`, j.id)
         }
       }
-      else if (remember && ask.kind === 'question') this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you' })
+      else if (remember && ask.kind === 'question') this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you', about: this.askIsAbout(ask, answer) })
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
+  }
+  private askIsAbout(ask: Ask, answer: string): string | null {
+    const at = [...new Map(this.askJobs(ask.id).map(j => [j.company_key, j.company])).values()]
+    return at.length === 1 && (aboutThem(ask.question, at[0]!) || named(answer, at[0]!)) ? at[0]! : null
   }
   reopenAsk(id: number): void {
     const ask = this.one<Ask>('select * from asks where id = ?', id)
@@ -582,23 +587,24 @@ export class Hunt {
       return this.task(id)
     })
   }
-  saidSince(a: Ask): Answer[] { return a.kind === 'question' ? this.answers().filter(x => x.said_at > a.asked_at && partOf(a.question, x.question)) : [] }
+  saidSince(a: Ask): Answer[] { return a.kind === 'question' ? this.answersFor(this.askJobs(a.id)[0]?.company ?? null).filter(x => x.said_at > a.asked_at && partOf(a.question, x.question)) : [] }
   dropAsk(id: number): void { this.run('update asks set dropped_at = ? where id = ? and answered_at is null', this.stamp(), id) }
 
   answers(): Answer[] { return this.all('select * from answers order by question collate nocase') }
-  saveAnswer(a: { question: string, answer: string, said_by: string, private?: boolean }): Answer {
+  saveAnswer(a: { question: string, answer: string, said_by: string, private?: boolean, about?: string | null }): Answer {
     if (a.question.trim() === '' || a.answer.trim() === '') throw new Refusal('An answer needs a question and the words.')
-    const old = this.answers().find(x => likeness(x.question, a.question) === 1)
+    const about = a.about ?? null, old = this.answers().find(x => likeness(x.question, a.question) === 1 && companyKey(x.about ?? '') === companyKey(about ?? ''))
     const id = old
       ? (this.run('update answers set question = ?, answer = ?, said_by = ?, said_at = ?, private = ? where id = ?', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), a.private === undefined ? old.private : Number(a.private), old.id), old.id)
-      : this.run('insert into answers (question, answer, said_by, said_at, private) values (?,?,?,?,?)', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), Number(a.private ?? false))
+      : this.run('insert into answers (question, answer, said_by, said_at, private, about) values (?,?,?,?,?,?)', a.question.trim(), a.answer.trim(), a.said_by, this.stamp(), Number(a.private ?? false), about)
     return this.one<Answer>('select * from answers where id = ?', id)!
   }
   unsureAnswers(): Answer[] { return this.answers().filter(a => a.said_by !== 'you' && a.said_by !== APPROVED_DRAFT) }
   confirmAnswers(ids: number[]): void { for (const id of ids) this.run(`update answers set said_by = 'you', said_at = ? where id = ?`, this.stamp(), id) }
   forgetAnswer(id: number): void { this.run('delete from answers where id = ?', id) }
-  findAnswers(question: string, atLeast = 0.34, limit = 3): (Answer & { match: number })[] {
-    return this.answers().map(a => ({ ...a, match: likeness(a.question, question) })).filter(a => a.match >= atLeast).sort((a, b) => b.match - a.match).slice(0, limit)
+  answersFor(company: string | null): Answer[] { return this.answers().filter(a => a.about === null || (company !== null && companyKey(a.about) === companyKey(company))) }
+  findAnswers(question: string, atLeast = 0.34, limit = 3, among = this.answers()): (Answer & { match: number })[] {
+    return among.map(a => ({ ...a, match: likeness(a.question, question) })).filter(a => a.match >= atLeast).sort((a, b) => b.match - a.match).slice(0, limit)
   }
 
   meetings(from: string, to: string): Meeting[] { return this.all(`select * from meetings where ends > ? and starts < ? order by starts`, from, to) }

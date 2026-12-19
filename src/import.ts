@@ -13,7 +13,7 @@ const jobShape = z.object({
   told: z.array(z.object({ question: z.string(), answer: z.string() })).optional(), added_at: iso.optional(), applied_at: iso.optional(), proof: z.string().optional(), stage: z.enum(STAGES),
   events: z.array(z.object({ at: iso, kind: z.enum(KINDS), text: z.string(), person: z.string().optional(), who: z.string().optional(), needs_reply: z.boolean().optional(), settled: z.boolean().optional(), source_ref: z.string().optional() })).optional(),
 })
-export const fileShape = z.object({ jobs: z.array(jobShape), answers: z.array(z.object({ question: z.string(), answer: z.string(), private: z.boolean().optional(), said_by: z.string().optional() })).optional(), resume: z.object({ text: z.string(), at: iso, by: z.string() }).optional() })
+export const fileShape = z.object({ jobs: z.array(jobShape), answers: z.array(z.object({ question: z.string(), answer: z.string(), private: z.boolean().optional(), said_by: z.string().optional(), about: z.string().nullish() })).optional(), resume: z.object({ text: z.string(), at: iso, by: z.string() }).optional() })
 export type ImportFile = z.input<typeof fileShape>
 export type ImportReport = { made: number, already: number, answers: number, skipped: string[], stages: Partial<Record<Stage, number>> }
 class OnlyLooking extends Error {}
@@ -47,7 +47,7 @@ export function importData(hunt: Hunt, data: ImportFile, who = 'import', look = 
   })
   try { bring() } catch (e) { if (e instanceof OnlyLooking) return { ...out, answers: d.answers?.length ?? 0 }; throw e }
   if (d.resume && !hunt.resume()) hunt.saveResume(d.resume.text, d.resume.by, d.resume.at)
-  for (const a of d.answers ?? []) { hunt.saveAnswer({ question: a.question, answer: a.answer, said_by: a.said_by ?? 'you', ...(a.private === undefined ? {} : { private: a.private }) }); out.answers++ }
+  for (const a of d.answers ?? []) { hunt.saveAnswer({ question: a.question, answer: a.answer, said_by: a.said_by ?? 'you', about: a.about ?? null, ...(a.private === undefined ? {} : { private: a.private }) }); out.answers++ }
   return out
 }
 
@@ -181,7 +181,7 @@ export function exportJson(hunt: Hunt): ImportFile {
       fit: opt(j.fit), fit_why: opt(j.fit_why), needs: j.needs === null ? undefined : needsOf(j), description: opt(j.description), posted: opt(j.posted), hear_by: opt(j.hear_by), told: j.told === null ? undefined : JSON.parse(j.told) as Told[], added_at: j.added_at, applied_at: opt(j.applied_at), proof: opt(j.proof), stage: j.stage,
       events: hunt.jobEvents(j.id).map(e => ({ at: e.at, kind: e.kind, text: e.text, person: opt(e.person), who: e.who, needs_reply: e.needs_reply === 1 && e.answered_at === null, settled: e.kind === 'reply' && e.answered_at !== null ? true : undefined, source_ref: opt(e.source_ref) })),
     })),
-    answers: hunt.answers().map(a => ({ question: a.question, answer: a.answer, private: a.private === 1, said_by: a.said_by })),
+    answers: hunt.answers().map(a => ({ question: a.question, answer: a.answer, private: a.private === 1, said_by: a.said_by, ...(a.about ? { about: a.about } : {}) })),
     resume: opt(hunt.resume()),
   }
 }

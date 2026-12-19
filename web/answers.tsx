@@ -6,10 +6,10 @@ import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : `From ${a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
 function Row({ a, unsure }: { a: Answer, unsure?: boolean }) {
   const [changing, setChanging] = useState(false), [shown, setShown] = useState(false), { run, busy, problem } = useAct()
-  const save = (answer: string, hide: boolean) => { void run('save_answer', { question: a.question, answer, private: hide }).then((r) => { if (r) setChanging(false) }) }
+  const save = (answer: string, hide: boolean) => { void run('save_answer', { question: a.question, answer, private: hide, about: a.about }).then((r) => { if (r) setChanging(false) }) }
   return (
     <li class={changing ? 'open' : ''}>
-      <h3>{a.question}</h3>
+      <h3>{a.question}{a.about && <small>Only for {a.about}</small>}</h3>
       {changing ? <form onSubmit={(e) => { const d = formData(e); save(d.answer!, d.private === 'on') }}><Area label="Your answer" name="answer" defaultValue={a.answer} required rows={a.answer.length > STORY ? 7 : 2} /><label class="tick"><input type="checkbox" name="private" defaultChecked={a.private === 1} /> Keep it out of lists</label><p class="fine">{whose(a)}</p><div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={() => { void run('forget_answer', { id: a.id }) }}>Forget it</button><button type="button" class="plain" onClick={() => setChanging(false)}>Back</button></div></form>
         : <><div class="said"><p>{a.private && !shown ? <button class="link" onClick={() => setShown(true)}>Hidden. Show it</button> : a.answer}</p>{unsure && <p class="fine">{whose(a)}</p>}</div>
           <div class="do">{unsure && <button class="small" disabled={busy} onClick={() => save(a.answer, a.private === 1)}>That's right</button>}<button class="link" aria-label={`Change: ${a.question}`} onClick={() => setChanging(true)}>Change</button></div></>}
@@ -50,7 +50,7 @@ const AUTO: Record<string, string> = { 'Full name': 'name', Email: 'email', Phon
 export function Answers() {
   const { data, error } = useData<{ answers: Answer[], missing: Missing[], resume: Resume | null }>('/api/answers'), [text, setText] = useState(''), [adding, setAdding] = useState(false), { run, busy, problem } = useAct()
   const rows = data?.answers.filter(a => `${a.question} ${a.private ? '' : a.answer}`.toLowerCase().includes(text.toLowerCase()))
-  const unsure = rows?.filter(a => a.said_by !== 'you' && a.said_by !== 'a draft you approved') ?? [], yours = rows?.filter(a => !unsure.includes(a)) ?? [], rank = (a: Answer) => basicRank(a.question)
+  const unsure = rows?.filter(a => a.said_by !== 'you' && a.said_by !== 'a draft you approved') ?? [], yours = rows?.filter(a => !unsure.includes(a) && a.about === null) ?? [], theirs = rows?.filter(a => !unsure.includes(a) && a.about !== null) ?? [], rank = (a: Answer) => basicRank(a.question)
   return (
     <main class="answers">
       <div class="head"><h1>Your answers</h1><button onClick={() => setAdding(!adding)}>Add one</button></div>
@@ -63,7 +63,8 @@ export function Answers() {
         <Group name={unsure.length === 1 ? 'Your agent filled this one in. Is it right?' : 'Your agent filled these in. Are they right?'} rows={unsure} unsure />
         <Group name="On nearly every form" rows={yours.filter(a => rank(a) < Infinity).sort((a, b) => rank(a) - rank(b))} />
         <Group name="Asked now and then" rows={yours.filter(a => rank(a) === Infinity && a.answer.length <= STORY)} />
-        <Group name="Stories and longer answers" rows={yours.filter(a => rank(a) === Infinity && a.answer.length > STORY)} /></>}
+        <Group name="Stories and longer answers" rows={yours.filter(a => rank(a) === Infinity && a.answer.length > STORY)} />
+        <Group name="Written for one company" rows={theirs} /></>}
     </main>
   )
 }

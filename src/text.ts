@@ -8,6 +8,11 @@ export const companyKey = (name: string): string => {
   return short === '' ? base.replace(/\s+/g, '') : short
 }
 
+const WHY = /\b(why|interest(s|ed)?|excit\w+|motivat\w+|resonat\w+|mission|draws?|drew|attract\w*|appeal\w*|stands? out)\b/i
+export const named = (s: string, company: string): boolean => ` ${fold(s.replace(/['’]s\b/g, ''))} `.includes(` ${fold(company)} `)
+export const aboutThem = (question: string, company: string | null = null): boolean => WHY.test(question) && (/\b(us|our|we|here|this (role|company|team|position|job|opportunity|organi[sz]ation|school|hospital|practice))\b/.test(question) || (company !== null && named(question, company)))
+export const atLength = (question: string): boolean => WHY.test(question) || question.length > 140 || /\b(describe|tell us|tell me|share an? example|walk us|in your own words|cover letter)\b/i.test(question)
+
 const STOP = new Set(['a', 'an', 'the', 'of', 'for', 'to', 'in', 'on', 'at', 'and', 'or', 'is', 'are', 'you', 'your', 'do', 'does', 'this', 'that', 'we', 'us', 'our', 'with', 'be', 'will', 'have', 'please', 'if', 'as', 'it', 'by', 'what', 'which', 'any', 'i', 'my', 'from', 'url', 'link', 'profile', 'enter', 'provide'])
 
 const SAME: [RegExp, string][] = [[/\b(front|back) end\b/g, '$1end'], [/\bfull stack\b/g, 'fullstack'], [/\bsr\b/g, 'senior'], [/\bjr\b/g, 'junior'], [/\bmgr\b/g, 'manager'], [/\beng\b/g, 'engineer']]

@@ -1,7 +1,7 @@
 import { basicAnswer, boxFor } from './basics.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { ageOf, aiLines, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, aiLines, type Ats, boardOf, fold, likeness, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, plainTitle, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -256,14 +256,15 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
 const HEARD = /\bhow did you (first )?(hear|learn|find)\b|\bwhere did you (first )?(hear|learn|find)\b/i
 const FILE = /\b(resume|cv|curriculum vitae|cover letter)\b/i
 type Match = { answer: string | null, from: string | null, sure: boolean }
-export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null })[] {
-  const saved = hunt.answers()
+export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null, company: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null })[] {
+  const saved = hunt.answersFor(company)
+  const ours = (q: FormQuestion, about: string | null) => about !== null || !aboutThem(q.question, company)
   const match = (q: FormQuestion): Match => {
     if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
     const basic = basicAnswer(q.question, saved)
-    if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: basic?.sure ?? false }
-    const best = hunt.findAnswers(q.question, 0.5, 1)[0]
-    return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
+    if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: (basic?.sure ?? false) && ours(q, basic?.from.about ?? null) }
+    const best = hunt.findAnswers(q.question, 0.5, 1, saved)[0]
+    return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 && ours(q, best.about) }
   }
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
     const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), m = file ? { answer: null, from: null, sure: false } : match(q)

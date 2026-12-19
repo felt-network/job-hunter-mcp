@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
+import { AskCard, type Done } from './ask.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
@@ -28,24 +29,6 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
   )
 }
 
-function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, onDone: (d: Done) => void }) {
-  const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
-  const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
-  const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
-  return (
-    <li class="ask">
-      <h3 id={`ask${a.id}`}>{a.question}</h3>
-      {a.said.length > 0 ? <><p>You've said since:</p><ul class="said">{a.said.map(x => <li>{x.question}: <b>{x.answer}</b></li>)}</ul><p><button disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>That covers it</button></p></> : <p>{a.why}</p>}
-      {choices && !own
-        ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}</div>
-        : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}
-      <Problem>{problem}</Problem>
-      <p class="fine">{a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button></p>
-    </li>
-  )
-}
-
-type Done = { id: number, question: string, answer: string }
 function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {
   const { run, busy, problem } = useAct()
   return <li class="done" role="status"><p>{d.question} <b>{d.answer}</b></p><button class="link" disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>

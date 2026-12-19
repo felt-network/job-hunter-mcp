@@ -8,7 +8,7 @@ import { type Answer, APPROVED_DRAFT, EVENT_KINDS, type Fit, FITS, Hunt, type Jo
 import { insights, insightsText, quietBefore } from './insights.ts'
 import { importText, readTable } from './import.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
-import { fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead } from './text.ts'
+import { aboutThem, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen } from './time.ts'
 
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, so write everything you save to them, as "you", never about them by name.
@@ -43,7 +43,7 @@ const pay = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>): 
 const FIT_NAME: Record<Fit, string> = { strong: 'strong fit', good: 'good fit', stretch: 'a stretch' }
 const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.role}`, j.stage, j.applied_at ? `applied ${sayDay(j.applied_at, zone)}` : null, pay(j), j.place, j.posted ? `posted ${j.posted.slice(0, 10)}` : null, j.fit !== null ? FIT_NAME[j.fit] : null, j.hear_by ? `they said they'd answer by ${sayDay(wallToUtc(j.hear_by, '12:00', zone), zone)}` : null].filter(Boolean).join(' · ')
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? '' : ` (${m.state})`}`
-const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
+const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id}${a.about ? `, ONLY FOR ${a.about},` : ''} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
 const listing = (l: Listing & { no?: number, known?: string | null }, zone: string, full: boolean): string => [`${l.no ? `[${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : null].filter(Boolean).join(' · '), ...(l.text && !full ? catches(l.text).map(c => `  > ${c}`) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
@@ -209,7 +209,7 @@ export function hunterServer(c: Context): McpServer {
         const form = await readForm(posting, get)
         if (form && !form.open) { verdict = 'stop'; r.reasons.push('The posting is closed. Log it as closed if it is saved.') }
         else if (form?.open) {
-          const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
+          const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
           const need = asked.filter(q => q.required && q.answer === null && !q.file)
           if (form.ai_lines.length) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(`The form has a line about AI or the applicant's own words. Read it, and if it rules you out, the person writes those answers themselves: ${form.ai_lines.map(l => `"${l}"`).join(' ')}`) }
@@ -275,7 +275,7 @@ export function hunterServer(c: Context): McpServer {
     if (a.drop !== undefined) { hunt.dropAsk(a.drop); return `Question #${a.drop} is taken back.` }
     const q = a.approve_job !== undefined ? hunt.askApproval(a.approve_job) : a.approve_reply ? hunt.askReply({ job_id: a.approve_reply.job_id, draft: a.approve_reply.draft, ...(a.approve_reply.to ? { to: a.approve_reply.to } : {}) }) : (() => {
       if (!a.question || !a.why) throw new Refusal('A question needs question and why.')
-      const known = hunt.findAnswers(a.question, 0.8, 1)[0]
+      const at = a.jobs?.[0] === undefined ? null : hunt.job(a.jobs[0]).company, known = hunt.findAnswers(a.question, 0.8, 1, hunt.answersFor(at).filter(x => x.about !== null || !aboutThem(a.question!, at)))[0]
       if (known && !a.choices) throw new Refusal(`They already answered this on ${sayDay(known.said_at, zone())}: ${answerLine(known, zone(), false)}. Not asked again.`)
       return hunt.ask({ question: a.question, why: a.why, ...(a.choices ? { choices: a.choices } : {}), ...(a.jobs ? { jobs: a.jobs } : {}) })
     })()
@@ -284,7 +284,7 @@ export function hunterServer(c: Context): McpServer {
 
   tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. op resume: their resume, whole, or with answer, save it word for word as they gave it to you, never a version you rewrote. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
     op: z.enum(['find', 'get', 'list', 'save', 'forget', 'resume']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save, and resume to save its text'), from: z.enum(['person', 'resume', 'approved_draft']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
-    id: z.number().int().optional().describe('get and forget'), answers_question: z.number().int().optional().describe('save: the number of the question on the dashboard this settles'),
+    id: z.number().int().optional().describe('get and forget'), job: z.number().int().optional().describe('save: the job it was written for, when the answer is about that company ("why us"). It is then used for that company only'), answers_question: z.number().int().optional().describe('save: the number of the question on the dashboard this settles'),
   }, {}, (a) => {
     const need = (v: unknown, n: string) => { if (v === undefined || v === '') throw new Refusal(`op ${a.op} needs ${n}.`) }
     if (a.op === 'resume') {
@@ -300,7 +300,8 @@ export function hunterServer(c: Context): McpServer {
     need(a.answer, 'answer')
     if (a.answers_question !== undefined) { hunt.answerAsk(a.answers_question, a.answer!); return `Question #${a.answers_question} is settled.` }
     need(a.question, 'question'); need(a.from, 'from')
-    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : APPROVED_DRAFT, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
+    if (a.job === undefined && aboutThem(a.question!)) throw new Refusal('That question is about one company, and the answer would go into other companies\' forms.', 'Pass job, the id of the job it was written for.')
+    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : APPROVED_DRAFT, about: a.job === undefined ? null : hunt.job(a.job).company, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
   })
 
   tool('times', 'Free times', 'For arranging to talk to someone. op find: free slots inside the person\'s interview hours, clear of their calendar and of times already promised. op hold: keep the times you are offering someone, so nothing else lands on them. op release: let them go. op list: what is promised now. Hold before you send the offer. Sending it is a reply: if agent_replies is asks, show it with ask_person, approve_reply, first.', {
@@ -469,4 +470,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.40.0'
+export const VERSION = '0.41.0'

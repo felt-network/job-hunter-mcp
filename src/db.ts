@@ -94,6 +94,8 @@ alter table meetings add column by_hand text;
 alter table jobs add column told text;
 `, `
 alter table seen add column open integer not null default 0;
+`, `
+alter table answers add column about text;
 `]
 
 export type Db = DatabaseSync
