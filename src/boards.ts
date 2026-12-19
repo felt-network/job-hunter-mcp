@@ -1,6 +1,7 @@
 import ready from '../data/starter-boards.json' with { type: 'json' }
 import { basicAnswer, boxFor } from './basics.ts'
 import { closeness } from './closest.ts'
+import { notOnResume } from './named.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import type { Hunt } from './hunt.ts'
 import { floorFor } from './rules.ts'
@@ -8,7 +9,7 @@ import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './si
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, titleAt, words } from './text.ts'
 
-export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null }
+export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[] }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
 export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limit: Limit | null, open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -312,7 +313,9 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   let of = (_: Listing): number => 0
   if (resume) {
     const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
-    of = l => close.get(l.key) ?? middle
+    const lacks = new Map([...ranked.map(r => r.l), ...out.still].map(l => [l.key, l.text ? notOnResume(resume.text, l.text) : []]))
+    for (const l of [...ranked.map(r => r.l), ...out.still]) l.lacks = lacks.get(l.key)!
+    of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length)
     out.by_resume = true
     ranked.sort((a, b) => Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
     out.still.sort((a, b) => of(b) - of(a))
