@@ -3,11 +3,11 @@ import { basicAnswer, boxFor } from './basics.ts'
 import { closeness } from './closest.ts'
 import { notOnResume } from './named.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
-import type { Hunt } from './hunt.ts'
+import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { frontDoor, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[] }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[] }
@@ -227,11 +227,14 @@ export function opened(hunt: Hunt, l: Listing): number | null {
   return (hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no').get(l.key) as { no: number }).no
 }
 export const openPostings = (hunt: Hunt): { no: number, posting_key: string }[] => hunt.db.prepare('select rowid as no, posting_key from seen where open = 1 and posting_key not in (select posting_key from jobs where posting_key is not null) order by rowid').all() as { no: number, posting_key: string }[]
-export function passOn(hunt: Hunt, which: number[] | 'rest'): number {
-  const all = openPostings(hunt).map(o => o.no), put = hunt.db.prepare('update seen set open = 0 where rowid = ?')
-  const go = which === 'rest' ? all : all.filter(n => which.includes(n))
-  for (const n of go) put.run(n)
-  return go.length
+export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: string): number {
+  const all = openPostings(hunt).map(o => o.no), at = hunt.now().toISOString(), put = hunt.db.prepare('update seen set open = 0, why = ?, passed_at = ? where rowid = ?')
+  const byLink = hunt.db.prepare('insert into seen (posting_key, first_seen, open, why, passed_at) values (?, ?, 0, ?, ?) on conflict (posting_key) do update set open = 0, why = excluded.why, passed_at = excluded.passed_at')
+  if (why.trim() === '') throw new Refusal('Say why, in a few words. It is shown to whoever looks at that posting next, so nobody decides it twice.')
+  const links = which === 'rest' ? [] : which.filter(w => typeof w === 'string'), go = which === 'rest' ? all : all.filter(n => which.includes(n))
+  for (const n of go) put.run(why.trim(), at, n)
+  for (const l of links) byLink.run(postingKey(l), at, why.trim(), at)
+  return go.length + links.length
 }
 
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
@@ -247,7 +250,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     else if (shut !== null) out.left_out[shut] = (out.left_out[shut] ?? 0) + 1
     else ranked.push({ l, rank: rank + (l.posted && ageOf(l.posted, hunt.now()).old ? 500 : 0), broader: wider })
   }
-  const forget = hunt.db.prepare('delete from seen where rowid = ?')
+  const forget = hunt.db.prepare('delete from seen where rowid = ?'), settle = hunt.db.prepare('update seen set open = 0 where rowid = ?')
   const undecided = new Map(openPostings(hunt).map(o => [o.posting_key, o.no])), isSeen = hunt.db.prepare('select 1 from seen where posting_key = ?'), jobAt = hunt.db.prepare('select id, stage from jobs where posting_key = ?'), kept = new Set((hunt.db.prepare('select posting_key from jobs where posting_key is not null').all() as { posting_key: string }[]).map(j => j.posting_key))
   await each(oldest, 8, async (b) => {
     if (Date.now() >= stop || told.has(b.ats)) { out.unread++; return }
@@ -288,7 +291,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) {
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) passOn(hunt, [no]); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
+      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
       const fit = fits(hunt, l, q)
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
@@ -307,7 +310,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     if (out.exact < FEW) take(l, rank + 1000, true)
     else { out.left_out['title'] = (out.left_out['title'] ?? 0) + 1; name(l) }
   }
-  if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) passOn(hunt, [no])
+  if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) settle.run(no)
   const showing = hunt.db.prepare('update seen set open = 1 where posting_key = ? returning rowid as no')
   const resume = hunt.resume()
   let of = (_: Listing): number => 0

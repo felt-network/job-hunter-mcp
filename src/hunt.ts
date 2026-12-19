@@ -363,6 +363,10 @@ export class Hunt {
     return r.opens ? `${company} takes ${r.most} ${r.most === 1 ? 'application' : 'applications'} from one person in ${r.days} days, for all its jobs together, and ${r.used === 1 ? 'one has' : `${r.used} have`} gone out: "${said}" The next can go on ${sayDay(r.opens, zone)}. Save this one now if it fits. today brings it up that day.`
       : `${company} takes ${r.most} applications from one person in ${r.days} days, and this would be number ${r.used + 1}: "${said}"${r.used + 1 === r.most ? ' It is the last one, so be sure it is the best job there.' : ''}`
   }
+  passedOn(key: string): string | null {
+    const p = this.one<{ why: string, passed_at: string }>('select why, passed_at from seen where posting_key = ? and open = 0 and why is not null', key)
+    return p ? `You passed on this posting on ${sayDay(p.passed_at, this.rules().time_zone)}: "${p.why}".` : null
+  }
   check(n: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour', limit?: Limit | null }): Check {
     const rules = this.rules(), reasons: string[] = []
     let verdict: Check['verdict'] = 'go'
@@ -375,6 +379,8 @@ export class Hunt {
     if (same?.applied_at) worse('stop', `Already applied to this exact posting on ${day(same.applied_at)} (job #${same.id}).`)
     else if (same?.stage === 'applied') worse('stop', `Already applied to this exact posting, on a date nobody wrote down (job #${same.id}).`)
     else if (same && (DONE_STAGES as readonly string[]).includes(same.stage)) worse('ask', `This posting was marked ${same.stage} (job #${same.id}).`)
+    const no = key && !same ? this.passedOn(key) : null
+    if (no) worse('stop', `${no} If that has changed, save the job first: that takes the pass back.`)
     if (rules.never.some(c => companyKey(c) === ck)) worse('stop', `${n.company} is on the never-apply list.`)
     const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)
