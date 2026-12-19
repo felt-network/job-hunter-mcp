@@ -16,7 +16,7 @@ import { offerOf } from './offer.ts'
 import { landOf } from './land.ts'
 import { sponsors } from './sponsor.ts'
 import { MENDED } from './copies.ts'
-import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn, goThere, leaveBy } from './text.ts'
+import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitsIn, goThere, leaveBy } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const TODAY = 'job-hunter://today'
@@ -282,7 +282,7 @@ export function hunterServer(c: Context): McpServer {
         const form = await readForm(posting, get)
         if (form && !form.open) { verdict = 'stop'; r.reasons.push('The posting is closed. Log it as closed if it is saved.') }
         else if (form?.open) {
-          if (form.limit) { r = hunt.check({ ...a, limit: form.limit }); verdict = r.verdict }
+          if (form.limits.length) { r = hunt.check({ ...a, limits: form.limits }); verdict = r.verdict }
           const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
           const need = asked.filter(q => q.required && q.answer === null && !q.file && (!q.hint || /^ASK/.test(q.hint.say)))
@@ -338,7 +338,7 @@ export function hunterServer(c: Context): McpServer {
       const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : null
       if (to_do_done !== undefined) hunt.settleTask(to_do_done, 'done', who)
       const silent = a.kind === 'applied' && !before && !a.told?.length && hunt.rules().agent_applies !== 'never'
-      const limit = a.kind === 'note' ? limitIn(a.text) : null, room = limit && hunt.room(r.job.company, limit)
+      const limits = a.kind === 'note' ? limitsIn(a.text) : [], room = limits.length ? hunt.room(r.job.company, limits) : null
       return `Logged. ${jobLine(r.job, zone())}${a.kind === 'offer' && !offerOf(r.job).pay ? '\nNOTHING SAYS WHAT THEY OFFERED. Log offer again with the pay, the first day and when they want an answer.' : ''}${a.kind === 'accepted' ? '\nSTOP APPLYING. Call today: it lists who is still expecting them.' : ''}${room ? `\nTHEIR LIMIT. ${hunt.sayRoom(r.job.company, room)}` : ''}${silent ? `\nTHEY CAN\'T SEE WHAT YOU SAID FOR THEM. If the form asked anything about them, or you wrote a letter, call save_jobs with id ${a.job_id} and told: each question and the words you put.` : ''}${a.kind === 'applied' && !before && !saysItArrived(a.text) ? '\nTHAT DOESN\'T SAY IT ARRIVED. Look at the page again. If it says they got the application, log a receipt with its words. If it doesn\'t, the form may not have gone.' : ''}${unasked ? '\nSENT WITHOUT A YES. The person approves applications first and had not approved this one. It is on their dashboard now, and you should tell them. Next time, wait for their answer.' : ''}${a.kind === 'reply' && a.needs_reply ? `\nThey are waiting. If they want to talk, use times next.${hunt.rules().agent_replies === 'asks' ? ' Then draft the reply and show it with ask_person, approve_reply.' : ''}` : ''}${a.kind === 'interviewed' && !a.asked ? '\nWhat did they ask? Find out while it is fresh, then use book with the meeting\'s id, went and asked.' : ''}${unread ? '\nThe person approves replies, and had not approved one for this job. If you wrote it yourself, tell them now what you sent.' : ''}${task ? `\ntask #${task.id} is on their dashboard${task.due ? `, due ${sayWhen(task.due, zone())}` : ' with no deadline. Find out if there is one'}. Offer to block time for it before then: times, then book.` : ''}`
     }
     const out = events.map((e) => { try { return { ok: true, line: one(e) } } catch (x) { if (x instanceof Refusal) return { ok: false, line: `NOT LOGGED, job #${e.job_id}, ${e.kind}: ${[x.message, x.next].filter(Boolean).join(' ')}` }; throw x } })
@@ -631,4 +631,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.100.0'
+export const VERSION = '0.100.1'

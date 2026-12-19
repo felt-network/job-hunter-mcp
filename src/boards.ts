@@ -10,12 +10,12 @@ import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
 import { frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[], note?: string | null }
 const under = (html: unknown): string | null => plain(String(html ?? '')).trim() || null
-export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limit: Limit | null, open: true } | { open: false }
+export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limits: Limit[], open: true } | { open: false }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 const ATS: Ats[] = ['ashby', 'greenhouse', 'workable', 'lever']
@@ -406,7 +406,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     if (d === null) return { open: false }
     const ask = [...(d.questions ?? []), ...(d.location_questions ?? [])]
     const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), note: under(q.description), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) })).concat(consents(d))
-    return { open: true, title: d.title, questions, limit: limitIn(plain(d.content ?? '')), ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
+    return { open: true, title: d.title, questions, limits: limitsIn(plain(d.content ?? '')), ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
   }
   if (p.ats === 'ashby') {
     const d = await json(get, 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'ApiJobPosting', variables: { organizationHostedJobsPageName: p.board, jobPostingId: p.id }, query: ASHBY_FORM }) })
@@ -414,7 +414,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     if (!post) return { open: false }
     const entries = post.applicationForm.sections.flatMap((s: any) => s.fieldEntries)
     const questions = entries.map((e: any): FormQuestion => ({ question: plain(e.field?.title ?? ''), note: under(e.descriptionHtml), required: e.isRequired === true, kind: String(e.field?.type ?? 'text').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), choices: (e.field?.selectableValues ?? []).map((v: any) => String(v.label)) }))
-    return { open: true, title: post.title, questions, limit: limitIn(`${plain(post.applicationLimitCalloutHtml ?? '')}\n${plain(post.descriptionHtml ?? '')}`), ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
+    return { open: true, title: post.title, questions, limits: limitsIn(`${plain(post.applicationLimitCalloutHtml ?? '')}\n${plain(post.descriptionHtml ?? '')}`), ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
   }
   return null
 }

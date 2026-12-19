@@ -247,20 +247,26 @@ export function catches(text: string): string[] {
 
 export type Limit = { most: number, days: number, line: string }
 const COUNTED = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve'.split('|'), N = `(\\d{1,3}|a|an|once|twice|${COUNTED.join('|')})`
-const HOW_MANY = [new RegExp(`\\b${N} (?:active |total |job |separate |different )*(?:applications?|roles?|positions?|jobs?|openings?)\\b`), new RegExp(`\\bapply (?:only |up to |at most |no more than )?${N}(?: times?)?\\b`)]
+const HOW_MANY = [new RegExp(`\\b${N} (?:active |total |job |separate |different )*(?:applications?|roles?|positions?|jobs?|openings?)\\b`), new RegExp(`\\bapply (?:only |up to |at most |no more than |more than )?${N}(?: times?)?\\b`)]
 const HOW_LONG = new RegExp(`\\b(?:per|within|in|every|each|over|during|for)\\b(?: (?:the|any|a|an|last|past|given|rolling|period|of|same|calendar)\\b)*(?: ${N})? (day|week|month|year|quarter)s?\\b`)
 const SPAN: Record<string, number> = { day: 1, week: 7, month: 30.5, quarter: 91, year: 365 }, worth = (w: string | undefined): number => (w === undefined || /^(an?|once)$/.test(w) ? 1 : w === 'twice' ? 2 : /^\d/.test(w) ? Number(w) : COUNTED.indexOf(w) + 1)
-export function limitIn(text: string): Limit | null {
+const SAME_JOB = /\b(?:same|this) (?:\w+ )?(?:role|job|position|posting|opening)\b/, AGAIN = '(?:re ?apply(?:ing)?|apply(?:ing)? again)'
+const NOT_AGAIN = new RegExp(`\\b(?:not|never|cannot|can t|don t|won t) (?:be (?:able|eligible|allowed) to )?${AGAIN}\\b|\\bwait\\b.* (?:before|to) (?:you )?${AGAIN}\\b|\\b${AGAIN} after\\b`), A_WHILE = new RegExp(`\\b${N} (day|week|month|year|quarter)s?\\b`)
+export function limitsIn(text: string): Limit[] {
+  const out: Limit[] = []
+  const add = (line: string, most: number, n: string | undefined, span: string) => { const days = Math.round(worth(n) * SPAN[span]!); if (most > 0 && most <= 25 && days >= 7 && days <= 731) out.push({ most, days, line: line.replace(/^[-•*]\s*/, '').slice(0, 300) }) }
   for (const raw of text.split(/\n|(?<=[.!?])\s+/)) {
+    if (!/appl(y|ic)/i.test(raw)) continue
+    const again = NOT_AGAIN.test(fold(raw)) && !SAME_JOB.test(fold(raw)) && A_WHILE.exec(fold(raw))
+    if (again) { add(raw.trim(), 1, again[1], again[2]!); continue }
     if (!/\bappl(y|ic)/i.test(raw) || !/limit|max|up to|only|no more|at most|\bcan\b|\bmay\b/i.test(raw)) continue
     const line = raw.trim(), f = fold(line)
     if (!/\b(applicants?|applications?|apply|applying)\b/.test(f) || !/\b(limit\w*|max\w*|up to|only|no more than|at most|can|may)\b/.test(f)) continue
     const many = HOW_MANY.map(re => re.exec(f)).find(Boolean), rest = many ? f.slice(many.index + many[0].length) : '', long = HOW_LONG.exec(rest)
     if (!many || !long) continue
-    const most = worth(many[1]), days = Math.round(worth(long[1]) * SPAN[long[2]!]!)
-    if (most > 0 && most <= 25 && days >= 7 && days <= 731) return { most, days, line: line.replace(/^[-•*]\s*/, '').slice(0, 300) }
+    add(line, worth(many[1]), long[1], long[2]!)
   }
-  return null
+  return out
 }
 
 export type AiRule = { line: string, stops: boolean }

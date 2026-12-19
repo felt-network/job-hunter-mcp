@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { asksWhere, matchForm } from '../src/boards.ts'
-import { aboutThem, limitIn } from '../src/text.ts'
+import { aboutThem, limitsIn } from '../src/text.ts'
 import { aHunt } from './helpers.ts'
 
 const ask = (hunt: ReturnType<typeof aHunt>['hunt'], company: string, ...questions: string[]) => matchForm(hunt, questions.map(question => ({ question, required: true, kind: 'text', choices: [] })), null, company).map(m => [m.answer, m.sure])
@@ -32,13 +32,24 @@ test('a question about one company is asked once for each', () => {
   for (const t of ['Are you authorized to work in the US?', 'Why are you leaving your job?', 'What motivates you?', 'Are you able to work from our office?', 'What are your pay expectations for this role?']) assert.ok(!aboutThem(t), t)
 })
 test('an employer\'s own limit is read in the words they use, and a sentence about something else is not one', () => {
-  const says = (line: string) => { const l = limitIn(line); return l && [l.most, l.days] }
+  const says = (line: string) => { const [l] = limitsIn(line); return l ? [l.most, l.days] : null }
   assert.deepEqual(says('- Application Limit: Candidates may submit a maximum of 3 applications within a 6-month period.'), [3, 183])
   assert.deepEqual(says('Candidates may submit up to 5 applications during any rolling 30-day period.'), [5, 30])
   assert.deepEqual(says('In order to run an efficient and fair recruiting process, we limit applicants to 2 applications across all roles per 60 days.'), [2, 60])
   assert.deepEqual(says('You can only apply to one role every 90 days.'), [1, 90])
   assert.deepEqual(says('Please apply to no more than two positions in a year.'), [2, 365])
   for (const x of ['You may hear from us within 30 days of your application.', 'You can review up to 50 applications per day.', 'Only 3 applications were chosen.', 'Applicants must have 5 years in similar roles, with 2 in the last year.', 'You will ship 3 jobs per week.', 'Apply once you have read the role.', 'External applicants are expected in our office 2 times per week, so they can settle in.']) assert.equal(says(x), null, x)
+})
+test('every limit a form lists is read, and the strictest one decides', () => {
+  const form = ['Candidates may not apply more than 2 times in any 60 day span for any job in the Application Rules Group.', 'Candidates may not re-apply to the same role within 180 days if not presented with an offer', 'Candidates may not re-apply to any role within the Application Rules group within 60 days if not presented with an offer']
+  assert.deepEqual(limitsIn(form.join('\n')).map(l => [l.most, l.days]), [[2, 60], [1, 60]])
+  for (const [x, days] of [['Please wait 6 months before applying again.', 183], ['If you applied in the last 6 months, please do not reapply.', 183], ['You are welcome to reapply after one year.', 365], ['You can\'t apply again for 90 days.', 90]] as const) assert.deepEqual(limitsIn(x).map(l => [l.most, l.days]), [[1, days]], x)
+  assert.deepEqual(limitsIn('You can send up to 3 applications in 60 days, and only one for the same role.').map(l => [l.most, l.days]), [[3, 60]])
+  for (const x of ['We limit candidates to apply for the same job no more than once every 90 days.', 'We may not reply within 30 days, so there is no need to apply again.', 'Please reapply when a role fits.']) assert.deepEqual(limitsIn(x), [], x)
+  const { hunt } = aHunt('2026-12-19T22:00:00.000Z'), sent = hunt.saveJob({ company: 'Tannhauser', role: 'Engineer', url: 'https://example.com/e' }, 'agent').job
+  hunt.log({ job_id: sent.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-12-14T13:15:00Z' })
+  const said = hunt.check({ company: 'Tannhauser', role: 'Agent Engineer', limits: limitsIn(form.join('\n')) })
+  assert.equal(said.verdict, 'stop'); assert.match(said.reasons.join(' '), /Feb 12/)
 })
 test('a limit learned when the form refused holds the next one back, says the day, and brings it up then', async () => {
   const { hunt, clock } = aHunt('2026-12-19T11:00:00.000Z'), put = (role: string) => hunt.saveJob({ company: 'Headwater', role, url: `https://example.com/${role.replace(/ /g, '-')}` }, 'agent').job
