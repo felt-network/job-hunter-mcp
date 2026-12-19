@@ -542,6 +542,9 @@ test('an ad that says to text someone: the person fills in what only they know, 
   hunt.textOpened(id, kept().words); hunt.textWent(id, 'yes')
   assert.deepEqual([hunt.job(id).stage, hunt.job(id).proof, JSON.parse(hunt.job(id).told!)], ['applied', 'You texted James', [{ question: 'Text to James', answer: 'Hi James, Dana here. Pride and Prejudice.' }]])
   assert.throws(() => hunt.textWent(id, 'yes'), /no text waiting/)
+  hunt.textUnsent(id)
+  assert.deepEqual([hunt.job(id).stage, hunt.job(id).applied_at, hunt.job(id).told, kept().opened_at, kept().words, hunt.handedOver().length], ['saved', null, null, null, 'Hi James, Dana here. Pride and Prejudice.', 1])
+  assert.throws(() => hunt.textUnsent(id), /no text here to take back/)
 })
 
 test('a posting number can\'t be taken for a saved job\'s', async () => {

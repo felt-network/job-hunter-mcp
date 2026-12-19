@@ -306,6 +306,13 @@ export class Hunt {
     this.run('update jobs set by_text = ? where id = ?', JSON.stringify({ ...t, opened_at: null }), jobId)
     return how === 'no' ? this.decide(jobId, 'Skip') : this.job(jobId)
   }
+  textUnsent(jobId: number): Job {
+    const sent = this.jobEvents(jobId).findLast(e => e.kind === 'applied')
+    if (!sent || this.job(jobId).by_text === null) throw new Refusal('There is no text here to take back.')
+    this.takeBack(sent.id, 'you')
+    this.run('update jobs set by_text = ? where id = ?', JSON.stringify({ ...JSON.parse(this.job(jobId).by_text!) as ByText, opened_at: null }), jobId)
+    return this.job(jobId)
+  }
   handOver(jobId: number, why: string, form: Told[], text?: { to: string, name: string, words: string, open_now: boolean }): Job {
     const job = this.job(jobId)
     if (job.applied_at || job.stage !== 'saved') throw new Refusal(`${job.company} is past that: it is marked ${job.stage}.`)

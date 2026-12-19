@@ -116,6 +116,7 @@ export function webServer(o: WebOptions): Server {
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional(), asked: z.string().optional(), hear_by: z.string().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
     text_opened: (b) => { const t = id.extend({ words: z.string() }).parse(b); return hunt.textOpened(t.id, t.words) },
     text_went: (b) => { const t = id.extend({ how: z.enum(['yes', 'not_yet', 'no']) }).parse(b); return hunt.textWent(t.id, t.how) },
+    text_unsent: b => hunt.textUnsent(id.parse(b).id),
     reword: (b) => { const e = z.object({ id: z.number().int(), text: z.string() }).parse(b); hunt.reword(e.id, e.text) },
     offer: (b) => { const { id: n, ...o } = id.extend({ pay: z.string(), starts: z.string(), answer_by: z.string(), rest: z.string() }).partial({ pay: true, starts: true, answer_by: true, rest: true }).parse(b); return hunt.setOffer(n, o) },
     mended_seen: () => { hunt.set(MENDED, null); return {} },

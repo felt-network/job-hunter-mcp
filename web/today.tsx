@@ -58,7 +58,7 @@ function Settled({ t, onUndo }: { t: State['tasks'][number], onUndo: () => void 
 function Passed({ j, how, onUndo }: { j: Job, how: 'sent' | 'passed', onUndo: () => void }) {
   const { run, busy, problem } = useAct(), to = j.by_text && (JSON.parse(j.by_text) as ByText).name, line = useRef<HTMLLIElement>(null)
   useEffect(() => { line.current!.scrollIntoView({ block: 'center' }) }, [])
-  return <li class="done" role="status" ref={line}><p>{how === 'sent' ? <><b>You applied to {j.company}.</b> When {to ?? 'they'} {to ? 'answers' : 'answer'}, tell your agent, or add it on <a href={`#/jobs/${j.id}`}>the job's page</a>.</> : <>{j.role}, at {j.company}. <b>Not applying</b></>}</p>{how === 'passed' && <button class="link" disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: null }).then((r) => { if (r) onUndo() }) }}>Undo</button>}<Problem>{problem}</Problem></li>
+  return <li class="done" role="status" ref={line}><p>{how === 'sent' ? <><b>You applied to {j.company}.</b> When {to ?? 'they'} {to ? 'answers' : 'answer'}, tell your agent, or add it on <a href={`#/jobs/${j.id}`}>the job's page</a>.</> : <>{j.role}, at {j.company}. <b>Not applying</b></>}</p><button class="link tall" disabled={busy} onClick={() => { void (how === 'sent' ? run('text_unsent', { id: j.id }) : run('decide', { job_id: j.id, say: null })).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>
 }
 
 function HowDidItGo({ m }: { m: State['unfinished'][number] }) {
