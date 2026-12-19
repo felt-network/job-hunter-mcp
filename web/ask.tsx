@@ -23,3 +23,7 @@ export function AskCard({ a, now, here, onDone }: { a: State['asks'][number], no
   )
 }
 
+export function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {
+  const { run, busy, problem } = useAct()
+  return <li class="done" role="status"><p>{d.question} <b>{d.answer}</b></p><button class="link" disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>
+}

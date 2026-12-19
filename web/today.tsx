@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
-import { AskCard, type Done } from './ask.tsx'
+import { Answered, AskCard, type Done } from './ask.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
@@ -27,11 +27,6 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
       <Problem>{problem}</Problem>
     </li>
   )
-}
-
-function Answered({ d, onUndo }: { d: Done, onUndo: () => void }) {
-  const { run, busy, problem } = useAct()
-  return <li class="done" role="status"><p>{d.question} <b>{d.answer}</b></p><button class="link" disabled={busy} onClick={() => { void run('reopen_ask', { id: d.id }).then((r) => { if (r) onUndo() }) }}>Undo</button><Problem>{problem}</Problem></li>
 }
 
 const dueText = (t: State['tasks'][number], now: string): string => (t.due === null ? 'They didn\'t give a deadline.' : `${t.due < now ? 'Was due' : 'Due'} ${dayWord(t.due, now).replace(/^(To|Yes)/, m => m.toLowerCase())} at ${clock(t.due)}${t.minutes ? `. About ${t.minutes >= 60 && t.minutes % 30 === 0 ? count(t.minutes / 60, 'hour') : `${t.minutes} minutes`}` : ''}.`)

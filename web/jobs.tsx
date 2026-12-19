@@ -1,4 +1,4 @@
-import { AskCard } from './ask.tsx'
+import { Answered, AskCard, type Done } from './ask.tsx'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ageOf } from '../src/text.ts'
 import { byDay, clock, count, daysSince, FIT_NAME, go, type GotTo, type HuntEvent, type Insights, type Job, load, type Meeting, monthDay, type No, payText, shortDay, since, type Stage, STAGE_NAME, type State, type Tab, timeKnown, useAct, useData, without, underFloor, type Gap } from './lib.ts'
@@ -135,17 +135,17 @@ const BY: Record<string, string> = { you: 'you', agent: 'your agent', calendar: 
 const LOGGED = new Set<string>(['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note'])
 
 export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, onClose: () => void, onOther: (id: number) => void }) {
-  const { data, error } = useData<{ job: Job, catches: string[], events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [kind, setKind] = useState('note'), [sure, setSure] = useState<number | null>(null), { run, busy, problem } = useAct()
+  const { data, error } = useData<{ job: Job, catches: string[], events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [kind, setKind] = useState('note'), [sure, setSure] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), { run, busy, problem } = useAct()
   if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
   if (!data || data.job.id !== id) return null
-  const { job: j, events, others } = data, now = s.now
+  const { job: j, events, others } = data, now = s.now, open = s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id))
   if (mode === 'book') return <NewMeeting job={j} onClose={() => setMode('read')} />
   const facts = [payText(j), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
   return (
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}{!j.applied_at && <Age j={j} now={s.now} />}</p>
       {j.hear_by && <p><b>They said you'd hear by {byDay(j.hear_by, s.now)}.</b></p>}
-      {s.asks.some(a => a.kind === 'question' && a.jobs.some(x => x.id === id)) && <ul class="waiting">{s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id)).map(a => <AskCard key={a.id} a={a} now={now} here onDone={() => {}} />)}</ul>}
+      {open.length + done.length > 0 && <ul class="waiting">{done.filter(d => !open.some(a => a.id === d.id)).map(d => <Answered key={d.id} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{open.map(a => <AskCard key={a.id} a={a} now={now} here onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}</ul>}
       <Verdict j={j} />
       <Match j={j} />
       <Told j={j} open />
