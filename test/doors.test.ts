@@ -8,14 +8,15 @@ import { after, test } from 'node:test'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { VERSION } from '../src/tools.ts'
 import { askAside, newer, portTaken, webServer } from '../src/web.ts'
-import { aHunt } from './helpers.ts'
+import { aHunt, answerWith } from './helpers.ts'
+import { boards } from '../src/boards.ts'
 
 const open: ReturnType<typeof webServer>[] = []
 after(() => { for (const s of open) { s.close(); s.closeAllConnections() } })
-async function door(token: string | null) {
+async function door(token: string | null, get?: typeof fetch) {
   const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
   writeFileSync(join(home, 'index.html'), 'page'); writeFileSync(join(home, 'starter.json'), '{"boards":[]}')
-  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, starter: join(home, 'starter.json'), port: 1, host: '127.0.0.1', token })
+  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, starter: join(home, 'starter.json'), port: 1, host: '127.0.0.1', token, ...(get && { get }) })
   open.push(s)
   await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
   const port = (s.address() as AddressInfo).port
@@ -68,6 +69,14 @@ test('a posting pasted into the dashboard is kept whole, with its pay read out o
   assert.equal((await ask('/api/do/add_job', { method: 'POST', headers: json, body: JSON.stringify({ company: 'Acme', role: 'Operator', description: words }) })).status, 200)
   const { pay_min, pay_max, pay_per, description } = hunt.job(1)
   assert.deepEqual({ pay_min, pay_max, pay_per, description }, { pay_min: 21.5, pay_max: 23.75, pay_per: 'hour', description: words })
+})
+test('adding a job by its link follows everything that employer posts', async () => {
+  const { hunt, ask } = await door(null, answerWith({ 'boards/acmeair': { jobs: [{ id: 7, title: 'HVAC Technician', absolute_url: 'https://job-boards.greenhouse.io/acmeair/jobs/7', content: '' }] } }))
+  const add = async (company: string, url: string) => (await ask('/api/do/add_job', { method: 'POST', headers: json, body: JSON.stringify({ company, role: 'HVAC Technician', url }) })).status
+  assert.equal(await add('Acme Air', 'https://job-boards.greenhouse.io/acmeair/jobs/7'), 200)
+  assert.deepEqual(boards(hunt).map(b => [b.ats, b.board]), [['greenhouse', 'acmeair']])
+  assert.equal(await add('Elsewhere', 'https://elsewhere.example/jobs/9'), 200)
+  assert.equal(boards(hunt).length, 1)
 })
 test('a dashboard steps aside for a newer copy of the same hunt, and for nothing else', async () => {
   const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)

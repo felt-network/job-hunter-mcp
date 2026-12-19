@@ -85,7 +85,7 @@ function Late({ o, s }: { o: State['owed'][number], s: State }) {
   const { run, busy, problem } = useAct()
   return (
     <li class="ask">
-      <h3>{o.person ?? 'Someone'} at {o.job.company} has been waiting {since(o.at, s.now)}.</h3>
+      <h3>{whoAt(o.person, o.job.company)} has been waiting {since(o.at, s.now)}.</h3>
       <p>{o.text}</p>
       <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('log', { job_id: o.job.id, kind: 'answered', text: 'You answered them' }) }}>I've answered</button><a class="button plain" href={`#/jobs/${o.job.id}`}>See the job</a></div>
       <Problem>{problem}</Problem>
@@ -188,10 +188,12 @@ function ByHand({ s }: { s: State }) {
   const { run, busy, problem } = useAct()
   if (s.pages_due.length + s.searches.length === 0) return null
   return (
-    <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">These sites only open for people, so your agent can't. Found something? <a href="#/jobs?add">Add it</a>.</p>
+    <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">Start with Companies. <a href="#/jobs?add">Add a job</a> you find there, and your agent looks at that employer's new ones from then on. The others only open for people.</p>
       <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem></section>
   )
 }
+
+const whoAt = (person: string | null, company: string): string => (person?.toLowerCase().includes(company.toLowerCase()) ? person : `${person ?? 'Someone'} at ${company}`)
 
 const talked = (s: State) => s.agent_seen && s.rules.titles.length > 0
 function FirstRun({ s }: { s: State }) {

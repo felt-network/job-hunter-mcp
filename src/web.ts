@@ -15,7 +15,7 @@ import { exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
 import { missingBasics } from './basics.ts'
-import { catches, readPay } from './text.ts'
+import { boardOf, catches, readPay } from './text.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
 export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
@@ -82,7 +82,7 @@ export function webServer(o: WebOptions): Server {
       rememberPosted(hunt, l)
       return { read: true, company: l.company, role: l.role, place: [l.place, l.remote ? 'remote' : null].filter(Boolean).join(', '), description: l.text ?? '', url: l.url }
     },
-    add_job: (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); return hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you') },
+    add_job: async (b) => { const j = z.object({ company: z.string(), role: z.string(), url: z.string().optional(), source: z.string().optional(), place: z.string().optional(), description: z.string().optional() }).parse(b); if (j.url && !URL.canParse(j.url)) throw new Refusal('That link isn\'t a web address.'); const pay = readPay(j.description ?? ''); const made = hunt.saveJob({ ...j, ...(pay && { pay_min: pay.min, pay_max: pay.max, pay_currency: pay.currency, pay_per: pay.per }) }, 'you'); if (j.url && boardOf(j.url)) await addBoards(hunt, [j.url], get); return made },
     settle_reply: (b) => { const r = z.object({ id: z.number().int(), how: z.enum(['answered', 'waiting', 'nothing']) }).parse(b); hunt.settleReply(r.id, r.how, 'you') },
     have_it: (b) => { const h = z.object({ job_id: z.number().int(), ask: z.string(), have: z.string().nullable() }).parse(b); return hunt.haveIt(h.job_id, h.ask, h.have) },
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },

@@ -98,6 +98,8 @@ Interviews go on with the link, your notes and a pop-up. Move or delete one on y
 
 It reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with the list of tech companies that comes with it. For Ashby and Greenhouse it reads the application form too, before your agent opens it.
 
+Don't know who's hiring near you? The dashboard has a Companies search for each job title you want, in your town. Add one job you like, and it follows everything that employer posts. We tried it for an electrician, an HVAC tech, a forklift driver and a nurse, in one city each. It found local employers for all four, but no big hospitals.
+
 Hospitals, insurers, schools, governments and most big employers use job sites that only open for people. Add their careers pages, and they come up every three days for you or your agent's own browser. LinkedIn and Indeed open with your search filled in, for you to look through.
 
 ## Your data

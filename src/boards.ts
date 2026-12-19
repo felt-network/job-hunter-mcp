@@ -62,10 +62,12 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
 }
 
 export type Search = { title: string, place: string | null, links: { site: string, url: string }[] }
+const PLENTY = 20
 export function searches(hunt: Hunt): Search[] {
   const { titles, places, remote } = hunt.rules(), far = remote === 'only', near = places.find(p => !NOT_ENGLISH_REMOTE.test(p)) ?? null, place = far ? 'remote' : near
-  if (boards(hunt).length > 0 && pages(hunt).length === 0) return []
+  if (boards(hunt).length >= PLENTY && pages(hunt).length === 0) return []
   return titles.slice(0, 3).map(title => ({ title, place, links: [
+    { site: 'Companies', url: `https://duckduckgo.com/?${new URLSearchParams({ q: `${title}${place ? ` ${place}` : ''} site:job-boards.greenhouse.io` })}` },
     { site: 'LinkedIn', url: `https://www.linkedin.com/jobs/search/?${new URLSearchParams({ keywords: title, ...(near ? { location: near } : {}), ...(far ? { f_WT: '2' } : {}), f_TPR: 'r604800' })}` },
     { site: 'Indeed', url: `https://www.indeed.com/jobs?${new URLSearchParams({ q: title, ...(place ? { l: place } : {}), fromage: '7' })}` },
   ] }))

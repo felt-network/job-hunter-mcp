@@ -174,10 +174,13 @@ test('a job keeps the day it was first posted, from the scan or from a later one
 test('someone whose employers have no readable board gets searches to open, for their titles and town', () => {
   const { hunt } = aHunt(), links = () => searches(hunt).map(q => [q.title, q.place, ...q.links.map(l => Object.fromEntries(new URL(l.url).searchParams))])
   hunt.setRules({ titles: ['Forklift Operator'], places: ['Remote', 'Memphis, TN'], remote: 'any' })
-  assert.deepEqual(links(), [['Forklift Operator', 'Memphis, TN', { keywords: 'Forklift Operator', location: 'Memphis, TN', f_TPR: 'r604800' }, { q: 'Forklift Operator', l: 'Memphis, TN', fromage: '7' }]])
+  assert.deepEqual(links(), [['Forklift Operator', 'Memphis, TN', { q: 'Forklift Operator Memphis, TN site:job-boards.greenhouse.io' }, { keywords: 'Forklift Operator', location: 'Memphis, TN', f_TPR: 'r604800' }, { q: 'Forklift Operator', l: 'Memphis, TN', fromage: '7' }]])
   hunt.setRules({ places: ['United States'], remote: 'only' })
-  assert.deepEqual(links(), [['Forklift Operator', 'remote', { keywords: 'Forklift Operator', location: 'United States', f_WT: '2', f_TPR: 'r604800' }, { q: 'Forklift Operator', l: 'remote', fromage: '7' }]])
-  hunt.db.prepare("insert into boards (ats, board, added_at) values ('ashby', 'acme', '2026-03-01')").run()
+  assert.deepEqual(links(), [['Forklift Operator', 'remote', { q: 'Forklift Operator remote site:job-boards.greenhouse.io' }, { keywords: 'Forklift Operator', location: 'United States', f_WT: '2', f_TPR: 'r604800' }, { q: 'Forklift Operator', l: 'remote', fromage: '7' }]])
+  const follow = hunt.db.prepare("insert into boards (ats, board, added_at) values ('ashby', ?, '2026-03-01')")
+  follow.run('acme')
+  assert.equal(links().length, 1)
+  for (let i = 0; i < 20; i++) follow.run(`acme${i}`)
   assert.deepEqual(links(), [])
 })
 test('Lever is asked no more than once a second', async () => {
