@@ -31,7 +31,7 @@ function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, on
   return (
     <li class="ask">
       <h3 id={`ask${a.id}`}>{a.question}</h3>
-      <p>{a.why}</p>
+      {a.said.length > 0 ? <><p>You've said since:</p><ul class="said">{a.said.map(x => <li>{x.question}: <b>{x.answer}</b></li>)}</ul><p><button disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>That covers it</button></p></> : <p>{a.why}</p>}
       {choices && !own
         ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}</div>
         : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}

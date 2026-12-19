@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { zoneDoubt } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
-import { companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn } from './text.ts'
+import { companyKey, fold, likeness, postingKey, covers, droppedOwn, nowOwn, partOf } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, wallToUtc, weekday } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -535,6 +535,7 @@ export class Hunt {
       return this.task(id)
     })
   }
+  saidSince(a: Ask): Answer[] { return a.kind === 'question' ? this.answers().filter(x => x.said_at > a.asked_at && partOf(a.question, x.question)) : [] }
   dropAsk(id: number): void { this.run('update asks set dropped_at = ? where id = ? and answered_at is null', this.stamp(), id) }
 
   answers(): Answer[] { return this.all('select * from answers order by question collate nocase') }

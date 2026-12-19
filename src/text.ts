@@ -43,6 +43,11 @@ export function covers(whole: string, part: string): boolean {
   return fold(whole) === fold(part) || (b.size > 0 && [...b].every(w => a.has(w)))
 }
 
+export function partOf(whole: string, part: string): boolean {
+  const a = new Set(words(whole)), b = [...new Set(words(part))].filter(w => !POLITE.has(w))
+  return b.length > 0 && b.filter(w => a.has(w)).length / b.length >= 0.6
+}
+
 export function likeness(a: string, b: string): number {
   const x = new Set(words(a)), y = new Set(words(b))
   if (x.size === 0 || y.size === 0) return 0
