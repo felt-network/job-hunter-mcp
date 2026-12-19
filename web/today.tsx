@@ -325,6 +325,11 @@ function GotRight({ s, row }: { s: State, row?: boolean }) {
   return row ? <Row title={ask} note={`${count(s.unsure.length, 'answer')} employers will see`}>{body}</Row> : <li class="ask"><h3>{ask}</h3>{body}</li>
 }
 
+function Mended({ s }: { s: State }) {
+  const { run, busy, problem } = useAct()
+  return <div class="ask mended" role="status"><h2>Your hunt was put back from a copy</h2><p>The file it's kept in was damaged. This is how it stood on {shortDay(s.mended!)} at {clock(s.mended!)}. Anything after that is missing, so ask your agent to read your email and fill it in. The damaged file is still in the same folder.</p><div class="row"><button disabled={busy} onClick={() => { void run('mended_seen', {}) }}>OK</button></div><Problem>{problem}</Problem></div>
+}
+
 function Stopped({ s, onDone }: { s: State, onDone: (d: Done) => void }) {
   const open = s.asks.filter(a => a.stops), mending = s.stopped.filter(a => a.answer !== null)
   return (
@@ -381,6 +386,7 @@ export function Today({ s: all }: { s: State }) {
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
       {!empty && !took && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} />)}
       {!took && <News s={s} />}
+      {s.mended && <Mended s={s} />}
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}${took || s.offered.length > 0 ? ' won' : ''}`}>

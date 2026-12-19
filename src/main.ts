@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { backup, keepCopy, restore } from './backup.ts'
+import { backup, restore } from './backup.ts'
+import { keepCopy, openHunt } from './copies.ts'
 import { CalendarSync, Vault } from './calendar/sync.ts'
-import { homeDir, openDb } from './db.ts'
+import { homeDir } from './db.ts'
 import { fillDemo } from './demo.ts'
 import { Hunt } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
@@ -43,7 +44,7 @@ export async function main(argv: string[]): Promise<void> {
   const port = Number(v.port ?? process.env.JOB_HUNTER_PORT ?? (demo ? 4748 : 4747)), host = v.host ?? process.env.JOB_HUNTER_HOST ?? '127.0.0.1', token = process.env.JOB_HUNTER_TOKEN || null
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`${v.port ?? process.env.JOB_HUNTER_PORT} is not a port.`)
   if (!isLoopback(host) && token === null) throw new Error('Answering on another address would let anyone who can reach it read your job hunt. Set JOB_HUNTER_TOKEN to a long random string first.')
-  const hunt = new Hunt(openDb(join(home, 'hunt.db'))), vault = new Vault(home), sync = new CalendarSync(hunt, vault)
+  const hunt = new Hunt(openHunt(home)), vault = new Vault(home), sync = new CalendarSync(hunt, vault)
   if (demo) fillDemo(hunt)
   else hunt.set('home', home)
 

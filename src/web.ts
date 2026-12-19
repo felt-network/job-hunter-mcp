@@ -7,7 +7,8 @@ import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { appliedAt, addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
-import { backup, keepCopy, lookInside, restore } from './backup.ts'
+import { backup, lookInside, restore } from './backup.ts'
+import { copies, copyToday, keepCopy, MENDED, readCopy } from './copies.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
 import { calendarFile } from './calendar/ics.ts'
@@ -50,12 +51,14 @@ export function webServer(o: WebOptions): Server {
   const cutoff = () => quietBefore(hunt.now(), numbers().quiet_after)
   const beat = setInterval(() => { const now = changes(); if (now !== last) { last = now; for (const r of live) r.write('data: changed\n\n') } }, 700)
   const keep = setInterval(() => { for (const r of live) r.write(': still here\n\n') }, 25_000)
-  const step = setInterval(() => { const s = sync.status(); if (s.kind === 'google' || s.kind === 'caldav' || s.read_only.length) void sync.sync() }, 5 * 60_000)
+  const copy = () => { if (o.home && !o.demo && !o.on_phone) { try { copyToday(hunt, o.home) } catch (e) { console.error(`job-hunter-mcp: today's copy could not be made. ${(e as Error).message}`) } } }
+  copy()
+  const step = setInterval(() => { copy(); const s = sync.status(); if (s.kind === 'google' || s.kind === 'caldav' || s.read_only.length) void sync.sync() }, 5 * 60_000)
 
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend(), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
       holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt),
@@ -65,7 +68,7 @@ export function webServer(o: WebOptions): Server {
   const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
-    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
+    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name), copies: o.home && !o.demo && !o.on_phone ? copies(o.home) : [] }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -103,6 +106,7 @@ export function webServer(o: WebOptions): Server {
     log: (b) => { const e = z.object({ job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string(), at: z.string().optional(), person: z.string().optional(), needs_reply: z.boolean().optional(), asked: z.string().optional(), hear_by: z.string().optional() }).parse(b); return hunt.log({ ...e, who: 'you' }) },
     reword: (b) => { const e = z.object({ id: z.number().int(), text: z.string() }).parse(b); hunt.reword(e.id, e.text) },
     offer: (b) => { const { id: n, ...o } = id.extend({ pay: z.string(), starts: z.string(), answer_by: z.string(), rest: z.string() }).partial({ pay: true, starts: true, answer_by: true, rest: true }).parse(b); return hunt.setOffer(n, o) },
+    mended_seen: () => { hunt.set(MENDED, null); return {} },
     take_back: b => hunt.takeBack(id.parse(b).id, 'you'),
     join: (b) => { const j = z.object({ id: z.number().int(), keep: z.number().int() }).parse(b); return hunt.join(j.id, j.keep, 'you') },
     remove_job: b => hunt.removeJob(id.parse(b).id),
@@ -232,7 +236,8 @@ export function webServer(o: WebOptions): Server {
     }
     if (path === '/api/restore') {
       if (req.method !== 'POST') throw new Http(405, 'Use POST.')
-      const file = await bytes(req, BACKUP, MOST_BACKUP)
+      const name = q.get('copy'), file = name === null ? await bytes(req, BACKUP, MOST_BACKUP) : o.home ? readCopy(o.home, name) : null
+      if (!file) throw new Http(404, 'That copy is gone.')
       if (q.has('look')) { send({ ...lookInside(file), here: hunt.allJobs().length }); return }
       lookInside(file)
       const was = o.home ? keepCopy(hunt, o.home) : null

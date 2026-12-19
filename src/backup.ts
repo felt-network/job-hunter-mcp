@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { type Db, inTx, openDb } from './db.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 
-const STAYS = ['home', 'feed_token', PHONE_KEY], TAKEN = 'backed_up_at'
+const STAYS = ['home', 'feed_token', 'mended', PHONE_KEY], TAKEN = 'backed_up_at'
 export type InBackup = { jobs: number, meetings: number, answers: number, taken: string | null }
 
 function inNewFolder<T>(run: (file: string) => T): T {
@@ -45,12 +45,6 @@ function opened<T>(bytes: Buffer, run: (db: Db, file: string) => T): T {
     try { return run(db, file) }
     finally { db.close() }
   })
-}
-export function keepCopy(hunt: Hunt, home: string): string | null {
-  if (hunt.allJobs().length + hunt.answers().length === 0) return null
-  const file = join(home, `before-restore-${hunt.now().toISOString().replace(/[:.]/g, '-')}.db`)
-  writeFileSync(file, backup(hunt), { mode: 0o600 })
-  return file
 }
 export const lookInside = (bytes: Buffer): InBackup => opened(bytes, inside)
 

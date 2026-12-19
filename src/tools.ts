@@ -12,6 +12,7 @@ import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { offerOf } from './offer.ts'
+import { MENDED } from './copies.ts'
 import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitIn, goThere, leaveBy } from './text.ts'
 import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
@@ -89,6 +90,8 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
   const fresh = hunt.answeredSince(ago(14)).filter(a => a.kind !== 'reply' && a.kind !== 'nudge').filter(a => a.answered_at! > ago(2) || a.jobs.some(j => j.stage === 'saved'))
+  const mended = hunt.setting(MENDED)
+  if (mended) part('THE HUNT FILE WAS DAMAGED AND PUT BACK FROM A COPY. Tell the person:', [`Everything after ${sayWhen(mended, zone)} is missing: applications sent, replies, meetings, answers. Read their mailbox from then on, ask them what else they did, and log it before anything new goes out`])
   const took = hunt.took()
   if (took) part(`THEY TOOK A JOB: #${took.job.id} ${took.job.company}. Apply to nothing, and don't scan. ${took.others.length ? 'These people are still expecting them. Offer to write each a short, warm note that they took something else, then log withdrawn, and cancel what is booked:' : 'Nobody else is waiting on them. Wish them well:'}`, took.others.length ? took.others.map(j => jobLine(j, zone)) : ['If they say they are still looking, carry on as before.'])
   else part('OFFERS THEY HAVE TO ANSWER. Help them decide: what is still missing from it, and who else could answer before then. The yes or no is theirs. Once they say, log_event accepted, or withdrawn if they turn it down:', hunt.offers().map(j => (o => `#${j.id} ${j.company}, ${j.role}: ${o.pay ?? 'PAY NOT WRITTEN DOWN'}${o.starts ? `, starting ${o.starts}` : ''}. ${o.answer_by ? `They want an answer by ${o.answer_by}` : 'NO DAY GIVEN to answer by: ask'}${o.rest ? `. ${o.rest}` : ''}`)(offerOf(j))))

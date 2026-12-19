@@ -197,11 +197,11 @@ function DataPart({ s }: { s: SetupData }) {
       if (look) { setFound({ name, text, r }); setSaid(null) } else { setFound(null); setSaid(`${count(r.made, 'job')} brought in.`) }
     } catch (e) { setSaid(null); setFound(null); setProblem((e as Error).message) }
   }
-  const [old, setOld] = useState<{ file: File, jobs: number, meetings: number, taken: string | null, here: number } | null>(null)
-  const putBack = async (file: File, look: boolean) => {
+  const [old, setOld] = useState<{ file: File | string, jobs: number, meetings: number, taken: string | null, here: number } | null>(null)
+  const putBack = async (file: File | string, look: boolean) => {
     setProblem(null)
     try {
-      const r = await send<{ jobs: number, meetings: number, taken: string | null, here: number, was: string | null }>(`/api/restore${look ? '?look' : ''}`, file)
+      const r = await send<{ jobs: number, meetings: number, taken: string | null, here: number, was: string | null }>(`/api/restore?${typeof file === 'string' ? `copy=${encodeURIComponent(file)}` : ''}${look ? '&look' : ''}`, typeof file === 'string' ? null : file)
       if (look) { setOld({ file, ...r }); setSaid(null) } else { setOld(null); setSaid(`Done. ${count(r.jobs, 'job')} and everything with them are back.${r.was ? ` What was here before is kept in ${r.was}` : ''}`) }
     } catch (e) { setSaid(null); setOld(null); setProblem((e as Error).message) }
   }
@@ -224,7 +224,8 @@ function DataPart({ s }: { s: SetupData }) {
         {r.made > 0 && <ul class="then">{(Object.keys(STAGE_NAME) as Stage[]).filter(k => r.stages[k]).map(k => <li><span>{STAGE_NAME[k]}</span><b>{r.stages[k]!.toLocaleString()}</b></li>)}</ul>}
         {sayRead(r).map(l => <p>{l}{turn && l.startsWith('I read ') && <> <button class="link" onClick={() => { void ask(found.name, found.text, true, !turn.day_first) }}>{turn.day_first ? 'No, the month comes first' : 'No, the day comes first'}</button></>}</p>)}
         <div class="row">{(r.made > 0 || r.answers > 0) && <button class="ink" onClick={() => { void ask(found.name, found.text, false, turn?.day_first) }}>{r.made ? `Bring in ${r.made === 1 ? 'it' : `all ${r.made.toLocaleString()}`}` : 'Bring in the answers'}</button>}<button onClick={() => setFound(null)}>{r.made ? 'Don\'t bring it in' : 'Close'}</button></div></div>}
-      <p><a class="button" href="/api/backup" download>Save a backup</a></p><p class="fine">One file with everything in it, for a new computer or in case this one breaks. Your calendar password isn't in it, but your resume and phone number are, so keep it somewhere private. You can also have <a href="/api/export.csv">your jobs as a spreadsheet</a>.</p>
+      {s.copies.length > 0 && <details class="copies"><summary>Go back to an earlier copy</summary><p class="fine">One is made every day and before every update. The last {s.copies.length === 1 ? 'one is' : `${s.copies.length} are`} on this computer, so if it breaks they go with it.</p><ul class="then">{s.copies.map(c => <li key={c.name}><span>{weekdayName(c.taken)}, {monthDay(c.taken)} at {clock(c.taken)}{c.why !== 'day' && <span class="mute">, {c.why === 'update' ? 'before an update' : 'before you went back'}</span>}</span><button class="link" aria-label={`Look at the copy from ${weekdayName(c.taken)} at ${clock(c.taken)}`} onClick={() => { void putBack(c.name, true) }}>Look at it</button></li>)}</ul></details>}
+      <p><a class="button" href="/api/backup" download>Save a backup</a></p><p class="fine">One file with everything in it, to keep somewhere else: for a new computer, or in case this one breaks. Your calendar password isn't in it, but your resume and phone number are, so keep it somewhere private. You can also have <a href="/api/export.csv">your jobs as a spreadsheet</a>.</p>
     </section>
   )
 }
