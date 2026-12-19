@@ -273,6 +273,22 @@ export class Hunt {
     if (open) return open
     return this.ask({ question: `Apply to ${job.company} for ${job.role}?`, why: job.fit_why ?? 'It matches what you asked for.', kind: 'apply', choices: ['Apply', 'Skip'], jobs: [jobId] })
   }
+  decide(jobId: number, say: 'Apply' | 'Skip' | null): Job {
+    const job = this.job(jobId)
+    if (job.applied_at) throw new Refusal(`The application to ${job.company} has already gone out.`)
+    if (say) { this.answerAsk(this.askApproval(jobId).id, say); return this.job(jobId) }
+    return inTx(this.db, () => {
+      this.run(`update asks set answer = null, answered_at = null, dropped_at = ? where kind = 'apply' and dropped_at is null and id in (select ask_id from ask_jobs where job_id = ?)`, this.stamp(), jobId)
+      if (job.stage === 'skipped') this.unskip(jobId)
+      return this.job(jobId)
+    })
+  }
+  private unskip(jobId: number): void {
+    const last = this.jobEvents(jobId).findLast(e => e.kind === 'skipped')
+    this.run(`update jobs set stage = 'saved' where id = ?`, jobId)
+    if (last?.who === 'you') this.run('delete from events where id = ?', last.id)
+    else this.addEvent({ job_id: jobId, at: this.stamp(), kind: 'note', text: 'You brought it back', who: 'you' })
+  }
   approvedNotSent(): Job[] {
     return this.all(`select * from jobs where stage = 'saved' and id in (select k.job_id from ask_jobs k join asks a on a.id = k.ask_id where a.kind = 'apply' and a.answer = 'Apply')`)
   }
@@ -322,10 +338,7 @@ export class Hunt {
     inTx(this.db, () => {
       this.run('update asks set answer = null, answered_at = null where id = ?', id)
       if (ask.kind === 'apply') {
-        if (ask.answer === 'Skip') for (const j of this.askJobs(id)) if (j.stage === 'skipped') {
-          this.run(`update jobs set stage = 'saved' where id = ?`, j.id)
-          this.addEvent({ job_id: j.id, at: this.stamp(), kind: 'note', text: 'You changed your mind about skipping it', who: 'you' })
-        }
+        if (ask.answer === 'Skip') for (const j of this.askJobs(id)) if (j.stage === 'skipped') this.unskip(j.id)
       }
       else if (ask.kind === 'question') this.run('delete from answers where question = ? and answer = ? and said_at >= ?', ask.question, ask.answer!, ask.answered_at!)
     })

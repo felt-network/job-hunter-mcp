@@ -19,19 +19,19 @@ function About({ tab, i, counts }: { tab: string, i: Insights, counts: State['co
 }
 
 export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, open: number | null }) {
-  const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(false)
+  const want = query.get('tab'), tab = TAB_NAMES.some(t => t[0] === want) ? want! : 'open', [text, setText] = useState(''), [typed, setTyped] = useState(''), [more, setMore] = useState<Job[]>([]), [adding, setAdding] = useState(false), [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
   useEffect(() => { const t = setTimeout(() => setText(typed), 180); return () => clearTimeout(t) }, [typed])
   const path = `/api/jobs?${new URLSearchParams(text ? { text } : { tab })}`
   const { data, error } = useData<{ rows: Job[], total: number }>(path), i = useData<Insights>('/api/insights').data
   useEffect(() => setMore([]), [path])
-  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.size ? `?${query}` : '', asked = new Set(s.asks.flatMap(a => a.jobs.map(j => j.id)))
+  const rows = [...data?.rows ?? [], ...more.filter(m => !data?.rows.some(r => r.id === m.id))], next = new Map([...s.meetings].reverse().map(m => [m.job_id, m])), tail = query.size ? `?${query}` : '', asked = new Set(s.asks.filter(a => a.kind === 'question').flatMap(a => a.jobs.map(j => j.id)))
   const group = (j: Job): typeof GROUPS[number] => (next.has(j.id) ? 'Booked' : j.stage === 'offer' ? 'Offers' : j.stage === 'saved' ? 'Worth applying to' : j.stage === 'applied' ? 'Waiting to hear' : 'Talking')
   const parts: { name: string | null, rows: Job[] }[] = tab === 'open' && !text ? GROUPS.map(name => ({ name, rows: rows.filter(j => group(j) === name) })).filter(p => p.rows.length) : [{ name: null, rows }]
   const state = (j: Job) => {
     const m = next.get(j.id)
     if (m) return <><span class="tag meet">{shortDay(m.starts)}, {clock(m.starts)}</span></>
     if (j.stage === 'applied' && j.applied_at && i && tab !== 'quiet') return <WaitBar sent={j.applied_at} now={s.now} half={i.curve.half} quiet={i.quiet_after} />
-    return <>{asked.has(j.id) ? <span class="tag you">Needs your answer</span> : (text || tab === 'ended' || j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b> : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
+    return <>{asked.has(j.id) ? <span class="tag you">Question for you</span> : (text || tab === 'ended' || j.stage === 'interviewing') && <span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span>}<span class="mute">{j.stage === 'saved' ? j.fit !== null && <b class={`fit-${j.fit}`}>{FIT_NAME[j.fit]}</b> : j.stage === 'applied' ? `sent ${monthDay(j.applied_at!)}` : `last word ${monthDay(j.last_at)}`}</span></>
   }
   return (
     <main>
@@ -40,6 +40,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
         {!text && <nav class="tabs" aria-label="Filter jobs">{TAB_NAMES.filter(([k]) => k === 'open' || s.counts[k] > 0).map(([k, name]) => <a href={k === 'open' ? '#/jobs' : `#/jobs?tab=${k}`} aria-current={tab === k ? 'page' : undefined}>{name} <span>{s.counts[k].toLocaleString()}</span></a>)}</nav>}</div>
       {i && !text && <About tab={tab} i={i} counts={s.counts} />}
       <Problem>{error}</Problem>
+      {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
       {!data ? <Loading /> : rows.length === 0 ? <p class="mute">{text ? `Nothing matches "${text}".` : tab === 'open' ? 'Nothing is open yet. Your agent adds jobs as it finds them.' : 'Nothing here.'}</p> : (
         parts.map(({ name, rows }) => <section class="jobs-part" key={name} aria-label={name ?? 'Jobs'}>{name && <h2>{name}</h2>}{name === 'Waiting to hear' && i && <About tab="waiting" i={i} counts={s.counts} />}<ul class="jobs">{rows.map(j => (
           <li key={j.id}><a href={`#/jobs/${j.id}${tail}`}>
@@ -47,13 +48,20 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
             <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}</span>
             <span class="state">{state(j)}</span>
             {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
-          </a></li>))}</ul></section>)
+          </a>{j.stage === 'saved' && !text && <Decide j={j} going={s.to_apply.includes(j.id)} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
       )}
       {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
-      {open !== null && <JobSheet id={open} now={s.now} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
+      {open !== null && <JobSheet id={open} s={s} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
       {adding && <AddJob onClose={() => setAdding(false)} />}
     </main>
   )
+}
+
+function Decide({ j, going, onSkip }: { j: Job, going: boolean, onSkip?: () => void }) {
+  const { run, busy, problem } = useAct(), say = (s: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: s }).then((r) => { if (r && s === 'Skip') onSkip?.() }) }
+  if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
+  if (going) return <><p class="decide" role="status">You said apply. Your agent sends it next time it runs. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><Problem>{problem}</Problem></>
+  return <><div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}><button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
 }
 
 function AddJob({ onClose }: { onClose: () => void }) {
@@ -66,20 +74,21 @@ const BY: Record<string, string> = { you: 'you', agent: 'your agent', calendar: 
 
 const LOGGED = new Set<string>(['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note'])
 
-export function JobSheet({ id, now, onClose, onOther }: { id: number, now: string, onClose: () => void, onOther: (id: number) => void }) {
+export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, onClose: () => void, onOther: (id: number) => void }) {
   const { data, error } = useData<{ job: Job, events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [sure, setSure] = useState<number | null>(null), { run, busy, problem } = useAct()
   if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
   if (!data || data.job.id !== id) return null
-  const { job: j, events, others } = data
+  const { job: j, events, others } = data, now = s.now
   if (mode === 'book') return <NewMeeting job={j} onClose={() => setMode('read')} />
   const facts = [payText(j), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
   return (
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}</p>
       {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
+      {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} going={s.to_apply.includes(j.id)} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>
       {mode === 'log' && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('log', { job_id: id, kind: d.kind, text: d.text }).then((r) => { if (r) setMode('read') }) }}>
-        <Pick label="What happened" name="kind" options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', 'I applied']] as [string, string][]), ['reply', 'They wrote to me'], ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone'], ...(j.applied_at ? [] : [['skipped', 'I don\'t want this one']] as [string, string][])]} />
+        <Pick label="What happened" name="kind" options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', 'I applied']] as [string, string][]), ['reply', 'They wrote to me'], ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone']]} />
         <Area label="In a line or two" name="text" required rows={2} /><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
       <h3>The story so far</h3>
       <ol class="story">{[...events].reverse().map(e => <li class={`k-${e.kind}`}><p><b>{SAY[e.kind]}</b>{e.person && `, ${e.person}`}{e.needs_reply === 1 && !e.answered_at && <span class="tag you">waiting {since(e.at, now)}</span>}</p>{e.text && !(e.kind === 'saved' && (e.text === j.fit_why || e.text === 'Saved')) && <p>{without(e.text, j.company)}</p>}<p class="fine">{shortDay(e.at)}, {clock(e.at)}, written down by {BY[e.who] ?? e.who}{LOGGED.has(e.kind) && <> <button class="link" disabled={busy} onClick={() => setSure(sure === e.id ? null : e.id)}>That's wrong</button></>}</p>{sure === e.id && <div class="row"><button class="ink" disabled={busy} onClick={() => { void run('take_back', { id: e.id }).then((r) => { if (r) setSure(null) }) }}>Remove this entry</button><button onClick={() => setSure(null)}>Keep it</button></div>}</li>)}</ol>{mode === 'read' && <Problem>{problem}</Problem>}

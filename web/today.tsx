@@ -180,7 +180,7 @@ export function Today({ s }: { s: State }) {
           <Feed s={s} />
         </>
       )}
-      {job !== null && <JobSheet id={job} now={s.now} onClose={() => setJob(null)} onOther={setJob} />}
+      {job !== null && <JobSheet id={job} s={s} onClose={() => setJob(null)} onOther={setJob} />}
       {open !== null && <MeetingSheet id={open} meetings={s.meetings} now={s.now} onClose={() => setOpen(null)} />}
     </main>
   )
