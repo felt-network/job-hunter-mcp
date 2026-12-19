@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
-import { webServer } from '../src/web.ts'
+import { VERSION } from '../src/tools.ts'
+import { askAside, newer, portTaken, webServer } from '../src/web.ts'
 import { aHunt } from './helpers.ts'
 
 const open: ReturnType<typeof webServer>[] = []
@@ -67,4 +68,16 @@ test('a posting pasted into the dashboard is kept whole, with its pay read out o
   assert.equal((await ask('/api/do/add_job', { method: 'POST', headers: json, body: JSON.stringify({ company: 'Acme', role: 'Operator', description: words }) })).status, 200)
   const { pay_min, pay_max, pay_per, description } = hunt.job(1)
   assert.deepEqual({ pay_min, pay_max, pay_per, description }, { pay_min: 21.5, pay_max: 23.75, pay_per: 'hour', description: words })
+})
+test('a dashboard steps aside for a newer copy of the same hunt, and for nothing else', async () => {
+  const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home)
+  let left = 0
+  const s = webServer({ hunt, vault, sync: new CalendarSync(hunt, vault), assets: home, starter: '', port: 1, host: '127.0.0.1', token: null, home, stepAside: () => { left++ } })
+  open.push(s); await new Promise<void>(r => s.listen(0, '127.0.0.1', r))
+  const port = (s.address() as AddressInfo).port, ask = (b: object, h = {}) => fetch(`http://127.0.0.1:${port}/api/step-aside`, { method: 'POST', headers: { ...json, ...h }, body: JSON.stringify(b) }).then(r => r.status)
+  assert.deepEqual([await ask({ version: '0.0.1', home }), await ask({ version: VERSION, home }), await ask({ version: '99.0.0', home: '/elsewhere' }), await ask({ version: '99.0.0', home }, { origin: 'https://evil.test' }), left], [409, 409, 409, 403, 0])
+  assert.equal(await ask({ version: '99.0.0', home }), 200)
+  await new Promise(r => setTimeout(r, 30)); assert.equal(left, 1)
+  assert.equal(await askAside(port, null, home), 'staying'); assert.equal(await portTaken(port), true)
+  assert.deepEqual([newer('0.10.0', '0.9.9'), newer('0.7.0', '0.7.0'), newer('0.7.1', '0.7.0'), newer('1.0.0', '0.9.0'), newer('0.9.0', '1.0.0')], [true, false, true, true, false])
 })

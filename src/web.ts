@@ -2,6 +2,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { connect } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { addBoards, boards, dropBoard, dropPage, lookedAt, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
@@ -16,7 +17,7 @@ import { changeSchema } from './rules.ts'
 import { readPay } from './text.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
-export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, get?: typeof fetch }
+export type WebOptions = { hunt: Hunt, sync: CalendarSync, vault: Vault, assets: string, starter: string, port: number, host: string, token: string | null, demo?: boolean, home?: string, stepAside?: () => void, get?: typeof fetch }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
@@ -197,6 +198,13 @@ export function webServer(o: WebOptions): Server {
       live.add(res); req.on('close', () => live.delete(res))
       return
     }
+    if (path === '/api/step-aside') {
+      const b = z.object({ version: z.string(), home: z.string() }).parse(await body(req))
+      if (!o.stepAside || b.home !== o.home || !newer(b.version, VERSION)) throw new Http(409, 'This copy is staying.')
+      res.on('finish', () => { setImmediate(o.stepAside!) })
+      send({ ok: true })
+      return
+    }
     if (path.startsWith('/api/do/')) {
       if (req.method !== 'POST') throw new Http(405, 'Use POST.')
       const run = Object.hasOwn(actions, path.slice(8)) ? actions[path.slice(8)] : undefined
@@ -241,7 +249,19 @@ export function webServer(o: WebOptions): Server {
   return server
 }
 
-export async function alreadyServing(port: number): Promise<boolean> {
-  try { const r = await fetch(`http://127.0.0.1:${port}/api/hello`, { signal: AbortSignal.timeout(1500) }); return (await r.json() as { app?: string }).app === 'job-hunter-mcp' }
-  catch { return false }
+export const newer = (a: string, b: string): boolean => { const x = a.split('.').map(Number), y = b.split('.').map(Number), i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i]! > (y[i] ?? 0) }
+export const portTaken = (port: number): Promise<boolean> => new Promise((done) => {
+  const c = connect({ port, host: '127.0.0.1' }), end = (is: boolean) => { c.destroy(); done(is) }
+  c.once('connect', () => end(true)); c.once('error', () => end(false)); c.setTimeout(1000, () => end(true))
+})
+export async function askAside(port: number, token: string | null, home: string): Promise<'stepping aside' | 'staying' | null> {
+  const at = `http://127.0.0.1:${port}`, signal = () => AbortSignal.timeout(1500)
+  try {
+    const hello = await (await fetch(`${at}/api/hello`, { signal: signal() })).json() as { app?: string, version?: string }
+    if (hello.app !== 'job-hunter-mcp') return null
+    if (!hello.version || !newer(VERSION, hello.version)) return 'staying'
+    const r = await fetch(`${at}/api/step-aside`, { method: 'POST', signal: signal(), headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ version: VERSION, home }) })
+    return r.ok ? 'stepping aside' : 'staying'
+  }
+  catch { return null }
 }

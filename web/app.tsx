@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Answers } from './answers.tsx'
 import { Calendar } from './calendar.tsx'
 import { Jobs } from './jobs.tsx'
@@ -16,6 +16,12 @@ function App() {
   const { data: s, error } = useData<State>('/api/state')
   const [path, q] = hash.replace(/^#\/?/, '').split('?') as [string, string | undefined], [page, sub] = path.split('/') as [string, string | undefined], name = PAGES.find(p => p[0] === page)?.[1]
   useEffect(() => { document.title = `${name ?? 'Not found'}, Job hunt`; if (!sub) scrollTo(0, 0) }, [page])
+  const first = useRef<string | null>(null)
+  useEffect(() => {
+    if (!s) return
+    if (first.current === null) first.current = s.version
+    else if (s.version !== first.current && !document.activeElement?.matches('input, textarea, select')) location.reload()
+  }, [s])
   if (s) useZone(s.rules.time_zone)
   const needs = s ? yoursNow(s) : 0
   return (

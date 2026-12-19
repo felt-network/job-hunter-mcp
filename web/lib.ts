@@ -21,12 +21,13 @@ export const load = async <T>(path: string): Promise<T> => read<T>(await fetch(p
 export const act = async <T = unknown>(name: string, body: unknown = {}): Promise<T> => read<T>(await fetch(`/api/do/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
 
 const listeners = new Set<() => void>()
-let link: 'on' | 'off' = 'on'
+let link: 'on' | 'off' = 'on', slip: number | undefined
+const tell = (): void => { for (const l of listeners) l() }
 export function listen(): void {
   const live = new EventSource('/api/live')
-  live.onmessage = () => { for (const l of listeners) l() }
-  live.onopen = () => { if (link === 'off') { link = 'on'; for (const l of listeners) l() } }
-  live.onerror = () => { link = 'off'; for (const l of listeners) l() }
+  live.onmessage = tell
+  live.onopen = () => { if (slip === undefined) return; clearTimeout(slip); slip = undefined; link = 'on'; tell() }
+  live.onerror = () => { slip ??= window.setTimeout(() => { link = 'off'; tell() }, 5000) }
 }
 export const connected = (): boolean => link === 'on'
 
