@@ -17,7 +17,7 @@ const open = async (path) => {
   await new Promise(r => chrome.on('close', r))
   return page
 }
-for (const [path, want] of [['', ['href="try/"', 'id="yours"']], ['try/', ['Maya', 'pretend job search', 'Ternwick', '../#yours']]]) {
+for (const [path, want] of [['', ['href="try/"', 'id="yours"', '/preview.png']], ['try/', ['Maya', 'pretend job search', 'Ternwick', '../#yours', '/preview.png']]]) {
   const page = await open(path), missing = want.filter(w => !page.includes(w))
   if (missing.length) { console.error(`/${path} opened without ${missing.join(', ')}.\n${page.slice(0, 2000)}`); process.exit(1) }
 }
