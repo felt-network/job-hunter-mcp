@@ -300,10 +300,12 @@ const AGREE = /\b(i|you) (hereby )?(certify|acknowledge|agree|confirm|consent|un
 const LATEST = /^(what is |who is |please (list|provide|enter|share) )?(your |the name of your )?(most recent|current|last|present|current or most recent|most recent or current|most recent current)( or (most recent|current|last|previous))? (employer|company|job title|title|position|role|job)( name)?( here)?$|^current company name$/
 const WORKED = /\b(employ(ed|ee|ment)|work(ed|ing)?)\b/, NOT_THEM = /\b(relati(ve|on)\w*|relationship|family|spouse|partner|refer\w*|know|anyone|years|experience|engage|authori\w+|legally|eligib\w+|sponsor\w*|willing|interview\w*|essential functions|compete|clearance|outside|government|procurement|official)\b/
 const WEIGHTY = /\b(arbitrat\w+|facial|voiceprint|biometric\w*|record(ing)?|transcrib\w+)\b/i
+const OWN = /\b(my|your) own (work|ideas|words|writing|thoughts|answers|voice)\b|\b(without|not) (the )?(use|us(e|ing)|help|assistance) ?(of )?(any )?(generative )?(ai|chatgpt)\b/i
 const NEVER = /^(no\b|none\b|never\b|not (an? )?\b|i have (not|never)\b|i am not\b|n ?a$)/
 export function hintFor(q: FormQuestion, company: string | null, resume: string | null): Hint | null {
   const asked = fold(q.question), boxes = q.choices.map(b => ({ b, f: fold(b) }))
   if (boxes.some(x => /\bhuman\b/.test(x.f)) && boxes.some(x => /\b(ai|bot|automated)\b/.test(x.f))) return { theirs: true, say: 'THIS ONE IS THEIRS. It asks whether a person or a program is filling this in, so the person answers it themselves. Never tick it for them' }
+  if (OWN.test(q.question) && (boxes.length === 1 || AGREE.test(q.question))) return { theirs: false, say: 'ASK THEM. It says the application is their own work. Tell them what you wrote or changed in it, and let them say whether to agree, tell the employer, or send it themselves' }
   if (WEIGHTY.test(q.question) && (boxes.length === 1 || AGREE.test(q.question))) return { theirs: false, say: 'ASK THEM. It gives something up: being recorded, a face or voice scan, or going to court. Show them the words first' }
   if (boxes.length === 1) return { theirs: false, say: `one box, "${boxes[0]!.b.slice(0, 80)}". Read what it agrees to, then tick it` }
   if (LATEST.test(asked)) return { theirs: false, say: 'on their resume, the job at the top' }

@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
+import { atLength } from '../src/text.ts'
 import { type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done } from './ask.tsx'
@@ -244,7 +245,7 @@ export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
   return (!sending && s.rules.agent_replies !== 'itself') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
-type About = { job: Job | null, key: string, el: ComponentChildren }
+type About = { job: Job | null, key: string, el: ComponentChildren, write?: boolean }
 const byJob = (list: About[]): About[][] => {
   const groups = new Map<number | string, About[]>()
   for (const a of list) { const k = a.job?.id ?? a.key, g = groups.get(k); if (g) g.push(a); else groups.set(k, [a]) }
@@ -277,8 +278,11 @@ export function Today({ s }: { s: State }) {
     ...s.asks.filter(a => a.kind === 'reply').map(a => ({ job: single(a), key: `a${a.id}`, el: <ReplyCard key={`a${a.id}`} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
     ...overdue(s).map(o => ({ job: o.job, key: `o${o.id}`, el: <Late key={`o${o.id}`} o={o} s={s} /> })),
     ...s.unfinished.map(m => ({ job: m.job_id === null ? null : [...s.owed.map(o => o.job), ...s.asks.flatMap(a => a.jobs), ...s.tasks.map(t => t.job)].find(j => j.id === m.job_id) ?? null, key: `m${m.id}`, el: <HowDidItGo key={`m${m.id}`} m={m} /> })),
-    ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => ({ job: single(a), key: `a${a.id}`, el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
+    ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => ({ job: single(a), key: `a${a.id}`, write: a.kind === 'question' && a.choices === null && atLength(a.question), el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
   ]
+  const groups = byJob(about), later = groups.filter(g => g.some(x => x.write) && !g.some(x => x.key.startsWith('t'))), first = groups.filter(g => !later.includes(g))
+  const group = (g: About[]) => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>
+  const taps = first.length + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null) > 0
   const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
   return (
     <main class="today" onClick={peek}>
@@ -287,7 +291,7 @@ export function Today({ s }: { s: State }) {
       {empty ? <FirstRun s={s} /> : (
         <>
           <div class={`split${main ? '' : ' calm'}`}>
-            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{byJob(about).map(g => <li class={g.length > 1 ? 'about many' : 'about'} key={g[0]!.job ? `j${g[0]!.job.id}` : g[0]!.key}>{g.length > 1 && <h2><a href={`#/jobs/${g[0]!.job!.id}`}>{g[0]!.job!.company}</a> <span>{g[0]!.job!.role}</span></h2>}<ul key="all">{g.map(x => x.el)}</ul></li>)}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
+            {main && <div class="asks">{(cards(s) > 0 || done.length + settled.length > 0) && <ul>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.map(group)}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

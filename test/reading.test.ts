@@ -367,6 +367,7 @@ test('a form question nobody should be asked gets a hint instead, and the ones t
   for (const x of ['Are you engaged in any outside employment you would continue if hired by Samsara?', 'Do you have relatives employed at Samsara?', 'Are you authorized to work for Samsara in the US?', 'Have you worked as a government official involved with Samsara?', 'Why do you want to work at Samsara?']) assert.equal(says(x, 'Yes', 'No'), null, x)
   assert.match(says('Do you consent to us recording and transcribing your interviews?', 'Yes', 'No')!, /^ASK THEM/)
   assert.match(says('Agreement to Arbitrate', 'I agree')!, /^ASK THEM/)
+  assert.match(says('I affirm that everything I submit will reflect my own work and experience.', 'Acknowledge')!, /^ASK THEM.*own work/)
   assert.deepEqual([q('Which best describes you?', 'I am an AI or automated program', 'I am a human being')?.theirs, q('Which best describes you?', 'Nurse', 'Doctor')], [true, null])
   assert.match(hintFor({ question: 'Have you ever worked at Epic?', required: true, kind: 'x', choices: ['Yes', 'No'] }, 'Epic', resume)!.say, /names Epic/)
   assert.equal(hintFor({ question: 'Have you ever worked at Epic?', required: true, kind: 'x', choices: ['Yes', 'No'] }, 'Epic', null), null)
