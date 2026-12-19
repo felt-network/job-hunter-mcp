@@ -84,7 +84,7 @@ test('the Google sign-in carries a proof key, and one without calendar access is
   await assert.rejects(finishSignIn(client, 'x', s.verifier, 'http://127.0.0.1:1/oauth/google', answerWith({ token: { access_token: 't', refresh_token: 'r', scope: 'email' } })), /without calendar access/)
 })
 test('an interview opens in Google Calendar filled in, and notes too long for a link are cut at a line', () => {
-  const m = { title: 'Acme, call & tour', starts: '2026-03-10T17:00:00.000Z', ends: '2026-03-10T17:30:00.000Z', link: 'https://x.test/a?b=1&c=2', with_whom: 'Ann', prep: 'Bring a pen', not_confirmed: null }, read = (u: string) => new URL(u).searchParams
+  const m = { title: 'Acme, call & tour', starts: '2026-03-10T17:00:00.000Z', ends: '2026-03-10T17:30:00.000Z', link: 'https://x.test/a?b=1&c=2', with_whom: 'Ann', prep: 'Bring a pen', not_confirmed: null, travel: null }, read = (u: string) => new URL(u).searchParams
   const q = read(googleLink(m))
   assert.deepEqual([q.get('text'), q.get('dates'), q.get('location'), q.get('details')], [m.title, '20260310T170000Z/20260310T173000Z', m.link, 'Join: https://x.test/a?b=1&c=2\n\nWith Ann\n\nBring a pen'])
   const long = googleLink({ ...m, prep: Array.from({ length: 900 }, (_, i) => `Line ${i}.`).join('\n') })

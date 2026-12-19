@@ -107,7 +107,7 @@ Plenty of sites can't be read, big ones on Workday among them. Those come up eve
 | **Fastmail, Nextcloud and other CalDAV** | Server address, user name, password |
 | **Any other** | Its private `.ics` link, to read only |
 
-Interviews go on with the link, your notes and a pop-up. Move one on your phone and the hunt follows within five minutes. It never changes anything on your calendar that it didn't put there.
+Interviews go on with the link, your notes and a pop-up. If you have to go there, say how long the trip is: it tells you when to leave, reminds you by then and keeps the trip free. Move one on your phone and the hunt follows within five minutes. It never changes anything on your calendar that it didn't put there.
 
 ![The calendar: interviews, held times and your own events in one week](docs/calendar.png)
 

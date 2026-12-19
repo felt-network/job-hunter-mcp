@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { atLength, isRecorded } from '../src/text.ts'
-import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
+import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where, Trip } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
 import { Hand } from './match.tsx'
@@ -388,7 +388,7 @@ export function Today({ s: all }: { s: State }) {
                 <h2 id="next">Next up</h2>
                 {next
                   ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{atTime(next)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}<Doubt m={next} />
-                      {next.link ? <Where at={next.link} /> : <p>No link yet. Your agent has been told to get one.</p>}
+                      {next.link ? <><Where at={next.link} /><Trip m={next} /></> : <p>No link yet. Your agent has been told to get one.</p>}
                       {next.prep && <details><summary>Your notes for it</summary><Prep text={next.prep} /></details>}</div>
                   : <p class="mute">Nothing is booked in the next two weeks.</p>}
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {atTime(m)}</span></li>)}</ul>}

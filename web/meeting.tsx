@@ -1,5 +1,5 @@
 import { googleLink } from '../src/calendar/link.ts'
-import { placeOf } from '../src/text.ts'
+import { goThere, leaveBy, placeOf } from '../src/text.ts'
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { clock, count, dayWord, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
@@ -13,6 +13,13 @@ export function Where({ at }: { at: string }) {
   const place = placeOf(at)
   if (place.kind === 'link') return <p><a class="button" href={at} target="_blank" rel="noreferrer">Join</a></p>
   return <p>{at}{place.kind !== 'words' && <> <a href={place.href} {...(place.kind === 'map' ? { target: '_blank', rel: 'noreferrer' } : {})}>{place.kind === 'map' ? 'Directions' : 'Call'}</a></>}</p>
+}
+
+export function Trip({ m }: { m: Meeting }) {
+  const { run, busy, problem } = useAct(), [asking, setAsking] = useState(false), leave = leaveBy(m)
+  if (!goThere(m)) return null
+  if (leave && !asking) return <p class="trip"><b>Leave by {clock(leave)}</b> to be 10 minutes early. {m.travel} minutes to get there. <button class="link" onClick={() => setAsking(true)}>Change</button></p>
+  return <form class="trip" onSubmit={(e) => { void run('change_meeting', { id: m.id, travel: Number(formData(e).travel) }).then((r) => { if (r) setAsking(false) }) }}><Field label="Minutes to get there" name="travel" type="number" min={0} max={600} defaultValue={m.travel === null ? '' : String(m.travel)} required /><button disabled={busy}>Save</button>{!leave && <p class="fine">Then this tells you when to leave.</p>}<Problem>{problem}</Problem></form>
 }
 
 export function Doubt({ m }: { m: Meeting }) {
@@ -59,6 +66,7 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id:
         {ahead && <Doubt m={m} />}
         {m.with_whom && <p>With {m.with_whom}</p>}
         {m.link && <Where at={m.link} />}
+        {ahead && <Trip m={m} />}
         {ahead && loose && <ToGoogle m={m} />}
         {ahead ? <Notes id={id} act="change_meeting" text={m.prep} /> : m.prep ? <Prep text={m.prep} /> : <p class="mute">No notes for this one yet.</p>}
         {ahead && <Practice what={`my ${m.title.split(',')[0]} interview`} />}

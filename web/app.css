@@ -134,3 +134,6 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 .held .loose, .held .notes-link { display: block; text-align: left; width: fit-content; } .held li > :first-child { white-space: normal; color: var(--ink); } .held li > :first-child > .loose { margin: 0; color: var(--mute); }
 @media (max-width: 40rem) { .ask .then li:has(.sites) { display: block; } .ask .sites { display: block; margin-top: .2rem; } .ask .sites a { margin: 0 1.2rem 0 0; } }
 .resume .row + .fine { margin-top: .7rem; max-width: 60ch; }
+form.trip { display: flex; flex-wrap: wrap; align-items: end; gap: .3rem .7rem; }
+form.trip > label, form.trip > .field { flex: 0 1 11rem; margin: 0; }
+form.trip > .fine { flex-basis: 100%; margin: 0; }

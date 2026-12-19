@@ -3,7 +3,7 @@ import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
 import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { shutsOut, stateOf } from './states.ts'
-import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn } from './text.ts'
+import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitIn, goThere } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -50,7 +50,7 @@ export const MY_CALL = 'your agent\'s call'
 export type Answer = { id: number, question: string, answer: string, said_by: string, said_at: string, private: number, about: string | null, note: string | null }
 export type Meeting = {
   id: number, uid: string, job_id: number | null, title: string, kind: string, starts: string, ends: string, link: string | null, with_whom: string | null, prep: string | null, own: string | null, asked: string | null,
-  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null, not_confirmed: string | null,
+  alerts: string, state: 'booked' | 'cancelled' | 'done' | 'missed', made_at: string, cal_state: 'none' | 'pending' | 'synced' | 'error', cal_ref: string | null, cal_error: string | null, outcome: string | null, by_hand: string | null, not_confirmed: string | null, travel: number | null,
 }
 export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released', loose: number }
 export type Busy = { cal: string, uid: string, starts: string, ends: string, title: string, all_day: number }
@@ -766,13 +766,20 @@ export class Hunt {
   private taken(from: string, to: string, not: { meeting?: number, job?: number | null } = {}): { starts: string, ends: string, gap: number, why: string }[] {
     const { gap_minutes: gap, time_zone: zone } = this.rules(), ours = new Set(this.all<{ uid: string }>('select uid from meetings').map(m => m.uid)), a = addIso(from, -1), b = addIso(to, 1)
     return [
-      ...this.meetings(a, b).filter(m => m.state === 'booked' && m.id !== not.meeting).map(m => ({ ...m, gap, why: `${m.title}, ${sayWhen(m.starts, zone)}` })),
+      ...this.meetings(a, b).filter(m => m.state === 'booked' && m.id !== not.meeting).map(m => ({ ...m, gap: Math.max(gap, m.travel ?? 0), why: `${m.title}, ${sayWhen(m.starts, zone)}` })),
       ...this.holds().filter(h => !(not.job && h.job_id === not.job)).map(h => ({ ...h, gap, why: `${sayWhen(h.starts, zone)} was offered to ${h.person}` })),
       ...this.busy(a, b).filter(x => !ours.has(x.uid) && !x.all_day).map(x => ({ ...x, gap: 0, why: `"${x.title}" on the calendar, ${sayWhen(x.starts, zone)}` })),
     ]
   }
-  clashes(starts: string, ends: string, not: { meeting?: number, job?: number | null } = {}): string[] {
-    return this.taken(starts, ends, not).filter(t => overlaps(t, starts, ends, t.gap)).map(t => t.why)
+  clashes(starts: string, ends: string, not: { meeting?: number, job?: number | null, travel?: number | null } = {}): string[] {
+    const room = (not.travel ?? 0) * 60_000, from = new Date(Date.parse(starts) - room).toISOString(), to = new Date(Date.parse(ends) + room).toISOString()
+    return this.taken(from, to, not).filter(t => overlaps(t, starts, ends, t.gap) || overlaps(t, from, to)).map(t => t.why)
+  }
+  private popUps(m: { starts: string, link: string | null, travel: number | null }): string {
+    const rules = this.rules(), zone = rules.time_zone
+    if (!goThere(m)) return JSON.stringify(rules.alerts)
+    const evening = (Date.parse(m.starts) - wallToUtc(addDays(localDate(new Date(m.starts), zone), -1), '19:00', zone).getTime()) / 60_000
+    return JSON.stringify([evening, ...(m.travel === null ? [120] : [m.travel + 40, m.travel + 10])])
   }
 
   freeTimes(q: { minutes: number, from?: string, to?: string, limit?: number }): { starts: string, ends: string }[] {
@@ -838,19 +845,19 @@ export class Hunt {
     return out
   }
 
-  book(b: { title: string, starts: string, minutes: number, who: string, job_id?: number, kind?: string, link?: string, with_whom?: string, prep?: string, not_confirmed?: string, anyway?: string }): Meeting {
+  book(b: { title: string, starts: string, minutes: number, who: string, job_id?: number, kind?: string, link?: string, travel?: number, with_whom?: string, prep?: string, not_confirmed?: string, anyway?: string }): Meeting {
     const rules = this.rules(), zone = rules.time_zone
     if (b.job_id !== undefined) this.job(b.job_id)
     const at = parseWhen(b.starts, zone), starts = at.toISOString(), ends = new Date(at.getTime() + b.minutes * 60_000).toISOString()
     const past = ends <= this.stamp()
     if (at.getTime() < this.clock().getTime() - 60 * 86_400_000) throw new Refusal(`${sayWhen(starts, zone)} is more than two months ago.`, 'If they talked, log_event interviewed with that date.')
     if (past && this.jobEvents(b.job_id ?? -1).some(e => e.kind === 'interviewed' && Math.abs(Date.parse(e.at) - at.getTime()) < 36 * 3_600_000)) throw new Refusal('An interview is already logged there around that time.', 'If nobody knows whether it happened, take that entry back first.')
-    const why = past ? [] : [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { job: b.job_id ?? null })]
+    const why = past ? [] : [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { job: b.job_id ?? null, travel: b.travel ?? null })]
     if (why.length && !b.anyway) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. Nothing was booked.`, 'If the person says yes to it anyway, book again with said set to their words.')
     const job = b.job_id === undefined || past ? null : this.job(b.job_id), prep = b.prep?.trim() || job?.notes || null, own = b.prep?.trim() ? this.ownAfter({ text: job?.notes ?? null, own: job?.own ?? null }, b.prep, b.who) : job?.own ?? null
     return inTx(this.db, () => {
-      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, own, alerts, not_confirmed, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,?,?,'booked',?,'${past ? 'none' : 'pending'}')`,
-        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, prep, own, JSON.stringify(rules.alerts), past ? null : b.not_confirmed?.trim() || null, this.stamp())
+      const id = this.run(`insert into meetings (uid, job_id, title, kind, starts, ends, link, with_whom, prep, own, alerts, not_confirmed, travel, state, made_at, cal_state) values (?,?,?,?,?,?,?,?,?,?,?,?,?,'booked',?,'${past ? 'none' : 'pending'}')`,
+        `${randomUUID()}@job-hunter-mcp`, b.job_id ?? null, b.title.trim(), b.kind ?? 'interview', starts, ends, b.link ?? null, b.with_whom ?? null, prep, own, this.popUps({ starts, link: b.link ?? null, travel: b.travel ?? null }), past ? null : b.not_confirmed?.trim() || null, b.travel ?? null, this.stamp())
       if (b.job_id !== undefined) {
         if (!past) this.run('update jobs set notes = null, own = null where id = ?', b.job_id)
         this.addEvent({ job_id: b.job_id, at: past ? starts : this.stamp(), kind: past ? 'note' : 'booked', text: `${b.title.trim()}, ${past ? `was due ${sayWhen(starts, zone)}. Nobody has said whether it happened` : sayWhen(starts, zone)}${!past && b.not_confirmed?.trim() ? `. They haven't confirmed that time: ${b.not_confirmed.trim()}` : ''}${b.anyway && why.length ? `. You were asked first, and said: "${b.anyway}"` : ''}`, who: b.who, ...(b.with_whom ? { person: b.with_whom } : {}) })
@@ -864,22 +871,23 @@ export class Hunt {
     })
   }
 
-  changeMeeting(id: number, c: { title?: string, starts?: string, minutes?: number, link?: string, with_whom?: string, prep?: string, not_confirmed?: string, anyway?: string, who: string }): Meeting {
+  changeMeeting(id: number, c: { title?: string, starts?: string, minutes?: number, link?: string, travel?: number, with_whom?: string, prep?: string, not_confirmed?: string, anyway?: string, who: string }): Meeting {
     const m = this.meeting(id), zone = this.rules().time_zone
     if (m.state === 'cancelled') throw new Refusal(`Meeting #${id} was cancelled. Book a new one.`)
     const length = new Date(m.ends).getTime() - new Date(m.starts).getTime()
     const starts = c.starts ? parseWhen(c.starts, zone).toISOString() : m.starts
     const ends = new Date(new Date(starts).getTime() + (c.minutes ? c.minutes * 60_000 : length)).toISOString()
-    const moved = starts !== m.starts || ends !== m.ends
+    const moved = starts !== m.starts || ends !== m.ends, link = c.link ?? m.link, travel = c.travel ?? (link !== m.link && !goThere({ link, travel: null }) ? null : m.travel)
+    const alerts = starts !== m.starts || link !== m.link || travel !== m.travel ? this.popUps({ starts, link, travel }) : m.alerts
     if (moved && !c.anyway) {
-      const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { meeting: id, job: m.job_id })]
+      const why = [...this.outsideHours(starts, ends), ...this.clashes(starts, ends, { meeting: id, job: m.job_id, travel })]
       if (why.length) throw new Refusal(`${sayWhen(starts, zone)} doesn't work: ${why.join('; ')}. The meeting stays at ${sayWhen(m.starts, zone)}.`, 'If the person says yes to it anyway, try again with said set to their words.')
     }
     const doubt = c.not_confirmed !== undefined ? c.not_confirmed.trim() || null : c.starts ? null : m.not_confirmed
     const own = c.prep === undefined ? m.own : this.ownAfter({ text: m.prep, own: m.own }, c.prep, c.who)
     return inTx(this.db, () => {
-      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, own = ?, not_confirmed = ?, state = 'booked', cal_state = 'pending' where id = ?`,
-        c.title ?? m.title, starts, ends, c.link ?? m.link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, own, doubt, id)
+      this.run(`update meetings set title = ?, starts = ?, ends = ?, link = ?, with_whom = ?, prep = ?, own = ?, not_confirmed = ?, travel = ?, alerts = ?, state = 'booked', cal_state = 'pending' where id = ?`,
+        c.title ?? m.title, starts, ends, link, c.with_whom ?? m.with_whom, c.prep ?? m.prep, own, doubt, travel, alerts, id)
       if (moved && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'moved', text: `${c.title ?? m.title} moved from ${sayWhen(m.starts, zone)} to ${sayWhen(starts, zone)}`, who: c.who })
       else if (m.not_confirmed && !doubt && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'note', text: `${c.title ?? m.title}: they confirmed ${sayWhen(starts, zone)}`, who: c.who })
       return this.meeting(id)

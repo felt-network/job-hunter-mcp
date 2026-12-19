@@ -297,3 +297,11 @@ export function placeOf(at: string): { kind: 'link' } | { kind: 'map' | 'phone',
   const bare = at.replace(/\s*\([^)]*\)/g, '').trim()
   return /\d/.test(bare) && (STREET.test(bare) || /\b[A-Z]{2} \d{5}\b/.test(bare)) ? { kind: 'map', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(bare)}` } : { kind: 'words' }
 }
+const THERE = /\b(in person|on ?site|office|shop|store|site|warehouse|plant|clinic|hospital|school|campus|yard|restaurant|branch|building|lobby|front desk)\b/i, AFAR = /\b(call|phone|video|zoom|teams|meet link|link|online|virtual|remote)/i
+export const goThere = (m: { link: string | null, travel: number | null }): boolean => m.travel !== null || (m.link !== null && (k => k === 'map' || (k === 'words' && !AFAR.test(m.link!) && (STREET.test(m.link!) || THERE.test(m.link!))))(placeOf(m.link).kind))
+const EARLY = 10
+export const leaveBy = (m: { starts: string, travel: number | null }): string | null => (m.travel === null ? null : new Date(Date.parse(m.starts) - (m.travel + EARLY) * 60_000).toISOString())
+export const whereLine = (m: { link: string | null, travel: number | null }): string | null => {
+  const at = m.link && `${goThere(m) ? 'Where' : placeOf(m.link).kind === 'link' ? 'Join' : 'How'}: ${m.link}`
+  return [at, m.travel === null ? null : `It takes ${m.travel} minutes to get there.`].filter(Boolean).join('\n') || null
+}
