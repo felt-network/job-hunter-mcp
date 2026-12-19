@@ -19,6 +19,8 @@ function finding(i: Insights): [string, string | null, string | null] {
   const against = (r: typeof calls[number]) => `A person wrote back on ${r.hits} of ${r.n.toLocaleString()}, against ${(all.hits - r.hits).toLocaleString()} of ${(all.n - r.n).toLocaleString()} for everything else.`
   if (best) return [`${name(best)} are working best.`, `${against(best)} Send more of those.`, best.by === 'Title' && best.label !== 'Other titles' ? best.label : null]
   if (worst) return [`${name(worst)} aren't working.`, `${against(worst)} Put the time somewhere else.`, null]
+  const lead = calls.filter(r => r.call === 'ahead').sort((a, b) => (a.more ?? 999) - (b.more ?? 999))[0]
+  if (lead) return [`${name(lead)} are ahead, but it could be luck.`, `${against(lead)}${lead.more === null ? '' : ` If that holds, about ${lead.more} more would settle it.`}`, lead.by === 'Title' && lead.label !== 'Other titles' ? lead.label : null]
   return [all.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.', null, null]
 }
 

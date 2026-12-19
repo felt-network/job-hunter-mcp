@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { importData, type ImportFile } from '../src/import.ts'
-import { insights, insightsText, outcomes, quietBefore, replyCurve } from '../src/insights.ts'
+import { insights, insightsText, outcomes, quietBefore, replyCurve, wilson } from '../src/insights.ts'
 import { aHunt } from './helpers.ts'
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString()
@@ -30,6 +30,15 @@ test('a group is called better only when luck is an unlikely reason, and small g
   importData(hunt, rows(3, () => ({ sent: 2, source: 'Fair', reply: 4 })))
   const by = Object.fromEntries(insights(hunt).rates.groups.find(g => g.by === 'Where you found it')!.rates.map(r => [r.label, r.call]))
   assert.deepEqual(by, { Referral: 'better', Board: 'worse', Fair: 'few' })
+})
+test('a lead that luck could explain is called one, with how many more would settle it', () => {
+  const { hunt } = aHunt()
+  importData(hunt, rows(400, i => ({ sent: 2, source: 'Board', ...(i % 50 === 0 ? { reply: 4 } : {}) })))
+  importData(hunt, rows(48, i => ({ sent: 2, source: 'Referral', ...(i % 12 === 0 ? { reply: 4 } : {}) })))
+  const i = insights(hunt), r = i.rates.groups.find(g => g.by === 'Where you found it')!.rates.find(x => x.label === 'Referral')!
+  assert.deepEqual([r.call, r.low > i.rates.overall.rate], ['ahead', true])
+  assert.ok(r.more! > 0 && wilson(r.rate * (r.n + r.more!), r.n + r.more!, 2.576)[0] > i.rates.overall.rate)
+  assert.match(insightsText(i), /Referral: 4 of 48 .*ahead, but it could be luck\. If that holds, about \d+ more/)
 })
 test('every application lands in exactly one place in the flow', () => {
   const { hunt } = aHunt()

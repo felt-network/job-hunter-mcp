@@ -68,18 +68,27 @@ export function Curve({ curve }: { curve: Insights['curve'] }) {
   )
 }
 
-const CALL: Record<string, string> = { better: 'Works better', worse: 'Works worse', same: 'No clear difference', few: 'Too few to tell' }
-export function Rates({ g, base }: { g: Insights['rates']['groups'][number], base: number }) {
-  const top = Math.min(1, Math.max(0.05, base * 1.5, ...g.rates.filter(r => r.call !== 'few').map(r => r.high)) * 1.05), X = (v: number) => `${Math.min(100, (v / top) * 100)}%`
+const CALL: Record<string, string> = { better: 'Works better', worse: 'Works worse', ahead: 'Ahead, could be luck', behind: 'Behind, could be luck', same: 'No clear difference', few: 'Too few to tell' }
+type Group = Insights['rates']['groups'][number]
+function Rows({ rates, base, top }: { rates: Group['rates'], base: number, top: number }) {
+  const X = (v: number) => `${Math.min(100, (v / top) * 100)}%`
+  return (
+    <ul>{rates.map(r => (
+      <li class={`c-${r.call}`}>
+        <span class="name">{r.label}</span><span class="frac"><b>{pct(r.rate)}</b> {r.hits} of {r.n.toLocaleString()}</span>
+        <span class="range" aria-hidden="true"><u style={{ left: X(base) }} />{r.call !== 'few' && <i style={{ left: X(r.low), width: `calc(${X(r.high)} - ${X(r.low)})` }} />}<b style={{ left: X(r.rate) }} /></span>
+        <span class="call">{CALL[r.call]}</span>
+      </li>))}</ul>
+  )
+}
+export function Rates({ g, base }: { g: Group, base: number }) {
+  const says = g.rates.filter(r => r.call !== 'same' && r.call !== 'few'), rest = g.rates.filter(r => !says.includes(r)), few = rest.every(r => r.call === 'few')
+  const top = Math.min(1, Math.max(0.05, base * 1.5, ...g.rates.filter(r => r.call !== 'few').map(r => r.high)) * 1.05)
   return (
     <div class="rates">
       <h3>{g.by}</h3>
-      <ul>{g.rates.map(r => (
-        <li class={`c-${r.call}`}>
-          <span class="name">{r.label}</span><span class="frac"><b>{pct(r.rate)}</b> {r.hits} of {r.n.toLocaleString()}</span>
-          <span class="range" aria-hidden="true"><u style={{ left: X(base) }} />{r.call !== 'few' && <i style={{ left: X(r.low), width: `calc(${X(r.high)} - ${X(r.low)})` }} />}<b style={{ left: X(r.rate) }} /></span>
-          <span class="call">{CALL[r.call]}</span>
-        </li>))}</ul>
+      {says.length > 0 ? <Rows rates={says} base={base} top={top} /> : <p>{few ? 'Too few of each to compare yet.' : 'No clear difference.'}</p>}
+      {rest.length > 0 && <details><summary>{says.length === 0 ? `All ${rest.length}` : `The other ${rest.length}, ${few ? 'too few to tell' : 'no clear difference'}`}</summary><Rows rates={rest} base={base} top={top} /></details>}
     </div>
   )
 }

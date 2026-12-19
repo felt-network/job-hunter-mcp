@@ -3,7 +3,7 @@ import { ageOf, fold, OLD_AFTER, titleAt } from './text.ts'
 import { addDays, localDate, weekday } from './time.ts'
 
 export type Outcome = { job: Job, sent: string, heard: string | null, forward: string | null, interview: string | null, offer: string | null, end: string | null }
-export type Rate = { label: string, n: number, hits: number, rate: number, low: number, high: number, call: 'better' | 'worse' | 'same' | 'few' }
+export type Rate = { label: string, n: number, hits: number, rate: number, low: number, high: number, call: 'better' | 'worse' | 'ahead' | 'behind' | 'same' | 'few', more: number | null }
 export type Curve = { points: { day: number, share: number }[], half: number | null, three_quarters: number | null, most: number | null, replies: number, sent: number, reach: number }
 
 const FIT_NAME: Record<Fit, string> = { strong: 'Strong fit', good: 'Good fit', stretch: 'A stretch' }
@@ -33,6 +33,11 @@ export function wilson(hits: number, n: number, z = SHOWN): [number, number] {
   const p = hits / n, d = 1 + z * z / n
   const mid = (p + z * z / (2 * n)) / d, half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
   return [Math.max(0, mid - half), Math.min(1, mid + half)]
+}
+
+export function toSettle(hits: number, n: number, base: number): number | null {
+  for (let more = 5; more <= 500; more += 5) if (wilson(hits / n * (n + more), n + more, JUDGED)[0] > base) return more
+  return null
 }
 
 const AT_RISK = 20
@@ -82,7 +87,8 @@ export function ratesBy(rows: Outcome[], now: Date, titles: string[], window: nu
   const hit = (o: Outcome) => { const at = o[measure]; return at !== null && new Date(at).getTime() - new Date(o.sent).getTime() <= window * DAY }
   const rate = (label: string, list: Outcome[], base?: number): Rate => {
     const hits = list.filter(hit).length, [low, high] = wilson(hits, list.length), [sureLow, sureHigh] = wilson(hits, list.length, JUDGED)
-    return { label, n: list.length, hits, rate: list.length ? hits / list.length : 0, low, high, call: list.length < FEW || base === undefined ? 'few' : sureLow > base ? 'better' : sureHigh < base ? 'worse' : 'same' }
+    const call = list.length < FEW || base === undefined ? 'few' : sureLow > base ? 'better' : sureHigh < base ? 'worse' : low > base ? 'ahead' : high < base ? 'behind' : 'same'
+    return { label, n: list.length, hits, rate: list.length ? hits / list.length : 0, low, high, call, more: call === 'ahead' ? toSettle(hits, list.length, base!) : null }
   }
   const overall = rate('All applications', old), base = overall.rate
   const group = (by: string, of: (j: Job) => string | null, order?: string[]) => {
@@ -173,7 +179,7 @@ export function insightsText(i: Insights): string {
     out.push(`What works, counting only applications at least ${r.window} days old, and only a person moving it forward within ${r.window} days (all: ${r.overall.hits} of ${r.overall.n}, ${pct(r.overall.rate)}):`)
     for (const g of r.groups) {
       out.push(`  ${g.by}:`)
-      for (const x of g.rates) out.push(`    ${x.label}: ${x.hits} of ${x.n} (${pct(x.rate)})${x.call === 'better' ? ', better than the rest and probably not luck' : x.call === 'worse' ? ', worse than the rest and probably not luck' : x.call === 'few' ? ', too few to judge' : ', no clear difference'}`)
+      for (const x of g.rates) out.push(`    ${x.label}: ${x.hits} of ${x.n} (${pct(x.rate)})${x.call === 'better' ? ', better than the rest and probably not luck' : x.call === 'worse' ? ', worse than the rest and probably not luck' : x.call === 'ahead' ? `, ahead, but it could be luck${x.more === null ? '' : `. If that holds, about ${x.more} more applications would settle it`}` : x.call === 'behind' ? ', behind, but it could be luck' : x.call === 'few' ? ', too few to judge' : ', no clear difference'}`)
     }
   }
   return out.join('\n')
