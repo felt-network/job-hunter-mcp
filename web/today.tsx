@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { atLength, isRecorded } from '../src/text.ts'
-import { Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
+import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
 import { Answered, AskCard, type Done, isQuick } from './ask.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -192,11 +192,6 @@ function Silent({ rows, s }: { rows: Job[], s: State }) {
   )
 }
 
-const stretches = (of: Kept[], now: string): [Kept[], string][] => {
-  const by = new Map<string, Kept[]>()
-  for (const h of of) { const k = `${clock(h.starts)} to ${clock(h.ends)}`; by.set(k, [...by.get(k) ?? [], h]) }
-  return [...by].map(([hours, l]) => { const days = l.map(h => dayWord(h.starts, now)); return [l, `any time ${days.length > 1 ? `${days.slice(0, -1).join(', ')} or ${days.at(-1)}` : days[0]}, ${hours}`] })
-}
 function Held({ s }: { s: State }) {
   const [open, setOpen] = useState<Kept[] | null>(null)
   const who = new Map<string, Kept[]>()
@@ -204,7 +199,7 @@ function Held({ s }: { s: State }) {
   if (who.size === 0) return null
   return (
     <section aria-labelledby="held"><h2 id="held">Times offered, not booked yet</h2><p class="fine">Your agent books it when they write back. If they told you another way, press the time.</p>
-      <ul class="then held">{[...who].map(([k, all]) => { const exact = all.filter(h => !h.loose), loose = stretches(all.filter(h => h.loose), s.now); return (
+      <ul class="then held">{[...who].map(([k, all]) => { const exact = all.filter(h => !h.loose), loose = anyTime(all.filter(h => h.loose), s.now); return (
         <li key={k}><span>{k}{[...s.to_send, ...s.owed].some(a => a.job.id === all[0]!.job_id) && <span class="mute">, not sent yet</span>}{loose.map(([l, words]) => <button class="link loose" key={l[0]!.id} onClick={() => setOpen(l)}>{exact.length ? `or ${words}` : `A${words.slice(1)}`}</button>)}{all.some(h => h.notes) && <a class="notes-link" href={`#/jobs/${all[0]!.job_id}`}>Your notes</a>}</span>
           {exact.length > 0 && <span>{exact.map(h => <button class="link" key={h.id} onClick={() => setOpen([h])}>{dayWord(h.starts, s.now)} {clock(h.starts)}</button>)}</span>}
         </li>) })}</ul>

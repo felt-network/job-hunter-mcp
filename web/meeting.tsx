@@ -2,7 +2,7 @@ import { googleLink } from '../src/calendar/link.ts'
 import { placeOf } from '../src/text.ts'
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
-import { clock, count, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
+import { clock, count, dayWord, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
 import { type Bit, type Block, readNotes } from './notes.ts'
 import { Area, Copy, Field, filled, formData, Pick, Problem, Sheet } from './ui.tsx'
@@ -102,6 +102,11 @@ export function NewMeeting({ onClose, job, kept }: { onClose: () => void, job?: 
       </form>
     </Sheet>
   )
+}
+export const anyTime = (of: Kept[], now: string): [Kept[], string][] => {
+  const by = new Map<string, Kept[]>()
+  for (const h of of) { const k = `${clock(h.starts)} to ${clock(h.ends)}`; by.set(k, [...by.get(k) ?? [], h]) }
+  return [...by].map(([hours, l]) => { const days = l.map(h => dayWord(h.starts, now)); return [l, `any time ${days.length > 1 ? `${days.slice(0, -1).join(', ')} or ${days.at(-1)}` : days[0]}, ${hours}`] })
 }
 export function KeptFree({ of, onClose }: { of: Kept[], onClose: () => void }) {
   const { run, busy, problem } = useAct(), [picked, setPicked] = useState(false), h = of[0]!, loose = h.loose === 1
