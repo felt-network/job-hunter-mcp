@@ -328,6 +328,13 @@ export class Hunt {
     const j = this.sentTo(company).find(j => likeness(j.role, role) >= 0.8)
     return j ? `looks like job #${j.id}, ${j.role}, already sent` : null
   }
+  whoIsHere(names: string[]): { name: string, jobs: Job[], close: Job[] }[] {
+    const all = this.all<Job>('select * from jobs order by applied_at'), words = (s: string) => ` ${fold(s)} `
+    return [...new Map(names.filter(n => n.trim()).map(n => [companyKey(n), n.trim()])).entries()].map(([key, name]) => {
+      const jobs = all.filter(j => j.company_key === key)
+      return { name, jobs, close: jobs.length ? [] : all.filter(j => words(j.company).includes(words(name)) || words(name).includes(words(j.company))) }
+    })
+  }
   check(n: { company: string, role?: string, url?: string, pay_max?: number, pay_per?: 'year' | 'hour' }): Check {
     const rules = this.rules(), reasons: string[] = []
     let verdict: Check['verdict'] = 'go'

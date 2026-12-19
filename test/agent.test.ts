@@ -324,3 +324,19 @@ test('an entry with the wrong words can be put right without losing its day', as
   assert.deepEqual([hunt.job(id).proof, hunt.job(id).stage, hunt.jobEvents(id).filter(e => e.kind === 'note').length], ['Thank you for applying.', 'applied', 0])
   assert.throws(() => hunt.reword(event, '  '), /what it should read/); assert.throws(() => hunt.reword(9999, 'x'), /no entry/)
 })
+test('every employer that wrote is checked against the hunt at once', async () => {
+  const { hunt, say } = await anAgent(), sent = (company: string, role: string) => { const { id } = hunt.saveJob({ company, role }, 'agent').job; hunt.log({ job_id: id, kind: 'applied', text: 'Thanks for applying', who: 'agent' }); return id }
+  sent('Fernhill, Inc.', 'Cook'); sent('Pepper Auditors', 'Clerk'); hunt.saveJob({ company: 'Oakline', role: 'Driver' }, 'agent')
+  const { text } = await say('find_jobs', { companies: ['Fernhill', 'fernhill inc', 'Pepper', 'Oakline', 'Birchway', ' '] }), [gone, close, unsent, here] = text.split('\n\n')
+  assert.match(gone!, /^NOT HERE, 1\.[^\n]*\n- Birchway$/)
+  assert.match(close!, /\n- Pepper: #\d+ Pepper Auditors, Clerk$/)
+  assert.match(unsent!, /SENT:\n- #\d+ Oakline, Driver$/)
+  assert.match(here!, /^HERE, 1\.[^\n]*\n- #\d+ Fernhill, Inc\., Cook, [^\n]+$/)
+  assert.match((await say('find_jobs', { companies: ['Fernhill'] })).text, /^Every company on the list is here/)
+})
+test('a job they were turned down for can be saved again, and says so', async () => {
+  const { hunt, say } = await anAgent(), { id } = hunt.saveJob({ company: 'Fernhill', role: 'Cook' }, 'agent').job
+  hunt.log({ job_id: id, kind: 'applied', text: 'Thanks for applying', who: 'agent' }); hunt.log({ job_id: id, kind: 'rejected', text: 'No', who: 'agent' })
+  assert.match((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Cook' }] })).text, new RegExp(`^- saved [\\s\\S]*MAY BE HERE TWICE\\. It looks like job #${id}, Cook, already sent`))
+  assert.doesNotMatch((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Baker' }] })).text, /TWICE/)
+})

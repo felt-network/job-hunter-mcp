@@ -66,7 +66,7 @@ export function todayText(c: Context): string {
   part('THE PERSON APPROVED THESE REPLIES. Send each one now, word for word, then log_event answered. If they changed the times in it, hold the new ones first. If you can\'t send as them, tell them, and set agent_replies to never: you write, they send, and these go back on their dashboard:', send.map(r => `#${r.job.id} ${r.job.company}, to ${r.to_whom}: "${r.answer}"`))
   part(`PEOPLE WAITING FOR AN ANSWER, longest first. ${rules.agent_replies === 'itself' ? 'Answer today' : `Draft each reply today and put it to the person with ask_person, approve_reply${rules.agent_replies === 'never' ? '. They send it' : ''}`}:`, hunt.owedReplies().filter(e => !sending.has(e.job.id)).map(e => `${drafts.has(e.job.id) ? `(your draft is on their dashboard, question #${drafts.get(e.job.id)}) ` : ''}#${e.job.id} ${e.job.company}: ${e.person ?? 'someone'} wrote ${sayWhen(e.at, zone)}. Their words: "${clip(e.text, 240)}"`))
   const read = hunt.mailRead(), first = insights(hunt).first_sent
-  if (first && (read === null || read < ago(0.8))) part('READ THEIR MAILBOX, before anything new goes out. Every reply, invitation, rejection and "we got your application" that is missing here makes the rest wrong:', [`Go through all mail since ${sayDay(read ?? first, zone)}${read ? '' : ', when the first application went out. It has never been read'}. Look at every message from an employer or a job site, not only the names you expect. A rejection often comes from a no-reply address under "Thank you for your interest"`, 'Log everything that is missing with one log_event, with mailbox_read true, even if you find nothing', 'If you can\'t open their mailbox, ask them to paste what came'])
+  if (first && (read === null || read < ago(0.8))) part('READ THEIR MAILBOX, before anything new goes out. Every reply, invitation, rejection and "we got your application" that is missing here makes the rest wrong:', [`Go through all mail since ${sayDay(read ?? first, zone)}${read ? '' : ', when the first application went out. It has never been read'}. Look at every message from an employer or a job site, not only the names you expect. A rejection often comes from a no-reply address under "Thank you for your interest"`, 'Give find_jobs the name of every employer that wrote, as companies. It says which ones have no application here', 'Log everything that is missing with one log_event, with mailbox_read true, even if you find nothing', 'If you can\'t open their mailbox, ask them to paste what came'])
   part('ONLY THE PERSON CAN DO THESE, soonest deadline first. Remind them, and offer to block time for it before then with times and book. Once it\'s done, log_event a note with to_do_done:', hunt.openTasks().map(t => `task #${t.id} for #${t.job.id} ${t.job.company}: ${t.what}. ${t.due ? `${t.due < now.toISOString() ? 'WAS DUE' : 'Due'} ${sayWhen(t.due, zone)}` : 'No deadline given'}${t.minutes ? `, about ${t.minutes} minutes` : ''}${t.link ? `, ${t.link}` : ''}${t.notes ? '' : `. NO NOTES YET: if it's an interview, a test or a take-home, call book with task ${t.id} alone to get what to write them from`}`))
   part(`THE PERSON WANTS THESE PEOPLE NUDGED, once each. They went silent mid-conversation. Two or three plain lines that pick up where it stopped and ask one thing that's easy to answer. ${rules.agent_replies === 'itself' ? 'Send it, then log_event follow_up' : 'Put it to the person with ask_person, approve_reply'}:`, hunt.toNudge().map(n => `#${n.job.id} ${n.job.company}, ${n.job.role}: last word ${sayDay(n.job.last_at, zone)}${n.person ? `, with ${n.person}` : ''}. find_jobs with the id has what was said`))
   part('THEY SAID THEY\'D ANSWER BY NOW, AND NOTHING IS LOGGED. Look in the mailbox first. If nothing came, tell the person and offer to write one short, friendly note that asks where things stand. They can also press Nudge on the dashboard:', hunt.brokenWord().map(b => `${jobLine(b.job, zone)}${b.person ? `, with ${b.person}` : ''}`))
@@ -139,7 +139,8 @@ export function hunterServer(c: Context): McpServer {
 
   tool('today', 'Today', 'Where the hunt stands and what to do next, most urgent first: people waiting for an answer, what the person just decided, interviews coming up, times promised to people, applications that may not have arrived. Call it at the start of every session and after a long gap.', {}, { readOnlyHint: true }, () => todayText(c))
 
-  tool('find_jobs', 'Find jobs', 'Look up jobs in the hunt by company, role, or anything written in their history, a person\'s name for example. With id, the whole story of one job: the posting, every event and every meeting. Look here before you answer an email about a job.', {
+  tool('find_jobs', 'Find jobs', 'Look up jobs in the hunt by company, role, or anything written in their history, a person\'s name for example. With id, the whole story of one job: the posting, every event and every meeting. Look here before you answer an email about a job. With companies, it says which of them have no application here: use it after reading a mailbox or an old list.', {
+    companies: z.array(z.string()).max(500).optional().describe('Every employer that wrote to them, or that is on an old list, by name. It answers for all of them at once'),
     id: z.number().int().optional().describe('One job, in full'), text: z.string().optional().describe('Company, role, person or any words from the history'), stage: z.enum(STAGES).optional(), open: z.boolean().optional().describe('true leaves out the finished ones'),
     limit: z.number().int().min(1).max(200).optional().describe('25 if left out'), offset: z.number().int().min(0).optional(),
   }, { readOnlyHint: true }, (a) => {
@@ -149,6 +150,16 @@ export function hunterServer(c: Context): McpServer {
         `History:\n${list(hunt.jobEvents(j.id).map(e => `entry #${e.id}, ${sayWhen(e.at, z0)}, ${e.kind}${e.person ? ` (${e.person})` : ''}: ${e.text}${e.needs_reply && !e.answered_at ? ' [WAITING FOR AN ANSWER]' : ''}`), 'nothing yet')}`,
         hunt.jobMeetings(j.id).length ? `Meetings:\n${list(hunt.jobMeetings(j.id).map(m => `${meetingLine(m, z0)}${m.link ? `, ${m.link}` : ''}${m.outcome ? `. ${m.outcome}` : ''}${m.asked ? `. They asked: ${m.asked}` : ''}`), '')}` : null,
         j.description ? theirs(j.description) : null].filter(Boolean).join('\n\n')
+    }
+    if (a.companies) {
+      const all = hunt.whoIsHere(a.companies), name = (j: Job) => `#${j.id} ${j.company}, ${j.role}`, sent = (j: Job) => j.applied_at !== null || j.stage === 'applied'
+      const gone = all.filter(c => !c.jobs.length && !c.close.length), close = all.filter(c => c.close.length), unsent = all.filter(c => c.jobs.length && !c.jobs.some(sent)), here = all.filter(c => c.jobs.some(sent))
+      return [
+        gone.length ? `NOT HERE, ${gone.length}. If they applied, save each one, then log applied with the day it went out:\n${list(gone.map(c => c.name), '')}` : 'Every company on the list is here.',
+        close.length ? `NOT HERE BY THAT NAME. Could be the same company:\n${list(close.map(c => `${c.name}: ${c.close.slice(0, 3).map(name).join('; ')}`), '')}` : null,
+        unsent.length ? `HERE, BUT NOTHING WAS LOGGED AS SENT:\n${list(unsent.map(c => c.jobs.map(name).join('; ')), '')}` : null,
+        here.length ? `HERE, ${here.length}. If one wrote about a role you don't see, that application is missing too:\n${list(here.map(c => c.jobs.filter(sent).map(j => `${name(j)}${j.applied_at ? `, ${sayDay(j.applied_at, zone())}` : ''}`).join('; ')), '')}` : null,
+      ].filter(Boolean).join('\n\n')
     }
     const r = hunt.jobs({ ...a, limit: a.limit ?? 25 })
     const more = r.total - r.rows.length - (a.offset ?? 0)
@@ -188,8 +199,8 @@ export function hunterServer(c: Context): McpServer {
       if (id !== undefined) { if (told) hunt.toldThem(id, told); const changed = Object.keys(j).length ? hunt.changeJob(id, j) : hunt.job(id); return { j: changed, line: `changed ${jobLine(changed, zone())}${low(changed)}` } }
       if (!j.company || !j.role) throw new Refusal('A new job needs a company and a role.')
       const text = j.description ?? (j.url ? textRead(postingKey(j.url)) : undefined)
-      const r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
-      return { j: r.job, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${low(r.job)}` }
+      const before = hunt.twin(j.company, j.role), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
+      return { j: r.job, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, log_event skipped on #${r.job.id}.` : ''}${low(r.job)}` }
     })
     await Promise.all(lines.filter(x => !x.j.description && x.j.url && postingOf(x.j.url)).map(async (x) => {
       const l = await readPosting(get, x.j.url!).catch(() => null)
