@@ -86,7 +86,11 @@ Interviews go on with the link, your notes and a pop-up. Move or delete one on y
 
 ## Finding jobs
 
-`scan_boards` reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with the list of tech companies that comes with it. For LinkedIn, Indeed and the rest, your agent uses its own browser or search, and saves what it finds here.
+`scan_boards` reads companies' own job pages on Ashby, Greenhouse, Lever and Workable, keeps what fits your rules, and shows each posting once. Name the companies you care about, or start with the list of tech companies that comes with it.
+
+Hospitals, insurers, schools, governments and most big employers use job sites that only open for people. Add their careers pages too. They come up every three days for your agent to open in its own browser, or for you to look at yourself.
+
+For LinkedIn, Indeed and the rest, your agent uses its own browser or search, and saves what it finds here.
 
 For Ashby and Greenhouse postings it also reads the application form before your agent opens it: which questions you've already answered, which ones need you, and any line that says not to use AI.
 

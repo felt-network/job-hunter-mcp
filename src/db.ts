@@ -6,7 +6,7 @@ import { sameHours } from './rules.ts'
 
 export const homeDir = (): string => process.env.JOB_HUNTER_HOME ?? join(homedir(), '.job-hunter')
 
-const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [`
+export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [`
 create table jobs (
   id integer primary key, company text not null, company_key text not null, role text not null, url text, posting_key text,
   source text, place text, remote integer, pay_min integer, pay_max integer, pay_currency text, pay_per text,
@@ -57,6 +57,8 @@ alter table jobs rename column fit to score;
 alter table jobs add column fit text;
 update jobs set fit = case when score >= 85 then 'strong' when score >= 70 then 'good' else 'stretch' end where score is not null;
 alter table jobs drop column score;
+`, `
+create table pages (id integer primary key, company text not null, url text not null unique, added_at text not null, looked_at text) strict;
 `]
 
 export type Db = DatabaseSync

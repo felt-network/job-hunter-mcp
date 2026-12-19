@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
 import { openDb } from '../src/db.ts'
 import { fillDemo } from '../src/demo.ts'
 import { Hunt } from '../src/hunt.ts'
+import { firstRules } from '../src/rules.ts'
 import { localTime, parseWhen, wallToUtc } from '../src/time.ts'
-import { aHunt, ZONE } from './helpers.ts'
+import { aHunt, anOldFile, ZONE } from './helpers.ts'
 
 test('a clock time becomes the right moment on both sides of the clocks changing', () => {
   assert.equal(wallToUtc('2026-03-07', '10:00', ZONE).toISOString(), '2026-03-07T17:00:00.000Z')
@@ -56,9 +54,8 @@ test('a day with shorter hours keeps its afternoon, and the other days keep thei
   assert.throws(() => hunt.holdTimes({ person: 'Ana', slots: [{ starts: '2026-03-11T13:30', minutes: 30 }] }), /done on a Wednesday/)
 })
 test('hours saved before each day had its own carry over', () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'jh-')), 'hunt.db'), old = openDb(path), { hours: _, ...rules } = new Hunt(old).setRules({ name: 'Sam', days_off: ['2026-12-25'] })
-  old.prepare('update settings set value = ? where key = ?').run(JSON.stringify({ ...rules, meet_from: '11:00', meet_until: '15:00', meet_days: [2, 6] }), 'rules')
-  old.exec('pragma user_version = 2'); old.close()
+  const { hours: _, ...rules } = firstRules(ZONE)
+  const path = anOldFile(2, (db) => { db.prepare('insert into settings values (?, ?)').run('rules', JSON.stringify({ ...rules, name: 'Sam', days_off: ['2026-12-25'], meet_from: '11:00', meet_until: '15:00', meet_days: [2, 6] })) })
   const db = openDb(path), now = new Hunt(db).rules()
   assert.deepEqual(now.hours, { sun: null, mon: null, tue: { from: '11:00', until: '15:00' }, wed: null, thu: null, fri: null, sat: { from: '11:00', until: '15:00' } })
   assert.deepEqual([now.name, now.days_off], ['Sam', ['2026-12-25']])

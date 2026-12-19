@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, fits, readForm, scan } from '../src/boards.ts'
+import { addBoards, fits, lookedAt, pages, pagesDue, readForm, readPosting, scan } from '../src/boards.ts'
 import { importText, parseCsv, readTable, exportJson, importData } from '../src/import.ts'
 import { aiLines, boardOf, companyKey, plain, postingKey, readPay, titleAt } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
@@ -96,4 +96,22 @@ test('a fit has to come with its reason, and old scores become words', () => {
   assert.throws(() => hunt.changeJob(job.id, { fit: 'good' }), /needs fit_why/)
   importData(hunt, { jobs: [['A', 91], ['B', 84], ['C', 40]].map(([company, fit]) => ({ company: company as string, role: 'X', stage: 'saved' as const, fit: fit as number })) })
   assert.deepEqual(['A', 'B', 'C'].map(c => hunt.jobs({ text: c }).rows.find(j => j.company === c)!.fit), ['strong', 'good', 'stretch'])
+})
+test('a careers page a program can\'t read is kept to be looked at by hand, every three days', async () => {
+  const { hunt, clock } = aHunt(), get = answerWith({})
+  const r = await addBoards(hunt, ['Mercy Hospital https://mercy.wd1.myworkdayjobs.com/Careers', 'https://careers.lakeshore.org/search', 'Nowhere Inc'], get)
+  assert.deepEqual(pages(hunt).map(p => p.company), ['Lakeshore', 'Mercy Hospital'])
+  assert.equal(r.by_hand.length, 2); assert.match(r.missing[0]!, /Nowhere Inc https/)
+  const mercy = pages(hunt).find(p => p.company === 'Mercy Hospital')!
+  lookedAt(hunt, mercy.id)
+  assert.deepEqual(pagesDue(hunt).map(p => p.company), ['Lakeshore'])
+  clock.now = '2026-03-08T16:00:00.000Z'
+  assert.equal(pagesDue(hunt).length, 2)
+  await addBoards(hunt, ['Mercy Hospital https://mercy.org/jobs'], get)
+  assert.deepEqual(pages(hunt).map(p => p.url), ['https://careers.lakeshore.org/search', 'https://mercy.org/jobs'])
+})
+test('one posting can be read whole, and a link that can\'t be read says so', async () => {
+  const get = answerWith({ 'posting-api/job-board/acme': { jobs: [{ id: '11111111-2222-3333-4444-555555555555', title: 'Engineer', jobUrl: ASHBY, location: 'Remote', isRemote: true, descriptionPlain: 'All of it.' }] } })
+  assert.equal((await readPosting(get, `${ASHBY}/application`))!.text, 'All of it.')
+  assert.equal(await readPosting(get, 'https://example.com/jobs/1'), null)
 })

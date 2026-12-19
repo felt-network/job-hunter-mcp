@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, lookedAt, pages, pagesDue } from './boards.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
 import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar/google.ts'
 import { calendarFile } from './calendar/ics.ts'
@@ -47,12 +47,12 @@ export function webServer(o: WebOptions): Server {
     return {
       now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), asks: hunt.openAsks(), to_send: hunt.repliesToSend(), to_apply: hunt.approvedNotSent().map(j => j.id),
       owed: hunt.owedReplies(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
-      holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length,
+      holds: hunt.holds().map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null })), recent: hunt.recent(40), no_receipt: hunt.noReceipt().length, calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt),
     }
   }
   const setup = () => {
     const base = `http://127.0.0.1:${o.port}`, s = vault.read()
-    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), starter: JSON.parse(readFileSync(o.starter, 'utf8')).boards.length as number, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
+    return { url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), starter: JSON.parse(readFileSync(o.starter, 'utf8')).boards.length as number, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name) }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -91,6 +91,8 @@ export function webServer(o: WebOptions): Server {
     add_feed: async (b) => { const f = z.object({ url: z.string(), name: z.string().min(1) }).parse(b); return { entries: await sync.addFeed(f.url, f.name.trim()) } },
     drop_feed: b => sync.dropFeed(z.object({ name: z.string() }).parse(b).name),
     add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
+    looked_page: b => lookedAt(hunt, id.parse(b).id),
+    drop_page: b => dropPage(hunt, id.parse(b).id),
     starter_boards: () => {
       const list = JSON.parse(readFileSync(o.starter, 'utf8')).boards as [string, string, string][]
       const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)')

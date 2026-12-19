@@ -1,4 +1,8 @@
-import { openDb } from '../src/db.ts'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { MIGRATIONS, openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
 
 export const ZONE = 'America/Denver'
@@ -15,3 +19,10 @@ export const answerWith = (routes: Record<string, unknown>) => (async (url: stri
   const r = routes[key]
   return r instanceof Response ? r.clone() : new Response(typeof r === 'string' ? r : JSON.stringify(r), { status: 200 })
 }) as typeof fetch
+export function anOldFile(version: number, fill: (db: DatabaseSync) => void): string {
+  const path = join(mkdtempSync(join(tmpdir(), 'jh-')), 'hunt.db'), db = new DatabaseSync(path)
+  for (const m of MIGRATIONS.slice(0, version)) { if (typeof m === 'string') db.exec(m); else m(db) }
+  db.exec(`pragma user_version = ${version}`)
+  fill(db); db.close()
+  return path
+}

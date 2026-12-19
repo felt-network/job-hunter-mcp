@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
 import { openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
-import { aHunt } from './helpers.ts'
+import { aHunt, anOldFile } from './helpers.ts'
 
 const waiting = () => {
   const { hunt, clock } = aHunt(), { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
@@ -45,15 +42,18 @@ test('a draft is put away when the person answers by themselves or the job ends'
     assert.equal(hunt.openAsks().length, 0)
   }
 })
-test('questions asked before replies had their own kind keep working after the upgrade', () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'jh-')), 'hunt.db'), old = openDb(path)
-  const before = new Hunt(old), { job } = before.saveJob({ company: 'Acme', role: 'Engineer' }, 'agent')
-  before.askApproval(job.id); before.sentUnasked(job.id)
-  for (const c of ['kind', 'to_whom', 'draft']) old.exec(`alter table asks drop column ${c}`)
-  old.exec('pragma user_version = 1'); old.close()
+test('questions, scores and jobs from the first release keep working after the upgrade', () => {
+  const at = '2026-01-01T00:00:00.000Z', path = anOldFile(1, (db) => {
+    const job = db.prepare(`insert into jobs (company, company_key, role, stage, fit, added_at, last_at) values (?, 'x', 'Engineer', 'saved', ?, ?, ?)`)
+    job.run('Acme', 91, at, at); job.run('Beta', 40, at, at); job.run('Gamma', null, at, at)
+    const ask = db.prepare('insert into asks (question, why, choices, asked_at) values (?, ?, ?, ?)')
+    ask.run('Apply to Acme?', '', '["Apply","Skip"]', at); ask.run('Your agent applied', '', '["That\'s fine","Always ask me first"]', at); ask.run('Notice period?', '', null, at)
+    db.exec('insert into ask_jobs values (1, 1)')
+  })
   const db = openDb(path), hunt = new Hunt(db)
-  assert.deepEqual(hunt.openAsks().map(a => a.kind).sort(), ['apply', 'sent_unasked'])
-  hunt.answerAsk(hunt.openAsks().find(a => a.kind === 'apply')!.id, 'Apply')
-  assert.deepEqual(hunt.approvedNotSent().map(j => j.id), [job.id])
+  assert.deepEqual(hunt.openAsks().map(a => a.kind).sort(), ['apply', 'question', 'sent_unasked'])
+  assert.deepEqual(hunt.allJobs().map(j => j.fit), ['strong', 'stretch', null])
+  hunt.answerAsk(1, 'Apply')
+  assert.deepEqual(hunt.approvedNotSent().map(j => j.company), ['Acme'])
   db.close()
 })

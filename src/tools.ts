@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { addBoards, boards, dropBoard, matchForm, readForm, scan } from './boards.ts'
+import { addBoards, boards, dropBoard, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, readPosting, scan } from './boards.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, EVENT_KINDS, type Fit, FITS, Hunt, type Job, type Meeting, Refusal, STAGES } from './hunt.ts'
 import { insights, insightsText, quietBefore } from './insights.ts'
@@ -40,6 +40,10 @@ const jobLine = (j: Job, zone: string): string => [`#${j.id} ${j.company}, ${j.r
 const meetingLine = (m: Meeting, zone: string): string => `meeting #${m.id} ${sayWhen(m.starts, zone)}, ${m.title}${m.with_whom ? ` with ${m.with_whom}` : ''}${m.state === 'booked' ? '' : ` (${m.state})`}`
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
+const listing = (l: Listing & { known?: string | null }, zone: string, full: boolean): string => [`${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${sayDay(l.posted, zone)}` : null].filter(Boolean).join(' · '), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
+const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
+
 export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
@@ -64,6 +68,8 @@ export function todayText(c: Context): string {
   part('APPROVED, NOT SENT YET:', hunt.approvedNotSent().map(j => jobLine(j, zone)))
   part('NO RECEIPT after a day. Look for a confirmation email and log it, or check it really went:', hunt.noReceipt().slice(0, 8).map(j => jobLine(j, zone)))
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}`))
+  const due = pagesDue(hunt)
+  if (due.length) out.push(byHand(due))
   const quiet = insights(hunt).quiet_after, n = hunt.tabCounts(quietBefore(now, quiet))
   out.push(`THE HUNT: ${n.saved} saved, ${n.waiting} applied and waiting, ${n.talking} talking, ${n.interviewing} interviewing, ${n.offer} offers. ${n.quiet} have gone quiet: no word for over ${quiet} days.`)
   const may = [['apply', rules.agent_applies], ['reply to people', rules.agent_replies], ['book interviews', rules.agent_books]] as const
@@ -278,20 +284,25 @@ export function hunterServer(c: Context): McpServer {
     return r.errors.length ? `Problem: ${r.errors.join(' ')}` : `In step. ${r.saved} added or changed, ${r.removed} removed, ${r.busy} other entries read.${r.moved.length ? ` Moved on the calendar by someone: ${r.moved.join(', ')}.` : ''}${r.deleted.length ? ` Deleted from the calendar by someone: ${r.deleted.join(', ')}.` : ''}`
   })
 
-  tool('scan_boards', 'Scan job boards', 'Read companies\' own job boards (Ashby, Greenhouse, Lever, Workable) and return postings that fit the rules and haven\'t been shown before. add: companies to follow, by name or careers link. Each posting is shown once, so save the good ones. For other places (LinkedIn, Indeed, referrals) use your own browser or search, then save_jobs.', {
-    add: z.array(z.string()).max(200).optional().describe('Company names, or links to their job boards'), remove: z.array(z.string()).optional().describe('As shown by list, like ashby/acme'), list: z.boolean().optional().describe('true shows the boards being followed, and scans nothing'),
+  tool('scan_boards', 'Scan job boards', 'Read companies\' own job boards (Ashby, Greenhouse, Lever, Workable) and return postings that fit the rules and haven\'t been shown before. add: companies to follow, by name or careers link. Each posting is shown once, so save the good ones. read gives you one posting whole. Hospitals, insurers, universities, governments and most large employers use sites that only open for people: add their careers pages too, and they come back every three days to be looked at by hand. For other places (LinkedIn, Indeed, referrals) use your own browser or search, then save_jobs.', {
+    add: z.array(z.string()).max(200).optional().describe('Company names, links to their job boards, or a name and its careers page: "Mercy Hospital https://..."'), read: z.array(z.string().url()).max(5).optional().describe('Links to postings on those boards. Gives the whole text of each, and scans nothing'), looked: z.array(z.number().int()).optional().describe('Numbers of the careers pages that have been looked at by hand'), remove: z.array(z.string()).optional().describe('As shown by list, like ashby/acme or page/3'), list: z.boolean().optional().describe('true shows the boards being followed, and scans nothing'),
     titles: z.array(z.string()).optional().describe('Look for these titles this time instead of the ones in the rules'), days: z.number().int().min(1).max(365).optional().describe('Only postings from the last n days'), again: z.boolean().optional().describe('true shows postings you were already shown'), limit: z.number().int().min(1).max(100).optional().describe('20 if left out'), full: z.boolean().optional().describe('true includes the whole text of each posting. Use a small limit with it'),
   }, { openWorldHint: true }, async (a) => {
-    const out: string[] = []
-    if (a.add?.length) { const r = await addBoards(hunt, a.add, get); out.push(`Following:\n${list(r.added, 'none added')}${r.missing.length ? `\nNot added:\n${list(r.missing, '')}` : ''}`) }
-    if (a.remove?.length) out.push(list(a.remove.map((r) => { const [ats, ...b] = r.split('/'); return dropBoard(hunt, ats!, b.join('/')) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
-    if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`].join('\n\n') }
-    if (boards(hunt).length === 0) return [...out, 'No boards are being followed yet. Add companies by name, or the starter list on the dashboard\'s Setup page.'].join('\n\n')
-    const rules = hunt.rules()
-    if (!a.titles?.length && rules.titles.length === 0) return [...out, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
+    const out: string[] = [], rules = hunt.rules()
+    if (a.add?.length) { const r = await addBoards(hunt, a.add, get); out.push(`${r.added.length || !r.by_hand.length ? `Following:\n${list(r.added, 'none added')}` : ''}${r.by_hand.length ? `\nTo look at by hand:\n${list(r.by_hand, '')}\nIf you wrote a link from memory, say so and have it checked. Adding the same name with another link replaces it.` : ''}${r.missing.length ? `\nNot added:\n${list(r.missing, '')}` : ''}`) }
+    if (a.remove?.length) out.push(list(a.remove.map((r) => { const [ats, ...b] = r.split('/'); return (ats === 'page' ? dropPage(hunt, Number(b[0])) : dropBoard(hunt, ats!, b.join('/'))) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
+    if (a.looked?.length) out.push(list(a.looked.map(n => (lookedAt(hunt, n) ? `page/${n} looked at. It comes back in three days` : `there is no page/${n}`)), ''))
+    if (a.read?.length) {
+      for (const url of a.read) { const l = await readPosting(get, url); out.push(l ? listing(l, rules.time_zone, true) : `${url}\nThis one can't be read from here: the posting is gone, or it isn't on a board I can read. Open it in your browser.`) }
+      return out.join('\n\n')
+    }
+    if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
+    const due = pagesDue(hunt), hand = due.length ? [byHand(due)] : []
+    if (boards(hunt).length === 0) return [...out, ...hand, ...(pages(hunt).length ? [] : ['No boards are being followed yet. Add companies by name, or the starter list on the dashboard\'s Setup page.'])].join('\n\n')
+    if (!a.titles?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
     const r = await scan(hunt, { limit: a.limit ?? 20, ...(a.titles ? { titles: a.titles } : {}), ...(a.again ? { again: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
     out.push(`Read ${r.read} boards with ${r.open} open jobs.${r.failed.length ? ` ${r.failed.length} didn't answer: ${clip(r.failed.map(f => `${f.board} (${f.error})`).join(', '), 400)}.` : ''} ${r.found.length} to look at.${r.seen_before ? ` ${r.seen_before} shown before.` : ''}${Object.keys(r.left_out).length ? ` Left out: ${Object.entries(r.left_out).map(([k, n]) => `${n} ${k}`).join(', ')}.` : ''}`)
-    out.push(...r.found.map(l => [`${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${sayDay(l.posted, rules.time_zone)}` : null].filter(Boolean).join(' · '), a.full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')))
+    out.push(...r.found.map(l => listing(l, rules.time_zone, a.full ?? false)), ...hand)
     return out.join('\n\n')
   })
 

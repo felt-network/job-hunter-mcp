@@ -51,15 +51,35 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
   }))
 }
 
-export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch): Promise<{ added: string[], missing: string[] }> {
-  const added: string[] = [], missing: string[] = []
+export type Page = { id: number, company: string, url: string, added_at: string, looked_at: string | null }
+const LOOK_EVERY = 3
+export const pages = (hunt: Hunt): Page[] => hunt.db.prepare('select * from pages order by company collate nocase').all() as Page[]
+export const pagesDue = (hunt: Hunt): Page[] => { const before = new Date(hunt.now().getTime() - LOOK_EVERY * 86_400_000).toISOString(); return pages(hunt).filter(p => p.looked_at === null || p.looked_at < before).sort((a, b) => (a.looked_at ?? '').localeCompare(b.looked_at ?? '')) }
+export const lookedAt = (hunt: Hunt, id: number): boolean => hunt.db.prepare('update pages set looked_at = ? where id = ?').run(hunt.now().toISOString(), id).changes > 0
+export const dropPage = (hunt: Hunt, id: number): boolean => hunt.db.prepare('delete from pages where id = ?').run(id).changes > 0
+const hostName = (url: string): string => tidy(new URL(url).hostname.split('.').find(x => !/^(www|careers?|jobs?|apply|work)$/i.test(x))!)
+
+export async function readPosting(get: Fetch, url: string): Promise<Listing | null> {
+  const p = postingOf(url)
+  return p ? (await readBoard(get, p.ats, p.board))?.find(l => l.key === `${p.ats}:${p.id}`) ?? null : null
+}
+
+export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch): Promise<{ added: string[], by_hand: string[], missing: string[] }> {
+  const added: string[] = [], by_hand: string[] = [], missing: string[] = []
   const put = (ats: Ats, board: string, company: string, n: number) => {
     hunt.db.prepare('insert into boards (ats, board, company, added_at, jobs_seen) values (?,?,?,?,?) on conflict (ats, board) do update set company = excluded.company, jobs_seen = excluded.jobs_seen, error = null').run(ats, board, company, hunt.now().toISOString(), n)
     added.push(`${company} (${ats}/${board}, ${n} open ${n === 1 ? 'job' : 'jobs'})`)
   }
   await each(names, 6, async (name) => {
-    const exact = boardOf(name)
-    if (!exact && /^https?:/i.test(name)) { missing.push(`${name}: not a job board I can read`); return }
+    const link = /https?:\/\/\S+/i.exec(name)?.[0], exact = boardOf(link ?? name)
+    if (link && !exact) {
+      if (!URL.canParse(link)) { missing.push(`${name}: that link isn't a web address`); return }
+      const company = name.replace(link, '').replace(/[\s,:|-]+$/, '').trim() || hostName(link)
+      hunt.db.prepare('delete from pages where company = ? collate nocase and url <> ?').run(company, link)
+      hunt.db.prepare('insert into pages (company, url, added_at) values (?,?,?) on conflict (url) do update set company = excluded.company').run(company, link, hunt.now().toISOString())
+      by_hand.push(`${company}, ${link}`)
+      return
+    }
     const slug = fold(name).replace(/ /g, ''), dashed = fold(name).replace(/ /g, '-')
     const tries = exact ? [exact] : ATS.flatMap(ats => [...new Set([slug, dashed])].map(board => ({ ats, board })))
     for (const t of tries) {
@@ -69,9 +89,9 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       }
       catch (e) { if (exact) { missing.push(`${name}: ${(e as Error).message}`); return } }
     }
-    missing.push(`${name}: no public board found. If you have a link to one of their postings, add that.`)
+    missing.push(`${name}: no job board a program can read. Add its careers page with the name, like "${name} https://...", and it goes on the list to look at by hand.`)
   })
-  return { added, missing }
+  return { added, by_hand, missing }
 }
 
 async function each<T>(list: T[], at: number, run: (x: T) => Promise<void>): Promise<void> {

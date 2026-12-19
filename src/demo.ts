@@ -60,6 +60,8 @@ export function fillDemo(hunt: Hunt): void {
   const moss = save('Mossgate', 'Senior Product Designer, Onboarding', 'strong', 'Onboarding is what you have done most, and the team is four people. They ask for some motion design, which you have less of.', 165_000)
   save('Halyard', 'Design Lead', 'stretch', 'They want a first design lead, and you would be the only designer, which you said you would rather not. Pay is at the top of your range.', 180_000, 'Chicago, IL')
   const two = [save('Cloverleaf', 'Senior Product Designer', 'good', 'Good match on the work. The form wants a portfolio link that opens without a password.', 150_000), save('Saddleback', 'Service Designer', 'good', 'Public transit. You said you would like something civic.', 138_000)]
+  const page = hunt.db.prepare('insert into pages (company, url, added_at, looked_at) values (?,?,?,?)')
+  for (const [company, url] of [['Lakeshore University Hospital', 'https://example.com/lakeshore/careers'], ['City of Chicago', 'https://example.com/city/jobs']] as const) page.run(company, url, ago(24 * 9), ago(24 * 4))
   hunt.askApproval(moss)
   hunt.ask({ question: 'Which portfolio link should go on these forms?', why: 'The one you saved, example.com/maya, asks for a password. Both forms want one that opens by itself.', jobs: two })
   hunt.ask({ question: 'Would you travel about one week a quarter?', why: 'Ferrywell asked before the portfolio review.', choices: ['Yes', 'No'], jobs: [ferry] })

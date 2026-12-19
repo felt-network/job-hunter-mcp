@@ -127,6 +127,15 @@ function Waiting({ s }: { s: State }) {
   )
 }
 
+function ByHand({ s }: { s: State }) {
+  const { run, busy, problem } = useAct()
+  if (s.pages_due.length === 0) return null
+  return (
+    <section aria-labelledby="byhand"><h2 id="byhand">Careers pages to look at</h2><p class="fine">These sites only open for people. Found something? <a href="#/jobs">Add it in Jobs</a>.</p>
+      <ul class="then">{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem></section>
+  )
+}
+
 function FirstRun({ s }: { s: State }) {
   return (
     <section class="first">
@@ -171,6 +180,7 @@ export function Today({ s }: { s: State }) {
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {clock(m.starts)}</span></li>)}</ul>}
               </section>
               {s.holds.length > 0 && <section aria-labelledby="held"><h2 id="held">Times kept free</h2><p class="fine">Nobody else is offered these.</p><ul class="then held">{s.holds.map(h => <li><span>{h.person}{h.company && `, ${h.company}`}</span><span>{dayWord(h.starts, s.now)} {clock(h.starts)}</span></li>)}</ul></section>}
+              <ByHand s={s} />
               {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
               {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}
             </aside>
