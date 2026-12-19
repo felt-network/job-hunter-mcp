@@ -124,7 +124,7 @@ This came out in December 2026. The calendar sync has been run against a real Ca
 
 ## What it doesn't do
 
-- **Fill in forms or send email.** Your agent does that with its own browser and mail tools. If it has neither, it can still find, check, draft and track, and you press Submit.
+- **Fill in forms or send email.** Your agent does that with its own browser and mail tools. If it has neither, choose "I send them myself" in Setup: it finds, checks and drafts, and each job waits on Today with its form and an "I sent it" button.
 - **Scrape LinkedIn.**
 - **Write your resume.** [career-ops](https://github.com/career-ops-hq/career-ops) is good at that, and the two work side by side.
 

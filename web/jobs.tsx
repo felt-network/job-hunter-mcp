@@ -48,7 +48,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
             <span class="facts">{[payText(j), j.place].filter(Boolean).join(', ')}</span>
             <span class="state">{state(j)}</span>
             {j.stage === 'saved' && j.fit_why && <span class="why">{j.fit_why}</span>}
-          </a>{j.stage === 'saved' && !text && <Decide j={j} going={s.to_apply.includes(j.id)} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
+          </a>{j.stage === 'saved' && !text && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>))}</ul></section>)
       )}
       {data && rows.length < data.total && <button class="more" onClick={() => { void load<{ rows: Job[] }>(`${path}&offset=${rows.length}`).then(d => setMore([...more, ...d.rows])) }}>Show more ({(data.total - rows.length).toLocaleString()} left)</button>}
       {open !== null && <JobSheet id={open} s={s} onClose={() => go(`/jobs${tail}`)} onOther={n => go(`/jobs/${n}${tail}`)} />}
@@ -57,11 +57,24 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
   )
 }
 
-function Decide({ j, going, onSkip }: { j: Job, going: boolean, onSkip?: () => void }) {
-  const { run, busy, problem } = useAct(), say = (s: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: s }).then((r) => { if (r && s === 'Skip') onSkip?.() }) }
+function Decide({ j, s, onSkip }: { j: Job, s: State, onSkip?: () => void }) {
+  const { run, busy, problem } = useAct(), say = (d: 'Apply' | 'Skip' | null) => { void run('decide', { job_id: j.id, say: d }).then((r) => { if (r && d === 'Skip') onSkip?.() }) }
+  const sent = () => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }, self = s.rules.agent_applies === 'never'
+  const form = (cls: string) => j.url && /^https?:/.test(j.url) && <a class={cls} href={j.url} target="_blank" rel="noreferrer">Open the form</a>
   if (j.stage === 'skipped') return <><p class="decide">You're not applying to this one. <button class="link" disabled={busy} onClick={() => say(null)}>Bring it back</button></p><Problem>{problem}</Problem></>
-  if (going) return <><p class="decide" role="status">You said apply. Your agent sends it next time it runs. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><Problem>{problem}</Problem></>
-  return <><div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}><button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button><button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
+  if (!self && s.to_apply.includes(j.id)) return <><p class="decide" role="status">You said apply. Your agent sends it next time it runs. <button class="link" disabled={busy} onClick={() => say(null)}>Undo</button></p><p class="fine">Did it yourself? {form('')} <button class="link" disabled={busy} onClick={sent}>Mark it sent</button></p><Problem>{problem}</Problem></>
+  return <><div class="row decide" role="group" aria-label={`${j.company}, ${j.role}`}>{self ? <>{form('button ink')}<button disabled={busy} onClick={sent}>I sent it</button></> : <button class="ink" disabled={busy} onClick={() => say('Apply')}>Apply</button>}<button disabled={busy} onClick={() => say('Skip')}>Skip</button></div><Problem>{problem}</Problem></>
+}
+
+export function ToDecide({ s }: { s: State }) {
+  const { rows, total } = s.to_decide, [skipped, setSkipped] = useState<Job | null>(null), undo = useAct()
+  if (rows.length === 0 && !skipped) return null
+  return (
+    <section class="to-decide" aria-labelledby="decide"><h2 id="decide">{s.rules.agent_applies === 'never' ? 'Jobs to apply to' : 'Jobs to decide on'}</h2>
+      {skipped && <p class="undo" role="status">Skipped {skipped.company}. <button class="link" onClick={() => { void undo.run('decide', { job_id: skipped.id, say: null }).then((r) => { if (r) setSkipped(null) }) }}>Undo</button></p>}
+      <ul>{rows.map(j => <li key={j.id}><h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3><p class="mute">{[payText(j), j.place].filter(Boolean).join(', ')}</p>{(j.fit || j.fit_why) && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}<Decide j={j} s={s} onSkip={() => setSkipped(j)} /></li>)}</ul>
+      {total > rows.length && <p><a href="#/jobs?tab=saved">See all {total.toLocaleString()}</a></p>}</section>
+  )
 }
 
 function AddJob({ onClose }: { onClose: () => void }) {
@@ -85,7 +98,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
     <Sheet title={j.company} sub={j.role} onClose={onClose}>
       <p><span class={`tag s-${j.stage}`}>{STAGE_NAME[j.stage]}</span> {facts}</p>
       {j.fit_why && <p>{j.fit && <b>{FIT_NAME[j.fit]}.</b>} {j.fit_why}</p>}
-      {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} going={s.to_apply.includes(j.id)} />}
+      {(j.stage === 'saved' || (j.stage === 'skipped' && !j.applied_at)) && <Decide j={j} s={s} />}
       <div class="row">{j.url && <a class="button quiet" href={j.url} target="_blank" rel="noreferrer">See the posting</a>}<button onClick={() => setMode(mode === 'log' ? 'read' : 'log')}>Write something down</button><button onClick={() => setMode('book')}>Book a meeting</button></div>
       {mode === 'log' && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('log', { job_id: id, kind: d.kind, text: d.text }).then((r) => { if (r) setMode('read') }) }}>
         <Pick label="What happened" name="kind" options={[['note', 'Just a note'], ...(j.applied_at ? [] : [['applied', 'I applied']] as [string, string][]), ['reply', 'They wrote to me'], ['answered', 'I answered them'], ['interviewed', 'We talked'], ['offer', 'They made an offer'], ['rejected', 'They said no'], ['withdrawn', 'I pulled out'], ['closed', 'The posting is gone']]} />

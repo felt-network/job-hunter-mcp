@@ -49,7 +49,7 @@ export function todayText(c: Context): string {
   const at = c.dashboard()
   if (at) out[0] += ` Dashboard: ${at}`
   if (!hunt.isSetUp()) {
-    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time\nSave it with rules. Then save what every form asks with answers (full name, email, phone, city, work authorization, links, notice period), marking the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
+    return `${out[0]}\n\nThis hunt isn't set up. Ask the person, a few questions at a time:\n- their name, and what kinds of jobs they want, best first\n- where they can work, and whether it has to be remote\n- the lowest pay worth applying for, by the hour, by the year, or both\n- when they can do interviews, in their time zone (this computer says ${zone}). Ask if any day is different, like a school run or a class: each day has its own hours. Then any days off coming up, holidays included\n- companies never to apply to\n- whether you may apply, reply to people and book interviews yourself, or should ask each time. If you have no browser to fill in forms with, say so and set agent_applies to never: they send, you prepare\nSave it with rules. Then save what every form asks with answers (full name, email, phone, city, work authorization, links, notice period), marking the private ones private, add companies with scan_boards, and offer to connect a calendar: they do that on the dashboard's Setup page, or you can keep it in step with your own calendar tool.`
   }
   const part = (title: string, rows: string[]) => { if (rows.length) out.push(`${title}\n${list(rows, '')}`) }
   const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
@@ -65,15 +65,16 @@ export function todayText(c: Context): string {
   const cal = c.sync.status()
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
-  part('APPROVED, NOT SENT YET:', hunt.approvedNotSent().map(j => jobLine(j, zone)))
+  if (rules.agent_applies !== 'never') part('APPROVED, NOT SENT YET:', hunt.approvedNotSent().map(j => jobLine(j, zone)))
   part('NO RECEIPT after a day. Look for a confirmation email and log it, or check it really went:', hunt.noReceipt().slice(0, 8).map(j => jobLine(j, zone)))
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}`))
   const due = pagesDue(hunt)
   if (due.length) out.push(byHand(due))
   const quiet = insights(hunt).quiet_after, n = hunt.tabCounts(quietBefore(now, quiet))
   out.push(`THE HUNT: ${n.saved} saved, ${n.waiting} applied and waiting, ${n.talking} talking, ${n.interviewing} interviewing, ${n.offer} offers. ${n.quiet} have gone quiet: no word for over ${quiet} days.`)
-  const may = [['apply', rules.agent_applies], ['reply to people', rules.agent_replies], ['book interviews', rules.agent_books]] as const
-  out.push(`You may ${may.filter(m => m[1] === 'itself').map(m => m[0]).join(' and ') || 'not apply, reply to people or book anything'} on your own.${may.some(m => m[1] === 'asks') ? ` Ask before you ${may.filter(m => m[1] === 'asks').map(m => m[0]).join(' or ')}.` : ''}`)
+  if (rules.agent_applies === 'never') out.push('THEY SEND APPLICATIONS THEMSELVES. You find, check and prepare, and they press Submit. When they say one went out, log_event applied with their words.')
+  const may = [...(rules.agent_applies === 'never' ? [] : [['apply', rules.agent_applies] as const]), ['reply to people', rules.agent_replies], ['book interviews', rules.agent_books]] as const
+  out.push(`You may ${may.filter(m => m[1] === 'itself').map(m => m[0]).join(' and ') || 'not reply to people, book or send anything'} on your own.${may.some(m => m[1] === 'asks') ? ` Ask before you ${may.filter(m => m[1] === 'asks').map(m => m[0]).join(' or ')}.` : ''}`)
   if (rules.notes.length) part('WHAT THE PERSON HAS ASKED FOR:', rules.notes)
   return out.join('\n\n')
 }
@@ -327,4 +328,4 @@ export function hunterServer(c: Context): McpServer {
   return server
 }
 
-export const VERSION = '0.3.0'
+export const VERSION = '0.4.0'

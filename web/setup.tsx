@@ -99,7 +99,7 @@ function RulesPart({ r }: { r: Rules }) {
       agent_applies: d.agent_applies, agent_replies: d.agent_replies, agent_books: d.agent_books,
     }).then((x) => { if (x) { setDone(true); setTimeout(() => setDone(false), 2500) } })
   }
-  const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string) => <Pick label={label} name={name} value={r[name]} options={[['asks', 'Ask me each time'], ['itself', 'Go ahead on its own']]} />
+  const may = (name: 'agent_applies' | 'agent_replies' | 'agent_books', label: string) => <Pick label={label} name={name} value={r[name]} options={[['asks', 'Ask me each time'], ['itself', 'Go ahead on its own'], ...(name === 'agent_applies' ? [['never', 'I send them myself']] as [string, string][] : [])]} />
   return (
     <section id="rules"><h2>Your rules</h2><p>Duplicates, the limit per company, the never list, interview hours and double bookings are checked by this program, not left to your agent's memory.</p>
       <form onSubmit={save} key={JSON.stringify(r)}>

@@ -212,6 +212,7 @@ export class Hunt {
     const pay = n.pay_max ?? same?.pay_max ?? undefined, per = n.pay_per ?? same?.pay_per ?? 'year'
     const low = this.underFloor(pay, per)
     if (low) worse('ask', low)
+    if (rules.agent_applies === 'never') worse('ask', 'The person sends applications themselves, so don\'t fill in or send this form. Save the job with fit and fit_why, get what the form asks ready, and tell them. It is on their dashboard with the link.')
     if (rules.agent_applies === 'asks' && verdict === 'go') {
       const approved = same && this.approval(same.id)
       if (approved === 'Apply') reasons.push('The person approved this one.')
@@ -288,6 +289,12 @@ export class Hunt {
       if (job.stage === 'skipped') this.unskip(jobId)
       return this.job(jobId)
     })
+  }
+  toDecide(): { rows: Job[], total: number } {
+    const mine = this.rules().agent_applies !== 'itself', asked = new Set(this.openAsks().filter(a => a.kind === 'apply').map(a => a.jobs[0]!.id)), yes = new Set(this.approvedNotSent().map(j => j.id))
+    const turn = (j: Job) => (asked.has(j.id) ? 0 : yes.has(j.id) ? 2 : 1), fit = (j: Job) => (j.fit ? FITS.indexOf(j.fit) : 1.5)
+    const rows = this.all<Job>(`select * from jobs where stage = 'saved' order by last_at desc, id desc`).filter(j => mine || asked.has(j.id) || yes.has(j.id)).sort((a, b) => turn(a) - turn(b) || fit(a) - fit(b))
+    return { rows, total: rows.filter(j => !yes.has(j.id)).length }
   }
   private unskip(jobId: number): void {
     const last = this.jobEvents(jobId).findLast(e => e.kind === 'skipped')

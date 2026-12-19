@@ -7,7 +7,7 @@ import type { Rules } from '../src/rules.ts'
 export type { Ask, Answer, Busy, Hold, HuntEvent, Insights, Job, Meeting, Rules, Stage, Tab }
 export type CalStatus = { kind: 'google' | 'caldav' | 'agent' | 'none', name: string | null, synced_at: string | null, error: string | null, read_only: string[], waiting: number }
 export type State = {
-  now: string, version: string, demo: boolean, set_up: boolean, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], to_send: (Ask & { job: Job })[], to_apply: number[], owed: (HuntEvent & { job: Job })[], unfinished: Meeting[],
+  now: string, version: string, demo: boolean, set_up: boolean, rules: Rules, counts: Record<Tab, number>, asks: (Ask & { jobs: Job[] })[], to_send: (Ask & { job: Job })[], to_apply: number[], to_decide: { rows: Job[], total: number }, owed: (HuntEvent & { job: Job })[], unfinished: Meeting[],
   meetings: (Meeting & { job: Job | null })[], holds: (Hold & { company: string | null })[], recent: (HuntEvent & { company: string | null, role: string | null })[], no_receipt: number, calendar: CalStatus, boards: number, pages_due: Page[],
 }
 export type Setup = { url: string, mcp: string, feed: string, calendar: CalStatus, google_ready: boolean, google_redirect: string, pages: Page[], boards: { ats: string, board: string, company: string | null, read_at: string | null, jobs_seen: number | null, error: string | null }[], starter: number, home: string | null, feeds: string[] }

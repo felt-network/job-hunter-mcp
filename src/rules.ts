@@ -24,7 +24,7 @@ export const rulesShape = {
   places: z.array(z.string()).describe('Where they can work, as words found in a posting\'s location: "United States", "Utah"'),
   remote: z.enum(['only', 'prefer', 'any']).describe('only: remote postings only. prefer: remote first. any: no preference'),
   never: z.array(z.string()).describe('Companies never to apply to'),
-  agent_applies: z.enum(['asks', 'itself']).describe('Whether the agent may submit applications itself or asks about each one'),
+  agent_applies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each application after their yes. itself: you send them without asking. never: the person sends them all, and you find, check and prepare. Use never if you have no browser to fill in forms with'),
   agent_replies: z.enum(['asks', 'itself']).describe('Whether the agent may answer people itself or asks first'),
   agent_books: z.enum(['asks', 'itself']).describe('Whether the agent may book interviews itself or asks first'),
   notes: z.array(z.string()).describe('Anything else the person has asked for, in their own words'),

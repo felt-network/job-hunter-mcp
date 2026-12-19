@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock, count, dayWord, go, type Insights, type Job, shortDay, since, type State, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
 import { Problem } from './ui.tsx'
-import { JobSheet } from './jobs.tsx'
+import { JobSheet, ToDecide } from './jobs.tsx'
 
 function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [words, setWords] = useState(a.draft!), job = a.jobs[0]!, owed = s.owed.find(o => o.job.id === job.id)
@@ -25,17 +25,17 @@ function ReplyCard({ a, s, onDone }: { a: State['asks'][number], s: State, onDon
 
 function AskCard({ a, now, onDone }: { a: State['asks'][number], now: string, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
-  const choices = a.choices ? JSON.parse(a.choices) as string[] : null, job = a.jobs[0], approve = a.kind === 'apply', plain = choices !== null && a.kind === 'question'
+  const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
   const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
   return (
     <li class="ask">
       <h3 id={`ask${a.id}`}>{a.question}</h3>
       <p>{a.why}</p>
       {choices && !own
-        ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map((c, i) => <button class={approve && i === 0 ? 'ink' : ''} disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}{approve && job && <a class="button plain" href={`#/jobs/${job.id}`}>Read about it</a>}</div>
+        ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Say it my way</button>}</div>
         : <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class="ink" disabled={busy}>Answer</button></form>}
       <Problem>{problem}</Problem>
-      <p class="fine">{!approve && a.jobs.length > 0 && <>{a.kind === 'sent_unasked' ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {!approve && <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button>}</p>
+      <p class="fine">{a.jobs.length > 0 && <>{a.kind === 'sent_unasked' ? 'About ' : 'Holding up '}{a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a></>)}. </>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Not answering this</button></p>
     </li>
   )
 }
@@ -84,7 +84,7 @@ function Feed({ s }: { s: State }) {
     <section aria-labelledby="feed">
       <h2 id="feed">What's been happening</h2>
       {[...days].slice(0, 4).map(([d, list]) => (
-        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{clock(e.at)}</time></li>)}</ul></div>
+        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' || e.text === 'Saved' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{clock(e.at)}</time></li>)}</ul></div>
       ))}
     </section>
   )
@@ -154,21 +154,23 @@ export const overdue = (s: State): State['owed'] => s.owed.filter((o) => {
   const sending = s.to_send.find(r => r.job.id === o.job.id), since = sending?.answered_at ?? o.at
   return (!sending && s.rules.agent_replies === 'asks') || Date.parse(s.now) - Date.parse(since) > 24 * 3_600_000
 })
-export const yoursNow = (s: State): number => s.asks.length + s.unfinished.length + overdue(s).length
+const cards = (s: State): number => s.asks.filter(a => a.kind !== 'apply').length + s.unfinished.length + overdue(s).length
+export const yoursNow = (s: State): number => cards(s) + Number(s.to_decide.total > 0)
 
 export function Today({ s }: { s: State }) {
   const [open, setOpen] = useState<number | null>(null), [job, setJob] = useState<number | null>(null), [done, setDone] = useState<Done[]>([])
   const yours = yoursNow(s), next = s.meetings[0], rest = s.meetings.slice(1), hi = s.rules.name ? `${s.rules.name}, ` : ''
+  const main = yours > 0 || done.length > 0 || s.to_decide.rows.length > 0
   const empty = !s.set_up && Object.values(s.counts).every(n => n === 0)
-  const say = empty ? 'Let\'s get your hunt going.' : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
+  const say = empty ? 'Let\'s get your hunt going.' : cards(s) === 0 && s.to_decide.total > 0 ? `${hi}${s.rules.agent_applies === 'never' ? `${count(s.to_decide.total, 'job')} to send or skip.` : `${s.to_decide.total === 1 ? 'one job needs' : `${s.to_decide.total.toLocaleString()} jobs need`} a yes or no.`}` : yours > 0 ? `${hi}${yours === 1 ? 'one thing needs' : `${yours} things need`} you.` : `${hi}nothing needs you right now.`
   const peek = (e: MouseEvent) => { const m = /^#\/jobs\/(\d+)$/.exec((e.target as Element).closest('a')?.getAttribute('href') ?? ''); if (m && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setJob(Number(m[1])) } }
   return (
     <main class="today" onClick={peek}>
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
       {empty ? <FirstRun s={s} /> : (
         <>
-          <div class={`split${yours > 0 || done.length > 0 ? '' : ' calm'}`}>
-            {(yours > 0 || done.length > 0) && <ul class="asks">{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}
+          <div class={`split${main ? '' : ' calm'}`}>
+            {main && <div class="asks">{(cards(s) > 0 || done.length > 0) && <ul>{s.asks.filter(a => a.kind === 'reply').map(a => <ReplyCard key={a.id} a={a} s={s} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{overdue(s).map(o => <Late key={`o${o.id}`} o={o} s={s} />)}{s.unfinished.map(m => <HowDidItGo key={`m${m.id}`} m={m} />)}{s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply').map(a => <AskCard key={a.id} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}</ul>}<ToDecide s={s} /></div>}
             <aside>
               <section class="side-next" aria-labelledby="next">
                 <h2 id="next">Next up</h2>

@@ -173,3 +173,16 @@ test('hourly pay has a floor of its own, and the cents are kept', () => {
   hunt.setRules({ hourly_floor: null })
   assert.equal(says(20, 'hour').verdict, 'go')
 })
+test('jobs wait on the person when the agent asks or never sends, the ones it asked about first', () => {
+  const { hunt } = aHunt(), save = (company: string, fit: 'strong' | 'stretch') => hunt.saveJob({ company, role: 'Engineer', fit, fit_why: 'Because.' }, 'agent').job
+  const strong = save('Strong', 'strong'), stretch = save('Stretch', 'stretch'), said = save('Said yes', 'strong')
+  assert.equal(hunt.toDecide().rows.length, 0)
+  hunt.setRules({ agent_applies: 'asks' }); hunt.askApproval(stretch.id); hunt.decide(said.id, 'Apply')
+  assert.deepEqual(hunt.toDecide().rows.map(j => j.company), ['Stretch', 'Strong', 'Said yes'])
+  assert.equal(hunt.toDecide().total, 2)
+  hunt.setRules({ agent_applies: 'never' })
+  const r = hunt.check({ company: 'Strong', role: 'Engineer' })
+  assert.equal(r.verdict, 'ask'); assert.match(r.reasons.join(), /sends applications themselves/)
+  hunt.log({ job_id: strong.id, kind: 'applied', text: 'You sent it yourself', who: 'you' })
+  assert.equal(hunt.toDecide().total, 1)
+})
