@@ -100,6 +100,8 @@ export class Hunt {
     return doubt && this.setting('zone_sure') !== `${zone} ${doubt.place}` ? doubt : null
   }
   isSetUp(): boolean { return this.setting('rules') !== null }
+  mailRead(): string | null { return this.setting('mail_read') }
+  readMail(): void { this.set('mail_read', this.stamp()) }
   agentSeen(): boolean { return this.setting('agent_seen') !== null }
   sawAgent(): void { if (!this.agentSeen()) this.set('agent_seen', this.now().toISOString()) }
   setRules(change: RulesChange): Rules {
@@ -332,7 +334,7 @@ export class Hunt {
     return this.all(`select * from jobs where stage = 'saved' and id in (select k.job_id from ask_jobs k join asks a on a.id = k.ask_id where a.kind = 'apply' and a.answer = 'Apply')`)
   }
   askReply(a: { job_id: number, draft: string, to?: string }): Ask {
-    const job = this.job(a.job_id), owed = this.owedReplies().find(e => e.job_id === job.id), whom = (a.to ?? owed?.person ?? this.toNudge().find(n => n.job.id === job.id)?.person ?? '').split(/[,(<]/)[0]!.trim()
+    const job = this.job(a.job_id), owed = this.owedReplies().find(e => e.job_id === job.id), known = owed?.person ?? this.jobEvents(job.id).findLast(e => e.person)?.person, name = (s: string) => s.split(/[,(<]/)[0]!.trim(), to = name(a.to ?? known ?? ''), whom = to.includes('@') && known?.includes(to) ? name(known) : to
     if (!whom) throw new Refusal('Say who the reply goes to.')
     if (a.draft.trim() === '') throw new Refusal('The reply is empty.')
     const ready = this.repliesToSend().find(r => r.job.id === job.id)

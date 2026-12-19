@@ -85,3 +85,8 @@ test('something only the person can do stays until they do it, whatever else is 
   hunt.log({ job_id: job.id, kind: 'rejected', text: 'No.', who: 'agent' }); assert.equal(open().length, 0)
   assert.throws(() => hunt.addTask({ job_id: job.id, what: 'Test' }), /nothing is owed/)
 })
+test('a reply addressed by email shows the name of the person it reaches, when that is known', () => {
+  const { hunt, job } = waiting()
+  assert.equal(hunt.askReply({ job_id: job.id, draft: 'Yes.', to: 'ann@acme.test' }).to_whom, 'Ann Lee')
+  assert.equal(hunt.askReply({ job_id: job.id, draft: 'Yes.', to: 'boss@acme.test' }).to_whom, 'boss@acme.test')
+})

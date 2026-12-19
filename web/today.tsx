@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { clock, count, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, useAct, useData, without } from './lib.ts'
+import { clock, count, daysSince, dayWord, go, type Insights, type Job, shortDay, since, type State, timeKnown, useAct, useData, without } from './lib.ts'
 import { MeetingSheet, Prep } from './meeting.tsx'
 import { Problem } from './ui.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -118,7 +118,7 @@ function Feed({ s }: { s: State }) {
     <section aria-labelledby="feed">
       <h2 id="feed">What's been happening</h2>
       {[...days].slice(0, 4).map(([d, list]) => (
-        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' || e.text === 'Saved' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{clock(e.at)}</time></li>)}</ul></div>
+        <div class="feed-day"><h3>{d}</h3><ul class="feed">{list.slice(0, 12).map(e => <li class={`k-${e.kind}`}><span class="verb">{VERB[e.kind]}</span><span>{e.company && <a href={`#/jobs/${e.job_id}`}>{e.company}</a>} <span class="mute">{e.kind === 'applied' || e.text === 'Saved' ? e.role : without(e.text, e.company)}</span></span><time dateTime={e.at}>{timeKnown(e.at)}</time></li>)}</ul></div>
       ))}
     </section>
   )
@@ -178,6 +178,7 @@ function Waiting({ s }: { s: State }) {
     <section class="numbers" aria-label="The hunt in numbers">
       <p><b>{week.sent}</b> sent this week</p><p><b>{s.counts.waiting.toLocaleString()}</b> waiting to hear</p><p><b>{s.counts.quiet.toLocaleString()}</b> gone quiet</p><p><b>{i.forward}</b> got a person to write back</p><p><b>{i.interviews}</b> reached an interview</p>
       <a href="#/working">What's working</a>
+      {!s.demo && <p class="read">{s.mail_read === null ? 'Your agent hasn\'t read your mailbox yet, so replies and rejections may be missing. Ask it to.' : daysSince(s.mail_read, s.now) >= 3 ? `Your mailbox was last read ${since(s.mail_read, s.now)} ago, so something may be missing. Ask your agent to read it.` : `Counted from your mailbox, read ${since(s.mail_read, s.now) === 'just now' ? 'just now' : `${since(s.mail_read, s.now)} ago`}.`}</p>}
     </section>
   )
 }
