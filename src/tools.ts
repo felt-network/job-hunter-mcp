@@ -292,7 +292,7 @@ export function hunterServer(c: Context): McpServer {
   })
 
   tool('ask_person', 'Ask the person', 'Put a question only the person can answer on their dashboard, with the jobs waiting on it. Ask once: the answer is saved for every later form. Look in answers and the resume first. Don\'t ask about a gap in the needs of a saved job: their dashboard already does. In a chat, just say it. Never ask for a password here. To get a yes or no on one application, pass approve_job and nothing else. To get a reply approved, pass approve_reply: they read it, change it if they like, and today gives you the final words to send.', {
-    question: z.string().optional().describe('One question, worded so it can be answered in a line. Quote the form if the wording matters'), why: z.string().optional().describe('What is waiting on it'), choices: z.array(z.string()).min(2).max(6).optional().describe('If it is a choice'), jobs: z.array(z.number().int()).optional().describe('Ids of the jobs waiting on it'),
+    question: z.string().optional().describe('One question, worded so it can be answered in a line. Quote the form if the wording matters'), why: z.string().optional().describe('What is waiting on it'), choices: z.array(z.string()).min(2).max(6).optional().describe('If it is a choice. With up to four short ones, like Yes and No, and a why of one line, several questions share one card and take a tap each'), jobs: z.array(z.number().int()).optional().describe('Ids of the jobs waiting on it'),
     approve_job: z.number().int().optional().describe('Ask whether to apply to this saved job'), approve_reply: z.strictObject({ job_id: z.number().int(), draft: z.string().describe('The whole message as it would go out, in the person\'s voice, signed with their name. Name each time in full, with the time zone'), to: z.string().optional().describe('Who it goes to. Left out, it is whoever wrote last and is waiting') }).optional().describe('Show a reply before it is sent. A second draft for the same job replaces the first'), drop: z.number().int().optional().describe('Take back question number n'),
   }, {}, (a) => {
     if (a.drop !== undefined) { hunt.dropAsk(a.drop); return `Question #${a.drop} is taken back.` }
@@ -507,4 +507,4 @@ const unkept = (prep: string): string => {
   return server
 }
 
-export const VERSION = '0.52.0'
+export const VERSION = '0.53.0'
