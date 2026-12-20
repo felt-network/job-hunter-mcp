@@ -8,7 +8,7 @@ import { landOf, US } from './land.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { localDate } from './time.ts'
+import { asksZone, localDate, zoneBox, zoneSaid } from './time.ts'
 import { boardsNamedOn, frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { aboutThem, ageOf, beenHere, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, viewedAt, words } from './text.ts'
@@ -591,7 +591,9 @@ export function waitingOn(asks: { id: number, kind: string, question: string }[]
 export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null, company: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null, hint: Hint | null })[] {
   const saved = hunt.answersFor(company), resume = hunt.resume()?.text ?? null, may = mayTick(saved), tell = mayTell(saved), asks = hunt.openAsks(), put = new Set(hunt.answeredSince('').filter(a => a.kind === 'question').map(a => a.question))
   const ours = (q: FormQuestion, about: string | null) => about !== null || !aboutThem(q.question, company)
+  const zone = hunt.zoneDoubt() ? null : zoneSaid(hunt.rules().time_zone, hunt.now()), inZone = (q: FormQuestion): boolean => zone !== null && asksZone(fold(q.question)) && !saved.some(a => fold(a.question) === fold(q.question))
   const match = (q: FormQuestion): Match => {
+    if (inZone(q)) return { answer: `${zone!.name} (${zone!.offset})`, from: 'the time zone in their rules', sure: true }
     if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
     const basic = basicAnswer(q.question, saved, landOf(hunt.rules()))
     if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: (basic?.sure ?? false) && ours(q, basic?.from.about ?? null) }
@@ -601,7 +603,7 @@ export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
     const file = FILE.test(q.question) && (q.kind === 'file' || q.question.length < 40), other = q.kind === 'file' && !file ? { theirs: false, say: q.required ? 'ASK THEM for this file, unless they gave you one for exactly this. Never put another of their files here, the resume included, and never make one, not even a page saying "available on request". If they\'d rather send that page, show it to them and get their yes before it goes' : 'Leave it out unless they gave you this file for forms like this one. Never use one you found online' } : null, before = file ? null : beforeHint(hunt, q, company), told = before?.say.startsWith('ASK') ? match(q) : null
     const settled = told !== null && told.sure && saved.some(a => a.question === told.from && a.about !== null), ai = file ? null : other ?? aiHint(q, tell) ?? (settled ? null : before), found = file || ai ? { answer: null, from: null, sure: false } : match(q), wait = file || ai || found.sure ? null : waitingOn(asks, q), m = wait ? { answer: null, from: null, sure: false } : found
-    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : ai ?? wait ?? hintFor(q, company, resume, may, tell) }
+    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? inZone(q) && !wait && !ai ? zoneBox(zone!, q.choices) : boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : ai ?? wait ?? hintFor(q, company, resume, may, tell) }
   })
 }
 

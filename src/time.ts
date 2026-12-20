@@ -93,3 +93,20 @@ export function sideBySide<T extends Span>(list: T[]): Map<T, { at: number, of: 
   close()
   return out
 }
+
+const ASKS_ZONE = /^((what|which) (is your )?(current |primary |home |local )?time ?zone( (are|do|will|would) you( currently)?( be)?( based| located| live| living| reside| residing| working| work)?( in| from)?( in this role)?)?|(your |current |home |local )*time ?zone( of residence)?)$/
+export const asksZone = (folded: string): boolean => ASKS_ZONE.test(folded)
+const offsetAt = (zone: string, at: Date): number => Math.round((Date.parse(`${at.toLocaleString('sv-SE', { timeZone: zone }).replace(' ', 'T')}Z`) - at.getTime()) / 60_000)
+/** "Mountain Time (UTC-7)": the name people use for it, and the offset forms list it under, which is the one without summer time. */
+export function zoneSaid(zone: string, now: Date): { name: string, offset: string } {
+  const year = now.getUTCFullYear(), m = Math.min(...[0, 6].map(x => offsetAt(zone, new Date(Date.UTC(year, x, 1))))), h = Math.floor(Math.abs(m) / 60), rest = Math.abs(m) % 60
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(now).find(p => p.type === 'timeZoneName')!.value
+  return { name, offset: `UTC${m < 0 ? '-' : '+'}${h}${rest ? `:${String(rest).padStart(2, '0')}` : ''}` }
+}
+/** The box on a form that is this zone, by name first and by offset if no name fits. null if two could be. */
+export function zoneBox(z: { name: string, offset: string }, boxes: string[]): string | null {
+  const short = z.name.replace(/ Time$/, '').toLowerCase(), off = z.offset.slice(3), one = (xs: string[]) => (xs.length === 1 ? xs[0]! : null)
+  const at = (b: string) => [...b.replace(/[\u2212\u2013]/g, '-').matchAll(/(?:utc|gmt) ?([+-]) ?0?(\d{1,2})(?::?(\d\d))?/gi)].some(m => `${m[1]}${m[2]}${m[3] && m[3] !== '00' ? `:${m[3]}` : ''}` === off)
+  const named = boxes.filter(b => b.toLowerCase().includes(short))
+  return one(named) ?? one((named.length ? named : boxes).filter(at))
+}

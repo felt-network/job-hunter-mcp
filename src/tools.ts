@@ -630,6 +630,8 @@ const unkept = (prep: string): string => {
     if (a.ready) out.push(`Following ${follow(hunt, a.ready)} more employers.`)
     if (a.remove?.length) out.push(list(a.remove.map((r) => { const site = keepCorner(hunt, r, false); if (site) return `${site} won't come up again`; const [ats, ...b] = r.split('/'); return (ats === 'page' ? dropPage(hunt, Number(b[0])) : unfollow(hunt, ats!, b.join('/'))) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
     if (a.looked?.length) out.push(list(a.looked.map((n) => { if (typeof n === 'number') return lookedAt(hunt, n) ? `page/${n} looked at. It comes back in three days` : `there is no page/${n}`; const site = openedCorner(hunt, n); return site ? `${site} opened. It comes back in a week` : `there is no job site called ${n} here` }), ''))
+    const only = a.remove?.length || a.looked?.length, asked = a.add?.length || a.ready || a.pass?.length || a.pass_rest || a.read?.length || a.list || a.titles || a.days || a.again || a.undecided || a.limit
+    if (only && !asked) return out.join('\n\n')
     if (a.pass?.length || a.pass_rest) {
       const n = (a.pass ?? []).reduce((t, p) => t + passOn(hunt, p.postings.map(asPosting), p.why), 0) + (a.pass_rest ? passOn(hunt, justShown(), a.pass_rest) : 0), left = openPostings(hunt).length
       return [...out, `Passed on ${n}. ${left ? `${left} still to decide.` : 'Nothing left to decide.'}`].join('\n\n')
