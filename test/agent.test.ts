@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { onCalendar } from '../src/calendar/link.ts'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
-import { basicRank } from '../src/basics.ts'
+import { basicRank, toldOf } from '../src/basics.ts'
 import { exportJson, importData } from '../src/import.ts'
 import { needsOf } from '../src/hunt.ts'
 import { hunterServer } from '../src/tools.ts'
@@ -538,6 +538,19 @@ test('an application only the person can send is handed to them, answers and all
   hunt.log({ job_id: id, kind: 'applied', text: 'You sent it yourself', who: 'you' })
   assert.deepEqual([hunt.handedOver().length, JSON.parse(hunt.job(id).told!)], [0, form])
   assert.throws(() => hunt.handOver(id, 'again', []), /past that/)
+})
+test('an answer the person has to write is handed over as notes, and the notes never count as what the employer was told', async () => {
+  const { hunt, say } = await anAgent(), { id } = hunt.saveJob({ company: 'Acme', role: 'Welder', url: 'https://jobs.lever.co/acme/0b6d993e-1111-4222-8333-444455556666' }, 'agent').job
+  const form = [{ question: 'Why Acme? In your own words', answer: '- You welded two bridges (resume)', theirs: true }, { question: 'Can you lift 50 pounds?', answer: 'Yes' }]
+  await say('save_jobs', { jobs: [{ id, hand_over: { why: 'They want your own words', form } }] })
+  assert.match((await say('find_jobs', { id })).text, /not sent yet:[^]*Why Acme\? In your own words: \(they write this one; these are only notes\)/)
+  hunt.log({ job_id: id, kind: 'applied', text: 'You sent it yourself', who: 'you' })
+  assert.deepEqual(toldOf(hunt.job(id)), [form[1]])
+  const after = (await say('find_jobs', { id })).text
+  assert.match(after, /What they were told on the form:[^]*50 pounds/)
+  assert.doesNotMatch(after, /two bridges/)
+  hunt.takeBack(hunt.jobEvents(id).findLast(e => e.kind === 'applied')!.id, 'you')
+  assert.deepEqual([hunt.handedOver().map(j => j.id), toldOf(hunt.job(id)).length], [[id], 2])
 })
 
 test('an ad that says to text someone: the person fills in what only they know, sends it themselves, and nothing counts until they say so', async () => {

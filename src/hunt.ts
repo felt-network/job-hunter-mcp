@@ -317,7 +317,7 @@ export class Hunt {
     if (job.applied_at || job.stage !== 'saved') throw new Refusal(`${job.company} is past that: it is marked ${job.stage}.`)
     if (!job.url) throw new Refusal('Save the link to the form first. They need it to send this.')
     if (why.trim() === '') throw new Refusal('Say why they have to send it themselves, in one line they will read.')
-    const told = form.map(t => ({ question: t.question.trim(), answer: t.answer.trim() })).filter(t => t.question && t.answer)
+    const told = form.map((t): Told => ({ question: t.question.trim(), answer: t.answer.trim(), ...(t.theirs ? { theirs: true } : {}) })).filter(t => t.question && t.answer)
     const digits = text?.to.replace(/\D/g, '') ?? ''
     if (text && (digits.length < 10 || digits.length > 15)) throw new Refusal(`${text.to} isn't a phone number a text can go to.`, 'Give it with its area code, as the ad has it.')
     if (text && (text.name.trim() === '' || text.words.trim() === '')) throw new Refusal('Say who the text goes to, and what it says.')
@@ -582,7 +582,7 @@ export class Hunt {
     return inTx(this.db, () => {
       this.run('delete from events where id = ?', id)
       this.run(LAST_WORD, job.id)
-      if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null, told = null where id = ?', job.id)
+      if (e.kind === 'applied') this.run('update jobs set applied_at = null, proof = null, told = case when hand_over is not null and by_text is null then told end where id = ?', job.id)
       if (e.kind === 'interviewed') this.run(`delete from meetings where job_id = ? and ends = ? and state = 'done' and cal_state = 'none'`, job.id, e.at)
       if (e.kind === 'answered' || e.kind === 'interviewed' || e.kind === 'note') this.run('update events set answered_at = null where job_id = ? and answered_at = ?', job.id, e.at)
       if (STAGE_AFTER[e.kind]) this.stageNow(job.id)

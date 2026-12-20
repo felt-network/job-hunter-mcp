@@ -80,8 +80,8 @@ test('an answer the person never gave is theirs once they say it is right', () =
 })
 test('what they were told is read pay first and paperwork last', () => {
   const told = ['Do you need a visa?', 'Why us?', 'Desired salary', 'Are you legally authorized to work here?', 'When can you start?'].map(question => ({ question, answer: 'x' }))
-  assert.deepEqual(toldOf({ told: JSON.stringify(told) }).map(t => t.question), ['Desired salary', 'When can you start?', 'Why us?', 'Do you need a visa?', 'Are you legally authorized to work here?'])
-  assert.deepEqual(toldOf({ told: null }), [])
+  assert.deepEqual(toldOf({ told: JSON.stringify(told), applied_at: null }).map(t => t.question), ['Desired salary', 'When can you start?', 'Why us?', 'Do you need a visa?', 'Are you legally authorized to work here?'])
+  assert.deepEqual(toldOf({ told: null, applied_at: null }), [])
 })
 
 test('an answer that gives away the least they would take is caught, and a range or a wish is not', () => {
