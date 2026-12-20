@@ -1,6 +1,7 @@
 import { Curve, Flow, Rates, Weeks } from './charts.tsx'
 import { useState } from 'preact/hooks'
-import { endsAt } from '../src/insights.ts'
+import type { ComponentChildren } from 'preact'
+import { endsAt, USUAL } from '../src/insights.ts'
 import { Practice } from './meeting.tsx'
 import { atTime, clock, count, daysSince, dayWord, type Insights, lower, monthDay, shortDay, type State, useAct, useData } from './lib.ts'
 import { Area, formData, Loading, Problem } from './ui.tsx'
@@ -45,10 +46,10 @@ function Talks({ all, s }: { all: Talk[], s: State }) {
 function NextOne({ i, s }: { i: Insights, s: State }) {
   const { where } = endsAt(i.talks), met = new Set(i.talks.map(t => t.job_id)), m = s.meetings.find(x => x.job_id !== null && met.has(x.job_id) === (where === 'later')), what = where === 'first' ? 'a first call' : 'a second interview'
   if (!m) return <Practice what={what} first="" />
-  return <Practice what={`my ${m.title.split(',')[0]} interview`} first={<>Your next {where === 'first' ? 'first call' : 'one'} is <a href={`#/jobs/${m.job_id}`}>{m.title.split(',')[0]}</a>, {lower(dayWord(m.starts, s.now))} at {atTime(m)}.</>} />
+  return <Practice what={`my ${m.title.split(',')[0]} interview`} first={<>Your next {where === 'first' ? 'first call' : 'one'} is <a href={`#/jobs/${m.job_id}`}>{m.title.split(',')[0]}</a>, {lower(dayWord(m.starts, s.now))}{m.not_confirmed ? ', ' : ' at '}{atTime(m)}.</>} />
 }
 
-function finding(i: Insights): [string, string | null, string | null, true?] {
+function finding(i: Insights): [string, string | ComponentChildren | null, string | null, true?] {
   const calls = i.rates.groups.flatMap(g => g.rates.map(r => ({ ...r, by: g.by }))), all = i.rates.overall
   const best = calls.filter(r => r.call === 'better').sort((a, b) => b.low - a.low)[0], worst = calls.filter(r => r.call === 'worse').sort((a, b) => a.high - b.high)[0]
   const name = (r: typeof calls[number]) => (r.by === 'Title' ? (r.label === 'Other titles' ? 'Titles outside your list' : `${r.label} roles`) : r.by === 'Where you found it' ? `Jobs from ${/^linkedin/i.test(r.label) ? 'LinkedIn' : r.label.toLowerCase()}` : r.by === 'Pay' ? `Jobs where pay ${r.label.toLowerCase()}` : r.by.startsWith('How old') ? `Jobs ${r.label.toLowerCase()} you applied` : r.by.startsWith('Your agent') ? `Jobs your agent called ${r.label === 'A stretch' ? 'a stretch' : `a ${r.label.toLowerCase()}`}` : `${r.label} jobs`)
@@ -56,9 +57,10 @@ function finding(i: Insights): [string, string | null, string | null, true?] {
   if (best) return [`${name(best)} are working best.`, `${against(best)} Send more of those.${young}`, best.by === 'Title' && best.label !== 'Other titles' ? best.label : null]
   if (worst) return [`${name(worst)} aren't working.`, `${against(worst)} Put the time somewhere else.${young}`, null]
   const over = i.talks.filter(t => t.end !== 'open'), at = endsAt(i.talks), told = `You've talked to ${i.talks.length} companies and ${at.no} said no`
+  if (over.length >= 5 && over.length < USUAL.long && !over.some(t => t.end === 'offer')) return ['No offer yet, and that\'s common at this point.', <>{over.length} of your {i.talks.length} talks are finished. Employers talk to {USUAL.fewest} to {USUAL.most} people for each one they hire, <a href={USUAL.source} target="_blank" rel="noreferrer">about {USUAL.engineering} for engineers</a>. {at.where === 'first' ? `${at.first} of the ${at.no} noes came after one conversation, and about two in three people stop there. So the first call is still the one to practice.` : at.where === 'later' ? `${at.no - at.first} of the ${at.no} noes came after two conversations or more, so you get further than most. Those later rounds are the part to practice.` : ''}</>, null, at.where ? true : undefined]
   if (over.length >= 5 && !over.some(t => t.end === 'offer') && at.where === 'first') return ['When a talk ends in no, it\'s mostly the first one.', `${told}, ${at.first} of them after a single conversation. That first call is the part to practice.`, null, true]
   if (over.length >= 5 && !over.some(t => t.end === 'offer') && at.where === 'later') return ['You get past the first talk. It ends later on.', `${told}, ${at.no - at.first} of them after two conversations or more. Those later rounds are the part to practice.`, null, true]
-  if (over.length >= 5 && !over.some(t => t.end === 'offer')) return ['The interviews are the part to work on.', `You've talked to ${i.talks.length} companies. ${over.length} are finished, and none made an offer yet. Being ready for what they ask may do more for you now than sending more.`, null]
+  if (over.length >= 5 && !over.some(t => t.end === 'offer')) return ['The interviews are the part to work on.', `You've talked to ${i.talks.length} companies. ${over.length} are finished, and none made an offer. That's more than most people need. Being ready for what they ask may do more for you now than sending more.`, null]
   const lead = calls.filter(r => r.call === 'ahead').sort((a, b) => (a.more ?? 999) - (b.more ?? 999))[0]
   if (lead) return [`${name(lead)} are ahead, but it could be luck.`, `${against(lead)}${lead.more === null ? '' : ` If that holds, about ${lead.more} more would settle it.`}${young}`, lead.by === 'Title' && lead.label !== 'Other titles' ? lead.label : null]
   return [all.call === 'few' ? 'It\'s too early to say what\'s working.' : 'No title, source or pay band stands out yet.', null, null]

@@ -167,6 +167,8 @@ export function talks(hunt: Hunt, cutoff: string): Talk[] {
 }
 export const finished = (all: Talk[]): Talk[] => all.filter(t => t.end !== 'open')
 export const ENOUGH_TALKS = 5
+/** How many people employers talk to for each one they hire, and how many of every hundred get past a first call. Ashby, January 2025 to March 2026: 9.5 for customer support, 17.9 for engineering, 19.5 for data. */
+export const USUAL = { fewest: 9, most: 20, engineering: 18, past_first: 35, long: 15, source: 'https://www.ashbyhq.com/talent-trends-report/reports/2023-recruiter-productivity-trends-report' }
 export function endsAt(all: Talk[]): { no: number, first: number, where: 'first' | 'later' | null } {
   const no = all.filter(t => t.end === 'no'), first = no.filter(t => t.times === 1).length
   return { no: no.length, first, where: no.length < 4 ? null : first / no.length >= 0.6 ? 'first' : first / no.length <= 0.4 ? 'later' : null }
@@ -190,9 +192,9 @@ const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`
 function talksText(all: Talk[]): string[] {
   if (all.length === 0) return []
   const out: string[] = [], over = finished(all), n = (e: Talk['end']) => over.filter(t => t.end === e).length, blank = all.filter(t => t.asked === null)
-  out.push(`After talking to someone: ${all.length} ${all.length === 1 ? 'company' : 'companies'}, ${over.length} finished: ${n('no')} said no, ${n('quiet')} went quiet, the person stopped ${n('stopped')}, ${n('offer')} made an offer.${over.length >= ENOUGH_TALKS && n('offer') === 0 ? ' The interviews look like the part to work on now.' : ''}`)
+  out.push(`After talking to someone: ${all.length} ${all.length === 1 ? 'company' : 'companies'}, ${over.length} finished: ${n('no')} said no, ${n('quiet')} went quiet, the person stopped ${n('stopped')}, ${n('offer')} made an offer.${over.length < ENOUGH_TALKS || n('offer') > 0 ? '' : over.length < USUAL.long ? ` No offer yet is common at this point: employers talk to ${USUAL.fewest} to ${USUAL.most} people for each one they hire, about ${USUAL.engineering} for engineers. Don't tell them their interviews are the problem.` : ' That is more talks than most people need for an offer, so the interviews look like the part to work on now.'}`)
   const at = endsAt(all)
-  if (at.where) out.push(`  ${at.first} of the ${at.no} noes came after a single talk, so ${at.where === 'first' ? 'the first call is the one to practice with them' : 'the later rounds are the ones to practice with them'}. This counts the talks logged, so log every round as its own interviewed.`)
+  if (at.where) out.push(`  ${at.first} of the ${at.no} noes came after a single talk, so ${at.where === 'first' ? `the first call is the one to practice with them. That is usual: about ${USUAL.past_first} in 100 people get past one` : 'the later rounds are the ones to practice with them'}. This counts the talks logged, so log every round as its own interviewed.`)
   if (blank.length) out.push(`  Nothing is saved about what these asked: ${blank.slice(0, 8).map(t => `#${t.job_id} ${t.company}`).join(', ')}. Ask the person about the latest one while they still remember it. Save it with log_event, kind note, asked.`)
   return out
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { importData, type ImportFile } from '../src/import.ts'
-import { endsAt, insights, insightsText, outcomes, quietBefore, replyCurve, wilson } from '../src/insights.ts'
+import { endsAt, ENOUGH_TALKS, USUAL, insights, insightsText, outcomes, quietBefore, replyCurve, wilson } from '../src/insights.ts'
 import { aHunt } from './helpers.ts'
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString()
@@ -70,9 +70,18 @@ test('after the talks: who said no and how soon, and what they asked can be adde
   hunt.theyAsked(ids[0]!, 'Pay? (Hard)')
   assert.equal(at(ids[0]!).asked, 'Why us?\nPay? (Hard)')
   assert.equal(hunt.asked().length, 1)
-  assert.match(insightsText(insights(hunt)), /6 companies, 5 finished: 5 said no.*part to work on[^]*Nothing is saved about what these asked: #/)
+  assert.match(insightsText(insights(hunt)), /6 companies, 5 finished: 5 said no.*No offer yet is common at this point: employers talk to 9 to 20 people for each one they hire[^]*Don't tell them their interviews are the problem\.[^]*5 of the 5 noes[^]*That is usual: about 35 in 100 people get past one[^]*Nothing is saved about what these asked: #/)
   const { job } = hunt.saveJob({ company: 'New', role: 'Engineer' }, 'agent')
   assert.throws(() => hunt.theyAsked(job.id, 'Why?'), /talked to New yet/)
+})
+
+test('only after more talks than most people need are the interviews called the part to work on', () => {
+  const { hunt, clock } = aHunt(), ids = Array.from({ length: USUAL.long }, (_, i) => hunt.saveJob({ company: `Co ${i}`, role: 'Engineer' }, 'agent').job.id), end = (some: number[]) => { for (const id of some) hunt.log({ job_id: id, kind: 'rejected', text: 'No', who: 'agent' }); return insightsText(insights(hunt)) }
+  for (const id of ids) hunt.log({ job_id: id, kind: 'interviewed', text: 'First call', who: 'agent' })
+  clock.now = '2026-03-08T17:00:00.000Z'
+  assert.doesNotMatch(end(ids.slice(0, ENOUGH_TALKS - 1)), /No offer yet|part to work on/)
+  assert.match(end(ids.slice(ENOUGH_TALKS - 1, USUAL.long - 1)), /14 finished.*is common at this point/)
+  assert.match(end(ids.slice(USUAL.long - 1)), /15 finished.*more talks than most people need for an offer, so the interviews look like the part to work on now/)
 })
 
 test('where the noes come: after one talk, or after getting further, and nothing said on too few', () => {
