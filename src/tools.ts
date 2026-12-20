@@ -379,7 +379,7 @@ export function hunterServer(c: Context): McpServer {
       catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
     }
     if (posting && verdict !== 'stop') {
-      const others = await othersAt(hunt, get, posting).catch(() => null), yes = r.same_posting !== null && hunt.approval(r.same_posting.id) === 'Apply'
+      const others = await othersAt(hunt, get, posting, a.company).catch(() => null), yes = r.same_posting !== null && hunt.approval(r.same_posting.id) === 'Apply'
       if (others === null) extra.unshift(`${a.company}'s other openings couldn't be read. Look at their jobs page before you use an application on this one: there may be a better fit. If you can't open it either, go on with this one.`)
       else if (others.length) extra.unshift(`ALSO OPEN AT ${a.company.toUpperCase()}, and allowed by their rules on title, place and pay: ${others.length}. That makes ${others.length > 1 ? 'them allowed, not good fits. Read each one' : 'it allowed, not a good fit. Read it'} whole before you send anything here, and choose: this one, or ${others.length > 1 ? 'one of these that fits' : 'that one if it fits'} them clearly better. Send one, not several. Each application here counts toward the limit for this company. ${yes ? 'They said yes to this job, so' : 'If they already said yes to this job,'} ask them with ask_person before you send a different one.\n${list(others.slice(0, 5).map(o => `${o.role} · ${[o.pay ? pay({ pay_min: o.pay.min, pay_max: o.pay.max, pay_currency: o.pay.currency, pay_per: o.pay.per }) : null, o.place, o.job ? `saved as #${o.job}` : null].filter(Boolean).join(' · ')} · ${o.url}`), '')}${others.length > 5 ? `\nand ${others.length - 5} more` : ''}`)
     }
@@ -763,4 +763,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.134.0'
+export const VERSION = '0.134.1'

@@ -42,3 +42,8 @@ test('when the person said yes to this job, a better one beside it goes to them 
   hunt.answerAsk(hunt.openAsks()[0]!.id, 'Apply')
   assert.match(await asking(jobs, on), /They said yes to this job, so ask them/)
 })
+test('a job they applied to before its link was kept is not offered as new', async () => {
+  const on = aHunt(), { hunt } = on, old = hunt.saveJob({ company: 'Acme', role: 'Product Engineer, AI Foundations (AI Agents)' }, 'agent').job
+  hunt.log({ job_id: old.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  assert.deepEqual(others(await asking([job(1, 'Product Engineer II'), job(2, 'Product Engineer, AI Foundations (Agents)'), job(3, 'Product Engineer, Billing')], on)), ['Product Engineer, Billing'])
+})

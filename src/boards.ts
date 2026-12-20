@@ -266,13 +266,14 @@ async function readLately(get: Fetch, ats: Ats, board: string): Promise<{ list: 
   return { list, kept: false }
 }
 export type Other = Listing & { job: number | null }
-export async function othersAt(hunt: Hunt, get: Fetch, p: Posting): Promise<Other[] | null> {
+export async function othersAt(hunt: Hunt, get: Fetch, p: Posting, company: string): Promise<Other[] | null> {
   const { list } = await readLately(get, p.ats, p.board)
   if (!list) return null
   const here = `${p.ats}:${p.id}`, names = new Set([fold(list.find(l => l.key === here)?.role ?? '')]), out: (Other & { rank: number })[] = [], resume = hunt.resume()?.text
+  const noLink = (hunt.db.prepare('select role from jobs where company_key = ? and applied_at is not null and posting_key is null').all(companyKey(company)) as { role: string }[]).map(j => j.role)
   for (const l of list) {
     const f = l.key === here ? null : fits(hunt, l), job = hunt.db.prepare('select id, stage from jobs where posting_key = ?').get(l.key) as { id: number, stage: string } | undefined
-    if (!f?.ok || (job && job.stage !== 'saved') || hunt.passedOn(l.key) || names.has(fold(l.role))) continue
+    if (!f?.ok || (job && job.stage !== 'saved') || hunt.passedOn(l.key) || names.has(fold(l.role)) || noLink.some(r => likeness(r, l.role) >= 0.85)) continue
     names.add(fold(l.role)); out.push({ ...l, job: job?.id ?? null, rank: f.rank })
   }
   const close = resume ? closeness(resume, out, list) : new Map<string, number>()
