@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { agreedTo, toldOf } from '../src/basics.ts'
 import type { ByText, Need } from '../src/hunt.ts'
 import { clock, dateKey, type Job, payFor, type State, useAct, cv } from './lib.ts'
-import { Copy, Field, formData, Problem } from './ui.tsx'
+import { Answers, Copy, Field, formData, Problem } from './ui.tsx'
 
 export const needsOf = (j: Job): Need[] => (j.needs === null ? [] : JSON.parse(j.needs) as Need[])
 
@@ -74,7 +74,7 @@ function ByForm({ j, name, wait, file }: { j: Job & { changed?: string | null },
     <div class="hand">{name && <h3><a href={`#/jobs/${j.id}`}>{j.company}</a>, {j.role}</h3>}<p>{wait ? <><b>Don't send this yet.</b> Your agent has stopped applying, and <a href="#/">Today</a> says why.</> : j.hand_over}</p>{j.changed && !wait && <p class="doubt"><b>Their posting changed since this was saved.</b> {j.changed}</p>}
       <div class="row">{!wait && <a class="button ink" href={j.url!} target="_blank" rel="noreferrer">Open the form</a>}<button disabled={busy} onClick={() => { void run('log', { job_id: j.id, kind: 'applied', text: 'You sent it yourself' }) }}>I sent it</button><button disabled={busy} onClick={() => { void run('decide', { job_id: j.id, say: 'Skip' }) }}>Skip</button></div>
       {file && !wait && <YourFile />}
-      {form.length > 0 && <details open={!name}><summary>What to put, {form.length === 1 ? 'one answer' : `${form.length} answers`}</summary><dl class="right">{form.map(t => <div key={t.question}><dt>{t.question}</dt><dd><span>{t.answer}</span>{t.answer.length > 4 && <Copy text={t.answer} />}</dd></div>)}</dl></details>}
+      {form.length > 0 && <details open={!name}><summary>What to put, {form.length === 1 ? 'one answer' : `${form.length} answers`}</summary><Answers form={form} /></details>}
       <Problem>{problem}</Problem></div>
   )
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { aboutThem, atLength } from '../src/text.ts'
+import { toldOf } from '../src/basics.ts'
 import { clock, type Job, since, type State, useAct } from './lib.ts'
-import { Copy, Problem } from './ui.tsx'
+import { Answers, Copy, Problem } from './ui.tsx'
 
 export type Done = { id: number, question: string, answer: string, reply?: { job: Job, to: string } }
 const SLOW_MS = 15 * 60_000, CHECKED_MS = 45 * 60_000
@@ -12,6 +13,7 @@ export const isQuick = (a: State['asks'][number]): boolean => a.kind === 'questi
 export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDone }: { a: State['asks'][number], now: string, here?: boolean, quick?: boolean, fold?: boolean, note?: string, among?: string, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
   const at = [...new Set(a.jobs.map(j => j.company))], only = a.kind === 'question' && at.length === 1 && aboutThem(a.question, at[0]!) ? at[0]! : null
+  const ready = a.kind === 'question' && a.jobs.length === 1 && a.jobs[0]!.hand_over !== null && a.jobs[0]!.told !== null ? a.jobs[0]! : null
   const choices = a.choices ? JSON.parse(a.choices) as string[] : null, plain = choices !== null && a.kind === 'question'
   const answer = (t: string) => { void run('answer_ask', { id: a.id, answer: t }).then((r) => { if (r) onDone({ id: a.id, question: a.question, answer: t }) }) }
   const names = a.jobs.map((j, i) => <>{i > 0 && (i === a.jobs.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${j.id}`}>{j.company}</a>{at.length < a.jobs.length && a.jobs.some(x => x.id !== j.id && x.company === j.company) && ` (${j.role})`}</>), drop = <button class="link" onClick={() => { void run('drop_ask', { id: a.id }) }}>Skip this question</button>
@@ -29,6 +31,7 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
         ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Answer in my words</button>}</div>
         : atLength(a.question) ? <form class="long" onSubmit={(e) => { e.preventDefault(); answer(text) }}><textarea aria-labelledby={`ask${a.id}`} rows={2} value={text} onInput={e => setText(e.currentTarget.value)} required /><div class="row"><button class="ink" disabled={busy}>Save it</button></div></form>
         : line}
+      {ready && <details class="notes" open={!fold}><summary>What goes to {ready.company}</summary><Answers form={toldOf(ready)} /></details>}
       <Problem>{problem}</Problem>
       <p class="fine">{only && `This goes to ${only} and nobody else. `}{!here && a.jobs.length > 2 ? <span class="co">For {a.jobs.length} jobs, at {places}. </span> : !here && a.jobs.length > 0 && <span class="co">{a.kind === 'sent_unasked' ? 'About ' : a.jobs.some(j => j.stage === 'saved') ? 'Holding up ' : 'For '}{names}. </span>}Asked {since(a.asked_at, now) === 'just now' ? 'just now' : `${since(a.asked_at, now)} ago`}. {drop}</p>
     </>

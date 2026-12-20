@@ -43,3 +43,5 @@ export const Loading = () => <p class="mute loading">One moment…</p>
 
 export const formData = (e: Event): Record<string, string> => { e.preventDefault(); return Object.fromEntries([...new FormData(e.currentTarget as HTMLFormElement)].map(([k, v]) => [k, String(v).trim()])) }
 export const filled = (d: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(d).filter(([, v]) => v !== ''))
+
+export const Answers = ({ form }: { form: { question: string, answer: string }[] }) => <dl class="right">{form.map(t => <div key={t.question}><dt>{t.question}</dt><dd class={t.answer.length > 160 ? 'long' : ''}><span>{t.answer}</span>{t.answer.length > 4 && <Copy text={t.answer} />}</dd></div>)}</dl>
