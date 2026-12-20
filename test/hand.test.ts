@@ -36,3 +36,11 @@ test('a date, a shift, a name, a quote and the question itself are all fine', as
   for (const [n, line] of why.entries()) assert.match(await ask({ question: `What do you use today, number ${'abcdefgh'[n]}?`, why: line, choices: ['One', `Other ${n}`] }), /on their dashboard/, line)
   assert.match(await ask({ question: 'Is the new resume right?', why: 'They\'ve had the new one since 4:14 PM.' }), /You wrote "since 4:14 PM"/)
 })
+
+test('asking the same question again replaces the line under it, and one only worded like it does not', async () => {
+  const { hunt } = aHunt(), ask = await callerOf(hunt, 'ask_person'), Q = 'How many years have you used a forklift at work?'
+  await ask({ question: Q, why: 'Two forms ask.' }); await ask({ question: Q, why: 'Three forms ask, and one closes Friday, March 6.' })
+  assert.deepEqual(hunt.openAsks().map(a => a.why), ['Three forms ask, and one closes Friday, March 6.'])
+  await ask({ question: 'For how many years have you used a forklift at work?', why: 'Alder asks.' })
+  assert.deepEqual(hunt.openAsks().map(a => a.why), ['Three forms ask, and one closes Friday, March 6.'])
+})
