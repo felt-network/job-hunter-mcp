@@ -8,7 +8,7 @@ import { longEnding, missingBasics, basicRank, notSaying, tellsFloor, toldOf } f
 import { cornersDue, keepCorner, openedCorner } from './corners.ts'
 import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from './public.ts'
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
-import { changed, isWaiting, lookAgain, sayChanged, stillFits, tookOff } from './waiting.ts'
+import { changed, isOffPage, isWaiting, keepTexts, lookAgain, markOffPage, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted, unseen } from './posted.ts'
 import { appliedAt, othersAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, PLACES_NAMED, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
@@ -47,6 +47,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
 const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have)'}: ${n.have ?? 'NOTHING SAVED COVERS IT'}`
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
+const postingText = (hunt: Hunt, id: number, t: string): string => (isOffPage(hunt, id) ? `THIS TEXT WAS READ OFF AN ORDINARY WEB PAGE. It should be about this job or the company, and end on this job, not a footer or another job. If not, open the page or leave it out of the notes. Saving the posting's own words, copied whole, as description settles it.\n${theirs(t)}` : theirs(t))
 const WORKED_OUT = 60, FEW_SITES = 10, LOOKED_UP = 12
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const openerIn = (prep: string): string => {
@@ -96,6 +97,10 @@ const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These
 const AT_A_TIME = 4
 const A_POSTING = 700
 const SHORT = 150
+const keptLine = (all: { job: Job, shown: boolean }[]): string[] => {
+  const say = (x: { job: Job }[]): string => x.map(({ job }) => `#${job.id} ${job.company}`).join(', '), shown = all.filter(x => x.shown)
+  return all.length ? [`KEPT THE POSTING FOR ${all.length} ${all.length === 1 ? 'JOB' : 'JOBS'} SAVED WITHOUT ONE, while it was still up: ${say(all)}.${shown.length ? ` Nothing to do about ${all.length === 1 ? 'it' : 'these'} now. ${say(shown)} ${shown.length === 1 ? 'was' : 'were'} read off an ordinary web page, so ${shown.length === 1 ? 'it\'s marked on the job' : 'they\'re marked on the jobs'}, and you'll be asked to check ${shown.length === 1 ? 'it' : 'them'} before notes are written from ${shown.length === 1 ? 'it' : 'them'}.` : ''}`] : []
+}
 const keptFromPage = (t: string): string => {
   const one = t.replace(/\s+/g, ' ').trim(), n = one.split(' ').length
   return `${n < SHORT ? 'THIS MAY BE CUT SHORT. ' : ''}Kept the posting as their page shows it under its title, ${n.toLocaleString('en-US')} words, from "${clip(one, 70)}" to "${one.slice(-70).replace(/^\S*\s/, '')}"${/[.!?]$/.test(one) ? '' : '.'} Check both ends: the start should be about this job or the company, and the end should finish a sentence about this job, not a footer, a form or another job. If either is wrong${n < SHORT ? ', or part is missing' : ''}, open the page and save the posting's own words, copied whole, as description. Never a summary or text you wrote.`
@@ -274,7 +279,7 @@ export function hunterServer(c: Context): McpServer {
       return [jobLine(j, z0), j.url, j.source ? `Found on ${j.source}` : null, j.fit_why ? `Why it fits: ${j.fit_why}` : null, j.needs ? `What they ask for:\n${list(needsOf(j).map(needLine), '')}` : null, j.proof ? `Proof it was sent: ${j.proof}` : null, j.told ? `${j.applied_at ? 'What they were told on the form' : 'Ready for the form, and not sent yet'}:\n${list(toldOf(j).map(t => `${t.question}: ${t.theirs ? '(they write this one; these are only notes) ' : ''}${t.answer}`), '')}` : null,
         `History:\n${list(hunt.jobEvents(j.id).map(e => `entry #${e.id}, ${sayWhen(e.at, z0)}, ${e.kind}${e.person ? ` (${e.person})` : ''}: ${e.text}${e.needs_reply && !e.answered_at ? ' [WAITING FOR AN ANSWER]' : ''}`), 'nothing yet')}`,
         hunt.jobMeetings(j.id).length ? `Meetings:\n${list(hunt.jobMeetings(j.id).map(m => `${meetingLine(m, z0)}${m.link ? `, ${m.link}` : ''}${m.outcome ? `. ${m.outcome}` : ''}${m.asked ? `. They asked: ${m.asked}` : ''}`), '')}` : null,
-        j.description ? theirs(j.description) : null].filter(Boolean).join('\n\n')
+        j.description ? postingText(hunt, j.id, j.description) : null].filter(Boolean).join('\n\n')
     }
     if (a.companies) {
       const all = hunt.whoIsHere(a.companies), name = (j: Job) => `#${j.id} ${j.company}, ${j.role}`, sent = (j: Job) => j.applied_at !== null || j.stage === 'applied'
@@ -324,7 +329,7 @@ export function hunterServer(c: Context): McpServer {
       if (hand_over && id === undefined) throw new Refusal('Save the job first, then hand it over with its id.')
       if (told && id === undefined) throw new Refusal('told is for an application that has gone out.', 'Save the job, then log_event applied with told.')
       if (j.fit && !(j.needs ?? (id === undefined ? [] : needsOf(hunt.job(id)))).length) throw new Refusal(`Say what the fit rests on: needs, each thing ${j.company ?? 'the posting'} asks for with what the person has for it, or null.`, 'Read the posting whole first.')
-      if (id !== undefined) { if (told) hunt.toldThem(id, told); if (hand_over) hunt.handOver(id, hand_over.why, hand_over.form, hand_over.text); const now = Object.keys(j).length ? hunt.changeJob(id, j) : hunt.job(id); return { j: now, made: false, line: `changed ${jobLine(now, zone())}${low(now)}` } }
+      if (id !== undefined) { if (j.description) markOffPage(hunt, id, false); if (told) hunt.toldThem(id, told); if (hand_over) hunt.handOver(id, hand_over.why, hand_over.form, hand_over.text); const now = Object.keys(j).length ? hunt.changeJob(id, j) : hunt.job(id); return { j: now, made: false, line: `changed ${jobLine(now, zone())}${low(now)}` } }
       if (!j.company || !j.role) throw new Refusal('A new job needs a company and a role.')
       const text = j.description ?? (j.url ? textRead(postingKey(j.url)) : undefined)
       const before = hunt.twin(j.company, j.role), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
@@ -337,7 +342,7 @@ export function hunterServer(c: Context): McpServer {
     }))
     await Promise.all(lines.filter(x => ownWords(x.j) && x.j.url && (postingOf(x.j.url) || (lines.length <= FEW_SITES && siteHost(x.j.url)))).map(async (x) => {
       const l = await readPosting(get, x.j.url!, hunt.now(), x.j.description ? undefined : x.j.role).catch(() => null)
-      if (l?.text) { hunt.changeJob(x.j.id, { description: l.text }); if (l.shown) x.line += `\n  ${keptFromPage(l.text)}` }
+      if (l?.text) { hunt.changeJob(x.j.id, { description: l.text }); if (l.shown) { markOffPage(hunt, x.j.id, true); x.line += `\n  ${keptFromPage(l.text)}` } }
       else if (!x.j.description) x.line += '\n  The posting\'s text couldn\'t be read, so none is kept. If you have it, save it as description.'
     }))
     const cv = hunt.resume(), found = cv ? saidOnResume(a.jobs.flatMap(j => j.needs ?? []), cv.text) : []
@@ -582,7 +587,7 @@ const unkept = (prep: string): string => {
     const z0 = zone()
     if (job?.url && !job.description) {
       const l = await readPosting(get, job.url, hunt.now(), job.role).catch(() => null)
-      if (l?.text) { if (!l.shown) rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
+      if (l?.text) { if (l.shown) markOffPage(hunt, job.id, true); else rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
     }
     return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
       m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m), toldBefore(),
@@ -595,7 +600,7 @@ const unkept = (prep: string): string => {
       job && !job.needs ? `NOTHING SAVED SAYS WHAT THEY ASK FOR. Read the posting, then save_jobs with id ${job.id}, needs: each thing they ask for beside what the person has. The gaps are what they'll be pressed on, and the person sees them beside these notes.` : null,
       job?.told && job.applied_at ? `WHAT THIS COMPANY HAS ALREADY BEEN TOLD, on the form. They have it in front of them, so the notes must agree with it, and anything that has changed since needs a line:\n${list(toldOf(job).map(t => `${t.question}: ${clip(t.answer, 600)}`), '')}` : null,
       job?.needs ? `WHERE THEY MATCH. Expect questions about the gaps, so give each one an honest line:\n${list(needsOf(job).map(needLine), '')}` : null,
-      job?.description ? theirs(job.description) : job ? 'The posting\'s text isn\'t saved and can\'t be read from here. Find it on the company\'s site or in what the recruiter sent, and save it with save_jobs, description.' : null].filter(Boolean).join('\n\n')
+      job?.description ? postingText(hunt, job.id, job.description) : job ? 'The posting\'s text isn\'t saved and can\'t be read from here. Find it on the company\'s site or in what the recruiter sent, and save it with save_jobs, description.' : null].filter(Boolean).join('\n\n')
   }
   tool('book', 'Book, move or finish a meeting', 'Put an interview or call on the calendar with its link and prep. With id: move it, add to it, cancel it, or say how it went. With id alone: everything to write the person\'s notes from. With job_id alone, the same before anything is booked, so they can get ready days ahead: job_id with prep saves them, and they move onto the meeting when there is one. A recorded interview, a test or a take-home is a task, not a meeting: task alone gives you the same material, and task with prep puts the notes on their card. A time that has passed is fine: the person is asked how it went. It refuses a time outside the person\'s hours or on top of something else, and if agent_books is asks it refuses without said.', {
     id: z.number().int().optional().describe('An existing meeting'), task: z.number().int().optional().describe('An open task from today, for its notes'), job_id: z.number().int().optional(), title: z.string().optional().describe('Needed for a new one. Company first: "Acme, technical interview"'), starts: z.string().optional().describe('Needed for a new one. 2026-03-04T15:00 in the person\'s time zone, or with an offset if the other side named another zone'), minutes: z.number().int().min(5).max(600).optional().describe('30 if left out'),
@@ -701,7 +706,8 @@ const unkept = (prep: string): string => {
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
     await lookAgain(hunt, get)
-    const moved = await dropMoved(hunt, get), due = pagesDue(hunt), hand = [...(moved.length ? [`Addresses that changed hands:\n${list(moved, '')}`] : []), ...(due.length ? [byHand(due)] : []), ...toSettle(hunt), ...toOpen(hunt), ...toSearch(hunt)]
+    const texts = await keepTexts(hunt, get)
+    const moved = await dropMoved(hunt, get), due = pagesDue(hunt), hand = [...(moved.length ? [`Addresses that changed hands:\n${list(moved, '')}`] : []), ...(due.length ? [byHand(due)] : []), ...toSettle(hunt), ...keptLine(texts), ...toOpen(hunt), ...toSearch(hunt)]
     if (!a.titles?.length && !a.words?.length && rules.titles.length === 0) return [...out, ...hand, 'The rules have no titles to look for, so everything would match. Set titles in rules, or pass titles here.'].join('\n\n')
     hunt.startLooking()
     const r = await scan(hunt, { limit: a.limit ?? 20, reuse: true, ...(a.titles ? { titles: a.titles } : {}), ...(a.words ? { words: a.words } : {}), ...(a.new_employers ? { new_employers: true } : {}), ...(a.again ? { again: true } : {}), ...(a.undecided ? { undecided: true } : {}), ...(a.days ? { since: new Date(hunt.now().getTime() - a.days * 86_400_000).toISOString() } : {}) }, get)
@@ -782,4 +788,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.140.0'
+export const VERSION = '0.141.0'

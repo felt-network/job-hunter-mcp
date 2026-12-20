@@ -32,6 +32,33 @@ export async function lookAgain(hunt: Hunt, get: Fetch = fetch): Promise<void> {
   const still = new Set(jobs.map(j => String(j.id)))
   hunt.set(KEY, JSON.stringify(Object.fromEntries(Object.entries(all).filter(([id]) => still.has(id)))))
 }
+const TRIED = 'text_tries', TRIES = 3, TEXTS_AT_ONCE = 12, A_WHOLE_POSTING = 150
+const OFF_PAGE = 'text_off_page'
+const offPages = (hunt: Hunt): number[] => JSON.parse(hunt.setting(OFF_PAGE) ?? '[]') as number[]
+/** Whether the text kept for a job was read off an ordinary page, so it may hold a footer or another job, and nobody has put the right words in since. */
+export const isOffPage = (hunt: Hunt, id: number): boolean => offPages(hunt).includes(id)
+export function markOffPage(hunt: Hunt, id: number, on: boolean): void {
+  if (isOffPage(hunt, id) !== on) hunt.set(OFF_PAGE, JSON.stringify(on ? [...offPages(hunt), id] : offPages(hunt).filter(x => x !== id)))
+}
+/** Postings come down, and interview notes are written from them. Fetches the text of open jobs that never had one, those with a person in them first, a few at a time. One that is gone is not asked for again. */
+export async function keepTexts(hunt: Hunt, get: Fetch = fetch): Promise<{ job: Job, shown: boolean }[]> {
+  const tried = JSON.parse(hunt.setting(TRIED) ?? '{}') as Record<string, number>, tries = (j: Job): number => tried[j.id] ?? 0, turn = (j: Job): number => (j.stage === 'applied' ? 1 : j.stage === 'saved' ? 2 : 0)
+  const due = hunt.jobs({ open: true, limit: 10_000 }).rows.filter(j => j.url && !j.description && tries(j) < TRIES).sort((a, b) => tries(a) - tries(b) || turn(a) - turn(b) || b.id - a.id).slice(0, TEXTS_AT_ONCE)
+  if (due.length === 0) return []
+  const boards = new Map<string, Promise<Listing[] | null>>(), kept: { job: Job, shown: boolean }[] = []
+  const on = (ats: Parameters<typeof readBoard>[1], board: string) => { const k = `${ats}/${board}`; if (!boards.has(k)) boards.set(k, readBoard(get, ats, board).catch(() => null)); return boards.get(k)! }
+  await Promise.all(due.map(async (j) => {
+    const p = postingOf(j.url!), board = p ? await on(p.ats, p.board) : null, l = p ? board?.find(x => x.key === `${p.ats}:${p.id}`) : await readPosting(get, j.url!, hunt.now(), j.role).catch(() => null)
+    const whole = l?.text && (!l.shown || l.text.split(/\s+/).length >= A_WHOLE_POSTING) ? l.text : null
+    if (!whole) { tried[j.id] = board ? TRIES : tries(j) + 1; return }
+    delete tried[j.id]
+    if (hunt.job(j.id).description) return
+    if (l!.shown) markOffPage(hunt, j.id, true)
+    kept.push({ job: hunt.changeJob(j.id, { description: whole }), shown: l!.shown === true })
+  }))
+  hunt.set(TRIED, JSON.stringify(tried))
+  return kept.sort((a, b) => b.job.id - a.job.id)
+}
 export function changed(hunt: Hunt): Changed[] {
   const all = looks(hunt)
   return waiting(hunt).flatMap((job) => {
