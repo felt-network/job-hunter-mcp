@@ -79,6 +79,23 @@ test('a scan shows a fitting posting once, leaves out the rest and says why', as
   const second = await scan(hunt, { limit: 10 }, get)
   assert.deepEqual([second.found.length, second.still.map(s => s.role)], [0, ['Senior Product Engineer']])
 })
+test('a job Ashby calls remote is not remote when it is hybrid, unless its place or its title says so', async () => {
+  const { hunt } = aHunt()
+  hunt.setRules({ titles: ['Product Engineer'], places: ['United States', 'Boise, ID'], remote: 'only', per_company: 50 })
+  let n = 0
+  const job = (role: string, location: string, o = {}) => ({ id: `${10000000 + n++}-2222-3333-4444-555555555555`, title: `Product Engineer, ${role}`, location, isRemote: true, workplaceType: 'Hybrid', publishedAt: '2026-03-03T00:00:00Z', jobUrl: `https://jobs.ashbyhq.com/acme/${role}`, ...o })
+  const jobs = [
+    job('Web', 'US California (Redwood City) - Office'), job('Core', 'US-WA-Bellevue'), job('Boise', 'Boise, ID'),
+    job('Choice', 'New York, NY (HQ)', { secondaryLocations: [{ location: 'Remote (US)' }] }), job('Country', 'San Francisco', { secondaryLocations: [{ location: 'United States' }] }), job('Titled (Remote)', 'Boise, ID'),
+    job('Remote', 'Boise, ID', { workplaceType: 'Remote' }), job('Unsaid', 'Boise, ID', { workplaceType: null }), job('Unmarked', 'Boise, ID', { workplaceType: 'Remote', isRemote: null }),
+  ]
+  const get = answerWith({ 'job-board/acme': { jobs } }), names = (l: { role: string }[]) => l.map(f => f.role.replace('Product Engineer, ', '')).sort()
+  await addBoards(hunt, ['ashby/acme'], get)
+  assert.deepEqual(names((await scan(hunt, { limit: 20 }, get)).found), ['Choice', 'Country', 'Remote', 'Titled (Remote)', 'Unmarked', 'Unsaid'])
+  hunt.setRules({ remote: 'any', places: ['Boise, ID'] })
+  const near = await scan(hunt, { limit: 20 }, get)
+  assert.ok(names([...near.found, ...near.still]).includes('Boise'))
+})
 test('a posting nobody decided on keeps coming back until it is saved, passed on or gone', async () => {
   const { hunt } = aHunt()
   hunt.setRules({ titles: ['Product Engineer'], per_company: 9 })

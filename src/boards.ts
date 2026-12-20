@@ -37,13 +37,16 @@ async function leverTurn(): Promise<void> {
   if (wait > 0) await new Promise(r => setTimeout(r, wait))
 }
 
+const ashbyPlace = (j: any): string => [j.location, ...(j.secondaryLocations ?? []).map((x: any) => x.location)].filter(Boolean).join(' / ')
+const reallyRemote = (place: string, role: string): boolean => saysRemote({ place, role, remote: null }) || place.split(' / ').some(p => fold(p) in WIDER)
+
 export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Listing[] | null> {
   if (ats === 'ashby') {
     const d = await json(get, `https://api.ashbyhq.com/posting-api/job-board/${enc(board)}?includeCompensation=true`)
     if (d === null) return null
     return d.jobs.filter((j: any) => j.isListed !== false).map((j: any): Listing => ({
-      key: `ashby:${j.id}`, company: tidy(board), role: j.title.trim(), url: j.jobUrl, place: [j.location, ...(j.secondaryLocations ?? []).map((x: any) => x.location)].filter(Boolean).join(' / '),
-      remote: j.isRemote ?? null, posted: j.publishedAt ?? null, pay: readPay(j.compensation?.compensationTierSummary ?? ''), text: j.descriptionPlain ?? null,
+      key: `ashby:${j.id}`, company: tidy(board), role: j.title.trim(), url: j.jobUrl, place: ashbyPlace(j),
+      remote: j.workplaceType === 'Hybrid' ? reallyRemote(ashbyPlace(j), j.title.trim()) : j.workplaceType === 'Remote' || (j.isRemote ?? null), posted: j.publishedAt ?? null, pay: readPay(j.compensation?.compensationTierSummary ?? ''), text: j.descriptionPlain ?? null,
     }))
   }
   if (ats === 'greenhouse') {
@@ -219,7 +222,7 @@ const WIDER: Record<string, string[]> = {
 }
 const NOT_ENGLISH_REMOTE = /\bremote\b|anywhere|worldwide|distributed|\bwork (at|from) home\b|\btelecommut/i
 const TITLED_REMOTE = /[-–—(,|/:]\s*(100% |fully |us |usa )?(remote|work (at|from) home|telecommute)\b(?! (sens|support|monitor|patient|access|desk|control|work))|\bremote\s*[)\]]?\s*$/i
-export const saysRemote = (l: Listing): boolean => l.remote === true || NOT_ENGLISH_REMOTE.test(l.place) || (l.remote === null && TITLED_REMOTE.test(l.role))
+export const saysRemote = (l: Pick<Listing, 'place' | 'role' | 'remote'>): boolean => l.remote === true || NOT_ENGLISH_REMOTE.test(l.place) || (l.remote === null && TITLED_REMOTE.test(l.role))
 const COUNTRIES = new Set([...Object.keys(WIDER), ...Object.values(WIDER).flat(), 'australia', 'new zealand', 'india', 'japan', 'singapore', 'brazil', 'mexico', 'austria', 'belgium', 'denmark', 'finland', 'norway', 'switzerland'])
 const broadPlace = (p: string): boolean => COUNTRIES.has(fold(p)) || NOT_ENGLISH_REMOTE.test(p)
 function theirPlace(places: string[], at: string, remote: boolean): boolean {

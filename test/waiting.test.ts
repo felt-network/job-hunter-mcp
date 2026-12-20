@@ -55,6 +55,16 @@ test('what was already different before the first look is not missed', async () 
   const bare = held('Short note.')
   await lookAgain(bare.hunt, board([{ text: `${ABOUT} ${MOVED}` }])); assert.match(sayChanged(changed(bare.hunt)[0]!), /^It says: .*San Francisco/)
 })
+test('one saved as remote whose own job list says hybrid is brought back to them', async () => {
+  const at = async (workplaceType: string, location = 'New York') => {
+    const { hunt } = aHunt(), id = ASHBY.split('/').at(-1)!, job = hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: ASHBY, place: 'New York', remote: true, description: ABOUT }, 'agent').job
+    hunt.handOver(job.id, 'It has a human check at the end.', [])
+    await lookAgain(hunt, (async () => Response.json({ jobs: [{ id, title: 'Product Engineer', location, isRemote: true, workplaceType, jobUrl: ASHBY, descriptionPlain: ABOUT }] })) as unknown as typeof fetch)
+    return changed(hunt).map(sayChanged)
+  }
+  assert.deepEqual(await at('Hybrid'), ['It gives the place as New York. It was New York, Remote before.'])
+  assert.deepEqual(await at('Remote'), [])
+})
 test('two ways of writing the same place are not a move', () => {
   for (const [a, b] of [['Remote, US', 'Remote - US'], ['Remote', 'United States'], ['Remote US, or Provo UT office', 'San Mateo, California / Remote - United States'], ['Remote, Americas', 'Americas (US time zones)'], ['Boise', 'Boise, ID'], ['United States', 'Austin, TX'], ['Boise', 'Remote']]) assert.equal(movedFrom(a!, b!), false, `${a} | ${b}`)
   for (const [a, b] of [['Remote, US', 'San Francisco, CA, US'], ['Remote', 'New York, NY, United States; USA'], ['Boise, ID', 'Austin, TX']]) assert.equal(movedFrom(a!, b!), true, `${a} | ${b}`)

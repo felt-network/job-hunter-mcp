@@ -26,7 +26,7 @@ export async function lookAgain(hunt: Hunt, get: Fetch = fetch): Promise<void> {
     const before: Look = all[j.id] ?? { at: '', seen: false, gone: false, place: '', was: '', lines: [], knew: null }
     if (board === null) { all[j.id] = { ...before, at: ago(HOURS - RETRY) }; continue }
     if (!l) { all[j.id] = { ...before, at: now.toISOString(), gone: true }; continue }
-    const lines = catches(l.text ?? ''), saved = j.place ?? (j.remote ? 'Remote' : l.place), first = { was: movedFrom(saved, SAYS_REMOTE.test(l.text ?? '') || ANYWHERE.test(l.role) ? `${l.place}, Remote` : l.place) ? saved : l.place, knew: (j.description?.length ?? 0) >= WHOLE ? catches(j.description!) : null }
+    const lines = catches(l.text ?? ''), told = j.place ?? (j.remote ? 'Remote' : l.place), saved = j.remote && l.remote === false && !ANYWHERE.test(told) ? `${told}, Remote` : told, first = { was: movedFrom(saved, SAYS_REMOTE.test(l.text ?? '') || ANYWHERE.test(l.role) ? `${l.place}, Remote` : l.place) ? saved : l.place, knew: (j.description?.length ?? 0) >= WHOLE ? catches(j.description!) : null }
     all[j.id] = { ...(before.seen ? before : { ...before, ...first }), at: now.toISOString(), seen: true, gone: false, place: l.place, lines }
   }
   const still = new Set(jobs.map(j => String(j.id)))
