@@ -80,3 +80,25 @@ test('a hybrid way of building is not a question about an office, and a middle n
   assert.equal(asksWhere('Are you able to work hybrid, three days a week, in Denver?'), 'work')
   assert.deepEqual(ask(hunt, 'Acme', 'First and last name (legal name)', 'Middle Name'), [['Dana Reyes', true], [null, false]])
 })
+test('have you applied here before is answered from the hunt, never from the resume or an answer saved for another company', () => {
+  const { hunt, clock } = aHunt('2026-03-04T16:00:00.000Z')
+  hunt.saveResume('Sam Lee\nAcme, Engineer, 2020 to now\nBuilt the booking page.', 'resume.txt')
+  const hint = (company: string, question: string, choices: string[] = ['Yes', 'No']) => matchForm(hunt, [{ question, required: true, kind: 'text', choices }], null, company)[0]!
+  assert.match(hint('Foliohub', 'Have you applied for employment with Foliohub before?').hint!.say, /^ASK THEM\. Nothing here says they applied there, but this hunt is new/)
+  const j = hunt.saveJob({ company: 'Foliohub', role: 'Staff Engineer' }, 'agent').job; hunt.log({ job_id: j.id, kind: 'applied', text: 'Thank you', who: 'agent' })
+  hunt.saveAnswer({ question: 'Have you applied here before?', answer: 'No', said_by: 'you' })
+  clock.now = '2026-12-19T16:00:00.000Z'
+  for (const q of ['Have you applied for employment with Foliohub before?', 'Have you ever applied to a role here?', 'Have you previously applied to Foliohub?', 'Have you applied here before?', 'Have you applied for another role with Foliohub within the last 12 months?']) { const x = hint('Foliohub', q); assert.equal(x.answer, null, q); assert.match(x.hint!.say, /^Yes, so "Yes"\. Sent to them: Staff Engineer, 2026-03-04/, q) }
+  assert.match(hint('Foliohub', 'Have you applied for another role with Foliohub within the last 6 months?').hint!.say, /^No, so "No"\. The last one was Staff Engineer, 2026-03-04, longer ago than the 6 months they ask about$/)
+  assert.match(hint('Brightwell', 'Have you applied to Brightwell in the past year?').hint!.say, /^ASK THEM\. Nothing here says they applied there, but this hunt only goes back to 2026-03-04, and the form asks about longer than that\. .*Never answer No/)
+  assert.match(hint('Brightwell', 'Have you applied to Brightwell in the last 30 days?').hint!.say, /^No, so "No"\. Nothing here says they applied there, and this hunt covers the whole 30 days/)
+  assert.match(hint('Foliohub', 'Have you ever interviewed with us before?').hint!.say, /^ASK THEM\. Nothing here says they interviewed there, .*any time/, 'an application is not an interview')
+  hunt.answerAsk(hunt.ask({ question: 'Have you ever interviewed with us before?', why: 'The form asks', jobs: [hunt.saveJob({ company: 'Brightwell', role: 'Engineer' }, 'agent').job.id] }).id, 'No')
+  assert.deepEqual([hint('Brightwell', 'Have you ever interviewed with us before?').answer, hint('Brightwell', 'Have you ever interviewed with us before?').box], ['No', 'No'], 'once they have said, it is used for that company')
+  assert.match(hint('Foliohub', 'Have you ever interviewed with us before?').hint!.say, /^ASK THEM/)
+  hunt.log({ job_id: j.id, kind: 'interviewed', text: 'Talked to Bo', who: 'agent' })
+  assert.match(hint('Foliohub', 'Have you ever interviewed with us before?').hint!.say, /^Yes, so "Yes"\. They interviewed there: Staff Engineer, 2026-12-19/)
+  assert.equal(hint('Foliohub', 'Have you completed standardized assessments as part of a prior Foliohub application or employment process?').hint, null)
+  assert.match(hint('Foliohub', 'Have you ever worked for Foliohub?').hint!.say, /^No\. Their resume doesn't name Foliohub/)
+  for (const q of ['Have you applied machine learning to real products?', 'Have you applied design systems at scale?']) assert.doesNotMatch(hint('Foliohub', q, []).hint?.say ?? '', /applied there|Sent to them/, q)
+})

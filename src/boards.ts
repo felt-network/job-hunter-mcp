@@ -8,9 +8,10 @@ import { landOf, US } from './land.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
+import { localDate } from './time.ts'
 import { boardsNamedOn, frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, beenHere, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[], note?: string | null }
@@ -473,7 +474,7 @@ export type Hint = { say: string, theirs: boolean, trap?: true }
 const ONCE = 'Before the first one, ask them once with ask_person: "May your agent tick the usual boxes for you?", with the choices "Yes" and "Show me each one"'
 const agreeing = (may: boolean | null, what: string): string => (may === false ? `ASK THEM. They want to see each statement before you agree to it, so give them its words: ${what}` : `${what}. Read all of it, agree only if it is true of them, and ask them about anything unusual. ${may === null ? ONCE : 'They said you may tick the usual ones'}. Put its words in told when you log it`)
 const LATEST = /^(what is |who is |please (list|provide|enter|share) )?(your |the name of your )?(most recent|current|last|present|current or most recent|most recent or current|most recent current)( or (most recent|current|last|previous))? (employer|company|job title|title|position|role|job)( name)?( here)?$|^current company name$/
-const WORKED = /\b(employ(ed|ee|ment)|work(ed|ing)?)\b/, NOT_THEM = /\b(relati(ve|on)\w*|relationship|family|spouse|partner|refer\w*|know|anyone|years|experience|engage|authori\w+|legally|eligib\w+|sponsor\w*|willing|interview\w*|essential functions|compete|clearance|outside|government|procurement|official)\b/
+const WORKED = /\b(employ(ed|ee|ment)|work(ed|ing)?)\b/, NOT_THEM = /\b(appl(y|ied|ications?)|assess\w*|relati(ve|on)\w*|relationship|family|spouse|partner|refer\w*|know|anyone|years|experience|engage|authori\w+|legally|eligib\w+|sponsor\w*|willing|interview\w*|essential functions|compete|clearance|outside|government|procurement|official)\b/
 const WEIGHTY = /\b(arbitrat\w+|facial|voiceprint|biometric\w*|record(ing)?|transcrib\w+)\b/i
 const OWN = /\b(my|your) own (work|ideas|words|writing|thoughts|answers|voice)\b|\b(without|not) (the )?(use|us(e|ing)|help|assistance) ?(of )?(any )?(generative )?(ai|chatgpt)\b/i
 const AI_IS = String.raw`(?:ai|a\.i\.|artificial intelligence|chat ?gpt|gpt|claude|gemini|copilot|llms?|language models?)`, says = (x: string): RegExp => new RegExp(x.replaceAll('AI_IS', AI_IS), 'i')
@@ -491,6 +492,22 @@ function aiHint(q: FormQuestion, tell: boolean | null): Hint | null {
   if ((OWN.test(whole) || NO_AI.test(whole)) && (boxes.length === 1 || agrees(whole))) return { theirs: false, say: ownWork(tell, boxes.find(x => /^no\b/.test(x.f))?.b) }
   if (THIS_FORM.test(q.question) && HELPED.test(q.question) && !THEY_USE.test(q.question)) return { theirs: false, say: aboutAi(tell) }
   return boxes.length === 0 && BY_HAND.test(whole) ? { theirs: false, say: 'ASK THEM to write this one. It asks for an answer with no AI in it, so never draft it or tidy it. Give them the question with ask_person, and put in their words exactly as they wrote them' } : null
+}
+const COUNTED: Record<string, number> = { one: 1, two: 2, three: 3, six: 6, nine: 9, twelve: 12, eighteen: 18 }, LENGTH: Record<string, number> = { day: 1, week: 7, month: 30.5, year: 365.25 }
+/** "Have you applied here before?" is in the hunt, so it is answered from there and never from the resume. */
+export function beforeHint(hunt: Hunt, q: FormQuestion, company: string | null): Hint | null {
+  const asked = fold(q.question), them = company === null ? '' : words(company)[0] ?? '', kind = beenHere(q.question), met = kind === 'interviewed'
+  if (company === null || kind === null || !(words(asked).includes(them) || /\b(here|us|our|this company|this organi[sz]ation|before|previously|in the past)\b/.test(asked))) return null
+  const boxes = q.choices.map(b => ({ b, f: fold(b) })), box = (yes: boolean) => { const at = boxes.filter(x => (yes ? /^yes\b/ : /^no\b/).test(x.f)); return at.length === 1 ? `, so "${at[0]!.b.slice(0, 80)}"` : '' }
+  const span = /\b(\d+|one|two|three|six|nine|twelve|eighteen)? ?(day|week|month|year)s?\b/.exec(asked), days = span ? (span[1] ? COUNTED[span[1]] ?? Number(span[1]) : 1) * LENGTH[span[2]!]! : null
+  const all = hunt.db.prepare(`select j.role, ${met ? "(select max(at) from events e where e.job_id = j.id and e.kind = 'interviewed')" : 'j.applied_at'} as at from jobs j where j.company_key = ? and ${met ? "exists (select 1 from events e where e.job_id = j.id and e.kind = 'interviewed')" : "(j.applied_at is not null or j.stage = 'applied')"} order by at desc`).all(companyKey(company)) as { role: string, at: string | null }[]
+  const from = days === null ? '' : new Date(hunt.now().getTime() - days * 86_400_000).toISOString(), lately = all.filter(j => j.at === null || j.at >= from), line = (j: { role: string, at: string | null }) => `${j.role}, ${j.at ? localDate(new Date(j.at), hunt.rules().time_zone) : 'on a day nobody wrote down'}`
+  if (lately.length) return { theirs: false, say: `Yes${box(true)}. ${met ? 'They interviewed there' : 'Sent to them'}: ${lately.slice(0, 3).map(line).join('; ')}` }
+  if (all.length) return { theirs: false, say: `No${box(false)}. The last one was ${line(all[0]!)}, longer ago than the ${span![0].trim()} they ask about` }
+  const first = (hunt.db.prepare('select min(applied_at) at from jobs').get() as { at: string | null }).at
+  const did = met ? 'interviewed' : 'applied'
+  if (days !== null && first !== null && from >= first) return { theirs: false, say: `No${box(false)}. Nothing here says they ${did} there, and this hunt covers the whole ${span![0].trim()} they ask about` }
+  return { theirs: false, say: `ASK THEM. Nothing here says they ${did} there, but this hunt ${first ? `only goes back to ${localDate(new Date(first), hunt.rules().time_zone)}` : 'is new'}, and the form asks about ${days === null ? 'any time' : 'longer than that'}. Ask once with ask_person, and save the answer with job, so it's used for this company only. Never answer No from these records alone` }
 }
 const NEVER = /^(no\b|none\b|never\b|not (an? )?\b|i have (not|never)\b|i am not\b|n ?a$)/
 export function hintFor(q: FormQuestion, company: string | null, resume: string | null, may: boolean | null = null, tell: boolean | null = null): Hint | null {
@@ -519,8 +536,9 @@ export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string
     return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
   }
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
-    const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), ai = file ? null : aiHint(q, tell), m = file || ai ? { answer: null, from: null, sure: false } : match(q)
-    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : hintFor(q, company, resume, may, tell) }
+    const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), before = file ? null : beforeHint(hunt, q, company), told = before?.say.startsWith('ASK') ? match(q) : null
+    const settled = told !== null && told.sure && saved.some(a => a.question === told.from && a.about !== null), ai = file ? null : aiHint(q, tell) ?? (settled ? null : before), m = file || ai ? { answer: null, from: null, sure: false } : match(q)
+    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : ai ?? hintFor(q, company, resume, may, tell) }
   })
 }
 

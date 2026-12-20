@@ -10,7 +10,13 @@ export const companyKey = (name: string): string => {
 
 const WHY = /\b(why|interest(s|ed)?|excit\w+|motivat\w+|resonat\w+|mission|draws?|drew|attract\w*|appeal\w*|stands? out)\b/i
 export const named = (s: string, company: string): boolean => ` ${fold(s.replace(/['’]s\b/g, ''))} `.includes(` ${fold(company)} `)
-export const aboutThem = (question: string, company: string | null = null): boolean => WHY.test(question) && (/\b(us|our|we|here|this (role|company|team|position|job|opportunity|organi[sz]ation|school|hospital|practice))\b/.test(question) || (company !== null && named(question, company)))
+const APPLIED = /\b(applied|apply|submitted an application)\b.{0,60}\b(with|to|at|for|here|before|previously|in the past)\b|\b(previously|ever|already|recently) (applied|submitted an application)\b/
+/** "Have you applied here before?", "Have you interviewed with us?": true at one company and false at the next. */
+export function beenHere(question: string): 'applied' | 'interviewed' | null {
+  const q = fold(question)
+  return !/^(have|did) you\b/.test(q) ? null : APPLIED.test(q) ? 'applied' : /\binterviewed (with|at|for|here|before)\b/.test(q) ? 'interviewed' : null
+}
+export const aboutThem = (question: string, company: string | null = null): boolean => beenHere(question) !== null || (WHY.test(question) && (/\b(us|our|we|here|this (role|company|team|position|job|opportunity|organi[sz]ation|school|hospital|practice))\b/.test(question) || (company !== null && named(question, company))))
 const NOT_A_NAME = new Set('Jan Feb Mar Apr May Jun Jul Aug Sep Sept Oct Nov Dec January February March April June July August September October November December Present Current Currently Now Today The And For With Senior Junior Lead Staff Principal Head Chief Officer Director Manager Management Supervisor Assistant Associate Coordinator Specialist Engineer Engineering Developer Development Designer Design Architect Analyst Consultant Founder Cofounder Founding Owner President Partner Software Product Project Program Office Full Stack Front Back End Time Part Remote Hybrid Nurse Registered Driver Operator Technician Operations Sales Customer Service Support Marketing Company Inc LLC Corp Team Member Freelance Contract'.split(' '))
 export function jobNow(resume: string): { said: string, names: string[] } | null {
   const lines = resume.split('\n').map(l => l.trim()).filter(Boolean), at = lines.findIndex(l => l.length < 140 && /\b(19|20)\d\d\s*([-–—]|to|until|till)\s*(the )?(present|current|now|today)\b/i.test(l))
