@@ -296,11 +296,11 @@ export function linkOf(hunt: Hunt, no: number): string {
   if (!s.url) throw new Refusal(`The link for ${no} wasn't kept.`, 'Give the link instead.')
   return s.url
 }
-export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: string): number {
+export function passOn(hunt: Hunt, which: (number | string)[], why: string): number {
   const all = openPostings(hunt).map(o => o.no), at = hunt.now().toISOString(), put = hunt.db.prepare('update seen set open = 0, why = ?, passed_at = ? where rowid = ?')
   const byLink = hunt.db.prepare('insert into seen (posting_key, first_seen, open, why, passed_at) values (?, ?, 0, ?, ?) on conflict (posting_key) do update set open = 0, why = excluded.why, passed_at = excluded.passed_at')
   if (why.trim() === '') throw new Refusal('Say why, in a few words. It is shown to whoever looks at that posting next, so nobody decides it twice.')
-  const links = which === 'rest' ? [] : which.filter(w => typeof w === 'string'), go = which === 'rest' ? all : all.filter(n => which.includes(n))
+  const links = which.filter(w => typeof w === 'string'), go = all.filter(n => which.includes(n))
   for (const n of go) put.run(why.trim(), at, n)
   for (const l of links) byLink.run(postingKey(l), at, why.trim(), at)
   return go.length + links.length

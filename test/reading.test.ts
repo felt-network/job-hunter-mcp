@@ -116,7 +116,7 @@ test('a posting nobody decided on keeps coming back until it is saved, passed on
   assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer, Core'])
   assert.deepEqual(await still(open(a, b, d)), ['Data Engineer'])
   assert.equal(openPostings(hunt).length, 1)
-  assert.equal(passOn(hunt, 'rest', 'None fit'), 1)
+  assert.equal(passOn(hunt, openPostings(hunt).map(o => o.no), 'None fit'), 1)
   const last = await scan(hunt, { limit: 10 }, open(a, b, d))
   assert.deepEqual([last.found.length, last.still.length], [0, 0])
 })
@@ -357,7 +357,7 @@ test('one company gets no more places in a scan than they may send it, and the n
   const first = await scan(hunt, { limit: 10 }, get), at = (r: typeof first, c: string) => [...r.found, ...r.still].filter(f => f.company.toLowerCase() === c).length
   assert.deepEqual([at(first, 'acme'), at(first, 'birch'), first.held.map(h => h.jobs)], [2, 1, [3]])
   assert.deepEqual((await scan(hunt, { limit: 10 }, get)).found.length, 0)
-  passOn(hunt, 'rest', 'None fit')
+  passOn(hunt, openPostings(hunt).map(o => o.no), 'None fit')
   const next = await scan(hunt, { limit: 10 }, get)
   assert.deepEqual([next.found.length, next.held.map(h => h.jobs)], [2, [1]])
   assert.equal((await scan(hunt, { limit: 10, again: true }, get)).found.length, 6)

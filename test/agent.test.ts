@@ -16,8 +16,8 @@ import { aHunt, answerWith, ASHBY } from './helpers.ts'
 const form = (fields: object[], description = '') => ({ 'non-user-graphql': { data: { jobPosting: { title: 'Product Engineer', descriptionHtml: description, applicationForm: { sections: [{ title: '', descriptionHtml: '', fieldEntries: fields }] } } } } })
 const field = (title: string, isRequired = true) => ({ isRequired, descriptionHtml: '', field: { title, type: 'String' } })
 
-async function anAgent(routes: Record<string, unknown> = {}) {
-  const { hunt, clock } = aHunt(), [a, b] = InMemoryTransport.createLinkedPair()
+async function anAgent(routes: Record<string, unknown> = {}, on = aHunt()) {
+  const { hunt, clock } = on, [a, b] = InMemoryTransport.createLinkedPair()
   const server = hunterServer({ hunt, sync: new CalendarSync(hunt, new Vault(mkdtempSync(join(tmpdir(), 'jh-')))), who: 'agent', dashboard: () => null, get: answerWith(routes) })
   const client = new Client({ name: 'test', version: '1' })
   await server.connect(a); await client.connect(b)
@@ -598,4 +598,18 @@ test('a question that is already waiting on the person is left for them, decline
   const after = await look()
   assert.doesNotMatch(after, /WAIT/)
   assert.match(after, /Pronouns \[.*\] → CLOSE, check it fits "What should your agent pick.*": Decline To Self Identify/)
+})
+
+test('passing on the rest covers what the last scan showed, never a posting nobody read', async () => {
+  const job = (n: number) => ({ id: n, title: `Product Engineer ${'ABCDEF'[n]}`, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${n}`, location: { name: 'Remote' }, content: '' })
+  const site = { 'boards/acme': { jobs: [0, 1, 2, 3, 4, 5].map(job) } }, on = aHunt(), { hunt, say } = await anAgent(site, on)
+  hunt.setRules({ titles: ['Product Engineer'], per_company: 9 })
+  await say('scan_boards', { add: ['greenhouse/acme'], limit: 6 })
+  const next = await anAgent(site, on)
+  assert.ok((await next.say('scan_boards', { pass_rest: 'None fit' })).refused)
+  assert.match((await next.say('today')).text, /NEITHER SAVED NOR PASSED ON: 6/)
+  const two = (await next.say('scan_boards', { undecided: true, limit: 2 })).text
+  assert.equal(two.match(/\[p\d+\]/g)!.length, 2)
+  assert.match((await next.say('scan_boards', { pass_rest: 'None fit' })).text, /Passed on 2\. 4 still to decide/)
+  assert.match((await next.say('scan_boards', { undecided: true, titles: ['Plumber'] })).text, /Nothing left to decide with those titles\. 4 more are waiting under others/)
 })
