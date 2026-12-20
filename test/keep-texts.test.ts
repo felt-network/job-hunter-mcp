@@ -64,3 +64,11 @@ test('whoever writes the notes later is told the text came off a page, until som
   assert.doesNotMatch(await find({ id }), WARNED)
   assert.doesNotMatch(await book({ job_id: id }), WARNED)
 })
+
+test('a site that never answers holds nobody up, and the others are still kept', async () => {
+  const { hunt } = aHunt(), slow = hunt.saveJob({ company: 'Slow', role: 'Product Engineer', url: 'https://slow.com/jobs/1' }, 'agent').job.id, a = save(hunt, 1), quick = web({ 'boards/acme/jobs': jobs(1) }).get
+  const get = (async (u: string | URL | Request) => (String(u).includes('slow.com') ? new Promise<Response>(() => {}) : quick(u))) as typeof fetch, from = Date.now()
+  assert.deepEqual((await keepTexts(hunt, get, 60)).map(k => k.job.id), [a])
+  assert.ok(Date.now() - from < 2000)
+  assert.equal(hunt.job(slow).description, null)
+})
