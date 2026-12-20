@@ -48,3 +48,9 @@ test('a day that is gone or far off, an amount or a shout does not get to the to
   for (const cost of ['You lose $36,000 in March.', 'Hurry!', ' ']) assert.match(await tries({ cost }), /one short plain fact/)
   assert.equal(hunt.openAsks().length, 0)
 })
+
+test('of two that cost something to leave, the sooner day comes first, however many jobs wait on the other', async () => {
+  const { hunt } = aHunt(), ask = await callerOf(hunt, 'ask_person'), ids = ['Alder', 'Birch'].map(company => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id)
+  await ask({ question: 'Which address may I use?', why: 'Waiting.', jobs: ids, first: { ...first, by: '2026-03-12' } }); await ask({ question: MAY, why: 'Waiting.', first })
+  assert.deepEqual(hunt.openAsks().map(a => a.question), [MAY, 'Which address may I use?'])
+})

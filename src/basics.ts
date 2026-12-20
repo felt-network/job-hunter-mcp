@@ -38,6 +38,8 @@ export const basicOf = (question: string, land: Land = USA): { key: string, sure
   return b ? { key: b.key, sure: b.is.test(q) && !((b.key === 'work' || b.key === 'sponsor') && abroad(q, land)) && !/\bwithout\b|\bunable\b|\bwhat type\b|\bstatus\b.{0,12}$/.test(q) } : null
 }
 export const tellsFloor = (question: string, answer: string): boolean => /\b(pay|salary|rate|wage|compensation)\b/i.test(question) && /\d/.test(answer) && /\b(floor|lowest|minimum|bottom line|at (the )?(very )?least|no less than|(not|won'?t|wouldn'?t|never) (go |take |accept )?(below|under|less))\b/i.test(answer)
+/** The ending of an email address that some forms refuse as too long, like .network. */
+export const longEnding = (question: string, answer: string): string | null => (basicOf(question)?.key === 'email' ? /@\S+(\.[a-z]{7,})$/i.exec(answer.trim())?.[1] ?? null : null)
 export const basicRank = (question: string): number => { const b = basicOf(question); return b?.sure ? BASICS.findIndex(x => x.key === b.key) : Infinity }
 const inLand = (b: Basic, land: Land): Basic => {
   if (land === USA) return b

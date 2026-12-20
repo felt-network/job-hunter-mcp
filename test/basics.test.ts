@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { agreedTo, basicAnswer, basicOf, boxFor, missingBasics, notSaying, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
 import { matchForm } from '../src/boards.ts'
+import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
 
 const saved = [['Full name', 'Dana Reyes'], ['City and state', 'Columbus, OH'], ['Are you legally authorized to work in the United States?', 'Yes'], ['Will you now or in the future require visa sponsorship?', 'No'], ['Desired salary', '95,000'], ['Are you at least 18 years old?', 'Yes']].map(([question, answer]) => ({ question: question!, answer: answer! }))
@@ -104,4 +105,12 @@ test('declining to say is worded a hundred ways, and one answer finds the box fo
   }
   for (const b of ['He, Him, His, Himself', 'No', 'Not a veteran', 'I have not worked here', 'Other', 'I am not a protected veteran']) assert.ok(!notSaying(b), b)
   assert.equal(boxFor('He/him', ['She, Her, Hers, Herself', 'He, Him, His, Himself', 'They, Them, Theirs, Themself', 'Decline To Self Identify'], true), 'He, Him, His, Himself')
+})
+
+test('an address some forms refuse for its long ending is said when it is saved, and the spare one is kept apart', async () => {
+  const { hunt } = aHunt(), answers = await callerOf(hunt, 'answers'), save = (question: string, answer: string) => answers({ op: 'save', question, answer, from: 'person' })
+  assert.match(await save('Email', 'dana@hollis.photography'), /SOME FORMS REFUSE THIS ADDRESS: an ending as long as \.photography.*Never make one for them\./)
+  for (const [q, a] of [['Email', 'dana@hollis.com'], ['Email', 'dana@mail.hollis.co.uk'], ['What is your website?', 'dana@hollis.photography']] as const) assert.doesNotMatch(await save(q, a), /REFUSE/, a)
+  await save('Email', 'dana@hollis.photography'); await save('Email for forms that refuse the first one', 'dana@hollis.com')
+  assert.equal(basicAnswer('Email address', hunt.answers())?.answer, 'dana@hollis.photography')
 })

@@ -730,7 +730,7 @@ export class Hunt {
   openAsks(): (Ask & { jobs: Job[] })[] {
     const today = this.today()
     return this.all<Ask>('select * from asks where answered_at is null and dropped_at is null order by asked_at').map(a => ({ ...a, first: a.first_by !== null && a.first_by >= today ? a.first : null, jobs: this.askJobs(a.id) }))
-      .sort((a, b) => Number(b.kind === 'reply') - Number(a.kind === 'reply') || Number(b.first !== null) - Number(a.first !== null) || b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
+      .sort((a, b) => Number(b.kind === 'reply') - Number(a.kind === 'reply') || Number(b.first !== null) - Number(a.first !== null) || (a.first !== null && b.first !== null ? a.first_by!.localeCompare(b.first_by!) : 0) || b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
   }
   askJobs(id: number): Job[] { return this.all('select j.* from jobs j join ask_jobs k on k.job_id = j.id where k.ask_id = ?', id) }
   answeredSince(at: string): (Ask & { jobs: Job[] })[] { return this.all<Ask>('select * from asks where answered_at > ? order by answered_at', at).map(a => ({ ...a, jobs: this.askJobs(a.id) })) }

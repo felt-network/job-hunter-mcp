@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { PHONE_KEY } from './phone.ts'
-import { missingBasics, basicRank, notSaying, tellsFloor, toldOf } from './basics.ts'
+import { longEnding, missingBasics, basicRank, notSaying, tellsFloor, toldOf } from './basics.ts'
 import { cornersDue, keepCorner, openedCorner } from './corners.ts'
 import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from './public.ts'
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
@@ -479,7 +479,8 @@ export function hunterServer(c: Context): McpServer {
     if (tellsFloor(a.question!, a.answer!)) throw new Refusal('That answer would tell an employer the least they\'d take.', 'Save what they\'d like as the answer, and the rest in note, which never goes on a form. The lowest itself belongs in rules, pay_floor or hourly_floor.')
     const was = hunt.answersFor(a.job === undefined ? null : hunt.job(a.job).company).find(x => x.question.toLowerCase() === a.question!.trim().toLowerCase())
     if (a.from === 'my_call' && was?.said_by === 'you') throw new Refusal(`They answered that themselves: "${was.private ? 'private' : was.answer}".`, 'Your own call can\'t replace it. Ask them if it should change.')
-    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, note: a.note, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : a.from === 'my_call' ? MY_CALL : APPROVED_DRAFT, about: a.job === undefined ? null : hunt.job(a.job).company, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}`
+    const ending = longEnding(a.question!, a.answer!)
+    return `Saved. ${answerLine(hunt.saveAnswer({ question: a.question!, answer: a.answer!, note: a.note, said_by: a.from === 'person' ? 'you' : a.from === 'resume' ? 'your resume' : a.from === 'my_call' ? MY_CALL : APPROVED_DRAFT, about: a.job === undefined ? null : hunt.job(a.job).company, ...(a.private === undefined ? {} : { private: a.private }) }), zone(), false)}${ending ? `\n\nSOME FORMS REFUSE THIS ADDRESS: an ending as long as ${ending} looks like a mistake to them. Ask the person once now whether there's another address of theirs you may use on those forms only, and whether you can read its mail or they'll tell you what arrives. Save it as "Email for forms that refuse the first one". Use it only where a form refuses the first, and no other address of theirs. Never make one for them. If they have none, a form that refuses the first is theirs to finish: give it to them with save_jobs hand_over.` : ''}`
   })
 
   tool('times', 'Free times', 'For arranging to talk to someone. op find: free slots inside the person\'s interview hours, clear of their calendar and of times already promised. op hold: keep the times you are offering someone, so nothing else lands on them. Offer two or three exact times where you can. If it was a whole stretch, like "any time Tuesday after 10", use between: it is written down, not held. op release: let them go. op list: what is promised now. Hold before you send the offer. Sending it is a reply: if agent_replies is asks, show it with ask_person, approve_reply, first.', {
@@ -737,4 +738,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.124.0'
+export const VERSION = '0.125.0'
