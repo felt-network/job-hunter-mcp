@@ -29,6 +29,7 @@ type Saved = { question: string, answer: string }
 /** Whether they said an agent may agree to ordinary statements for them. null until they've been asked. */
 export const mayTick = (saved: Saved[]): boolean | null => { const a = saved.find(x => basicOf(x.question)?.key === 'ticks'); return a ? /^\s*(yes|yep|yeah|sure|ok(ay)?|fine)\b/i.test(a.answer) : null }
 const AGREE = /\b(i|you) (hereby )?(certify|acknowledge|agree|confirm|consent|understand|attest|affirm|have read)\b|\b(acknowledg\w+|certification|privacy (notice|policy|statement)|processing of personal data)\b/i, AGREED = /^(yes, )?(i )?(hereby )?(agreed?|acknowledged?|confirm(ed)?|consent(ed)?|accept(ed)?|certify|ticked)\b/i
+export const mayTell = (saved: Saved[]): boolean | null => { const a = saved.find(x => /^(when|if) (a|the) form asks (if|whether) ai helped/.test(fold(x.question))); return a ? /^\s*(yes|yep|yeah|sure|ok(ay)?|fine)\b/i.test(a.answer) : null }
 export const agrees = (question: string): boolean => AGREE.test(question)
 export const agreedTo = (t: Told): boolean => agrees(t.question) || (t.answer.length < 25 && AGREED.test(t.answer))
 export const basicOf = (question: string, land: Land = USA): { key: string, sure: boolean } | null => {

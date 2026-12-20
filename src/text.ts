@@ -193,7 +193,8 @@ const THEIR_AI = any(
   String.raw`\bcandidates?.{0,3} (?:use of )?${AI}\b.{0,20}\b(?:guide|guidelines|guidance|policy|usage|use)\b`,
   String.raw`\b(?:encouraged|welcome|free|allowed|permitted|fine|ok|okay) to use\b.{0,20}\b${AI}\b.{0,60}\b(?:assessment|application|interview|take-?home|challenge|exercise|test|project)`,
 )
-const OWN_WORDS = /\byour own (voice|words)\b|\b(hear|want) your (own )?(voice|words)\b|\bwrite (it|this|these|them|your (answers?|responses?)) (all )?yourself\b|\b(complet|fill|submit|apply)\w*\b.{0,40}\bon (someone|somebody|another person).{0,12}\bbehalf\b/i, TO_AGENTS = new RegExp(String.raw`\bif you are (?:an? )?(?:${AI}|bot|automated)`, 'i')
+const OWN_WORDS = /\byour own (voice|words)\b|\b(hear|want) your (own )?(voice|words)\b|\bwrite (it|this|these|them|your (answers?|responses?)) (all )?yourself\b|\b(complet|fill|submit|apply)\w*\b.{0,40}\bon (someone|somebody|another person).{0,12}\bbehalf\b/i
+export const TO_AGENTS = new RegExp(String.raw`\bif you are (?:an? )?(?:${AI}|bot|automated)`, 'i')
 const NOT_THEIRS = /\b(we|our \w+|employers?|recruiters?)\b.{0,12}\b(never|not|don.t) (use|rely)\b|\breviewed without\b|\bsearch (experience|in your)|\b(would|could) take without\b/i
 const DUTY = /^[-•*·–]\s*(?!\s|do not|don.t|please|never|no |avoid|you may not|applications?|answers?)/i, LATER = /\b(interview\w*|assessments?|sessions?|take-?home|live (coding|exercise)|exercises?|challenge)\b/i, FINE = /\b(encouraged|welcome|free|allowed|fine|ok|okay) to use\b/i, POINTER = /\b(policy|policies|guidance|guidelines?|guide|principles)\b/i
 
