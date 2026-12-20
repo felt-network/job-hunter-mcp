@@ -716,3 +716,14 @@ test('a question with a date to answer by comes before a better paid one, and ho
   assert.deepEqual(list.map(l => /"([^"]+)"/.exec(l)![1]), ['Can you start on the fourth?', 'What is your middle name?', 'What is your favorite color?'])
   assert.match(list[2]!, /up to 90\b.*hour/)
 })
+
+test('passing on some and asking for more in the same call does both', async () => {
+  const job = (n: number) => ({ id: n, title: `Product Engineer ${'ABCDEF'[n]}`, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${n}`, location: { name: 'Remote' }, content: '' })
+  const site = { 'boards/acme': { jobs: [0, 1, 2, 3, 4, 5].map(job) } }, { hunt, say } = await anAgent(site)
+  hunt.setRules({ titles: ['Product Engineer'], per_company: 9 })
+  const first = (await say('scan_boards', { add: ['greenhouse/acme'], limit: 2 })).text, shown = first.match(/\[p\d+\]/g)!.map(x => x.slice(1, -1))
+  const both = (await say('scan_boards', { pass: [{ postings: shown, why: 'Not a fit.' }], limit: 2 })).text
+  assert.match(both, /^Passed on 2\./m)
+  assert.equal(both.match(/\[p\d+\]/g)!.filter(p => !shown.includes(p.slice(1, -1))).length, 2)
+  assert.doesNotMatch((await say('scan_boards', { pass: [{ postings: [both.match(/\[(p\d+)\]/)![1]!], why: 'Not a fit.' }] })).text, /\[p\d+\]/)
+})

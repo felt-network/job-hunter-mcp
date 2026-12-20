@@ -714,7 +714,8 @@ const unkept = (prep: string): string => {
     if (only && !asked) return out.join('\n\n')
     if (a.pass?.length || a.pass_rest) {
       const n = (a.pass ?? []).reduce((t, p) => t + passOn(hunt, p.postings.map(asPosting), p.why), 0) + (a.pass_rest ? passOn(hunt, justShown(), a.pass_rest) : 0), left = openPostings(hunt).length
-      return [...out, `Passed on ${n}. ${left ? `${left} still to decide.` : 'Nothing left to decide.'}`].join('\n\n')
+      out.push(`Passed on ${n}. ${left ? `${left} still to decide.` : 'Nothing left to decide.'}`)
+      if (!(a.add?.length || a.ready || a.read?.length || a.list || a.titles || a.words || a.new_employers || a.days || a.again || a.undecided || a.limit)) return out.join('\n\n')
     }
     if (a.read?.length) {
       const all = boards(hunt), followed = (url: string): boolean => { const p = postingOf(url), host = siteHost(url); return all.some(b => (p ? b.ats === p.ats && b.board.toLowerCase() === p.board.toLowerCase() : b.ats === 'site' && b.board === host)) }
@@ -805,4 +806,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.145.2'
+export const VERSION = '0.145.3'
