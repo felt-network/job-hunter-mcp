@@ -787,6 +787,26 @@ export class Hunt {
     this.run('update jobs set notes = ?, own = ? where id = ?', notes.trim() || null, this.ownAfter({ text: j.notes, own: j.own }, notes, who), id)
     return this.job(id)
   }
+  /** Every set of notes still ahead of the person: what they are on, and how to write them back. */
+  private notesAhead(): { on: string, text: string, save: (text: string, who: string) => unknown }[] {
+    const now = this.now().toISOString()
+    return [
+      ...this.meetings(now, '9').filter(m => m.state === 'booked').map(m => ({ on: `meeting #${m.id}, ${m.title}`, text: m.prep, save: (prep: string, who: string) => this.changeMeeting(m.id, { prep, who }) })),
+      ...this.openTasks().map(t => ({ on: `task #${t.id}, ${t.what}, ${t.job.company}`, text: t.notes, save: (notes: string, who: string) => this.noteTask(t.id, notes, who) })),
+      ...this.allJobs().filter(j => isOpen(j.stage)).map(j => ({ on: `#${j.id} ${j.company}`, text: j.notes, save: (notes: string, who: string) => this.noteJob(j.id, notes, who) })),
+    ].flatMap(n => n.text === null ? [] : [{ ...n, text: n.text }])
+  }
+  /** Puts one sentence right in every set of notes that has it. A line the person wrote is theirs and stays. */
+  fixNotes(wrong: string, right: string, who: string): { fixed: string[], theirs: string[], close: { on: string, line: string }[] } {
+    const bad = wrong.trim(), good = right.trim(), fixed: string[] = [], theirs: string[] = []
+    if (bad.length < 12 || bad.includes('\n')) throw new Refusal('Give the whole sentence that is wrong, on one line, copied from the notes.')
+    if (bad === good) throw new Refusal('The right words are the same as the wrong ones.')
+    for (const n of this.notesAhead().filter(x => x.text.includes(bad))) {
+      try { n.save(n.text.split(bad).join(good), who); fixed.push(n.on) } catch (e) { if (!(e instanceof Refusal)) throw e; theirs.push(n.on) }
+    }
+    const close = this.notesAhead().flatMap(n => n.text.split('\n').map(l => l.replace(/^\s*[-*•]\s+/, '').trim()).filter(l => !l.includes(bad) && !(good && l.includes(good)) && likeness(l, bad) >= 0.6).map(line => ({ on: n.on, line })))
+    return { fixed, theirs, close }
+  }
   private notesBack(m: Meeting): void {
     if (m.job_id !== null && m.prep !== null && this.job(m.job_id).notes === null) this.run('update jobs set notes = ?, own = ? where id = ?', m.prep, m.own, m.job_id)
   }

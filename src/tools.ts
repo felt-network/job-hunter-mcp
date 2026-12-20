@@ -513,9 +513,17 @@ const unkept = (prep: string): string => {
     id: z.number().int().optional().describe('An existing meeting'), task: z.number().int().optional().describe('An open task from today, for its notes'), job_id: z.number().int().optional(), title: z.string().optional().describe('Needed for a new one. Company first: "Acme, technical interview"'), starts: z.string().optional().describe('Needed for a new one. 2026-03-04T15:00 in the person\'s time zone, or with an offset if the other side named another zone'), minutes: z.number().int().min(5).max(600).optional().describe('30 if left out'),
     kind: z.enum(['interview', 'call', 'assessment', 'task']).optional(), link: z.string().optional().describe('How they join: the meeting link, "They call your phone", or the address when they go there'), travel: z.number().int().min(0).max(600).optional().describe('In person only: the minutes it takes them to get there, from them or from a map, never a guess. It tells them when to leave, sets the pop-ups by it and keeps the trip clear both ways'), with_whom: z.string().optional().describe('Name and role'), not_confirmed: z.string().optional().describe('When the other side hasn\'t agreed to this exact time: what they did say, such as "They said Monday, no time yet". The person is shown it beside the time. Send it empty once they confirm'),
     prep: z.string().optional().describe('The notes the person reads ten minutes before. Short lines under headings, each heading ending in a colon: What they do, in one sentence: / Who they are: / They will likely ask: / Your stories: / Ask them:. Start a point with "- " and write links out whole. Then a line that only says More: and under it what helps if they have time, read from the company\'s own pages and the news, never from memory: who pays and why, how big they are, what changed lately, what the team builds with. It is folded away until they open it. Fit them to who it is: a recruiter checks pay, dates and why you are looking, a hiring manager asks about the work and past results, a peer or engineer asks how you did it, an executive asks why you. Stories only from what the person has said or their resume. Where you have none, write the question and "yours to fill in"'), said: z.string().optional().describe('The person\'s own words agreeing to this, when the rules need their yes. Never your own reason'),
+    fix: z.strictObject({ wrong: z.string().describe('The whole sentence, word for word as the notes have it'), right: z.string().describe('What it should say. Empty takes it out') }).optional().describe('On its own: a sentence in the notes is wrong. It is put right in every set of notes still ahead, meetings, tasks and jobs, so one correction reaches them all'),
     cancel: z.string().optional().describe('With id: why it is off'), went: z.string().optional().describe('With id, afterwards: how it went, written to the person, as "you"'), asked: z.string().optional().describe('With went: the questions they were asked, one on each line, and any they found hard'), hear_by: z.string().optional().describe('With went: the day they said they\'d answer by, like 2026-03-06'), missed: z.string().optional().describe('With id, afterwards: why it didn\'t happen'),
   }, {}, async (a) => {
     const yes = (said: string | undefined) => { if (hunt.rules().agent_books === 'asks' && !said) throw new Refusal('The person approves bookings, moves and cancellations. Nothing was changed. Get their yes first (ask_person, or ask them here), then call book again with said set to their words.') }
+    if (a.fix) {
+      const r = hunt.fixNotes(a.fix.wrong, a.fix.right, who), on = (l: string[]) => l.map(x => `- ${x}`).join('\n')
+      return [r.fixed.length ? `Put right in ${r.fixed.length === 1 ? '1 set' : `${r.fixed.length} sets`} of notes:\n${on(r.fixed)}` : 'No notes still ahead have that sentence, word for word.',
+        r.theirs.length ? `LEFT ALONE, the person wrote that line themselves. Ask them:\n${on(r.theirs)}` : '',
+        r.close.length ? `THESE SAY SOMETHING CLOSE. Read each one, and call fix again for any that is wrong too:\n${on(r.close.map(c => `${c.on}: ${c.line}`))}` : '',
+        r.fixed.length ? 'If the same thing is wrong in their saved answers or on their own calendar, put it right there too.' : ''].filter(Boolean).join('\n\n')
+    }
     if (a.task !== undefined) {
       const t = hunt.openTasks().find(x => x.id === a.task)
       if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
@@ -533,7 +541,7 @@ const unkept = (prep: string): string => {
       const past = parseWhen(a.starts, zone()).getTime() + (a.minutes ?? 30) * 60_000 <= hunt.now().getTime()
       const kind = sync.status().kind
       if (!past && (kind === 'google' || kind === 'caldav')) await sync.sync()
-      const { id: _, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, title, starts, ...rest } = a
+      const { id: _, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, fix: _f, said, title, starts, ...rest } = a
       if (!past) yes(said)
       const m = hunt.book({ ...rest, ...(said ? { anyway: said } : {}), title, starts, minutes: a.minutes ?? 30, who })
       if (past) return a.went || a.missed ? `Noted. ${meetingLine(a.went ? hunt.finishMeeting(m.id, 'done', a.went, who, a.asked, a.hear_by) : hunt.finishMeeting(m.id, 'missed', a.missed!, who), zone())}` : `Written down. ${meetingLine(m, zone())}\nThat time has passed and nobody has said how it went, so their dashboard asks them now, with a button for "It didn\'t happen". If you\'re talking with them, ask, then call book with id ${m.id} and went or missed. Don\'t count on it having happened.`
@@ -542,7 +550,7 @@ const unkept = (prep: string): string => {
     if (a.cancel) { yes(a.said); const m = hunt.cancelMeeting(a.id, a.cancel, who); return `Cancelled. ${await pushed(m)}` }
     if (a.went) { const m = hunt.finishMeeting(a.id, 'done', a.went, who, a.asked, a.hear_by); return `Noted. ${meetingLine(m, zone())}\n${a.asked ? '' : 'What did they ask? Find out while it is fresh: book with this id, went and asked again.\n'}If a thank-you note is owed, send it today and log it as answered.` }
     if (a.missed) { const m = hunt.finishMeeting(a.id, 'missed', a.missed, who); return `Noted as missed. ${meetingLine(m, zone())}\nWrite to them today and offer new times.` }
-    const { id, job_id: _j, kind: _k, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, said, ...change } = a
+    const { id, job_id: _j, kind: _k, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, fix: _f, said, ...change } = a
     if (Object.keys(change).length === 0 && !said) return notesFrom(talk(hunt.meeting(id)))
     if (change.starts || change.minutes) yes(said)
     const m = hunt.changeMeeting(id, { ...change, ...(said ? { anyway: said } : {}), who })
@@ -663,4 +671,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.107.0'
+export const VERSION = '0.108.0'

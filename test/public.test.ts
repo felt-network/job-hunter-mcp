@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { matchForm } from '../src/boards.ts'
 import { githubIn } from '../src/public.ts'
-import { hunterServer } from '../src/tools.ts'
 import { aHunt } from './helpers.ts'
+import { callerOf } from './caller.ts'
 
 const pr = (repo: string, title: string, merged: boolean, state = 'closed') => ({ repository_url: `https://api.github.com/repos/${repo}`, title, state, pull_request: { merged_at: merged ? '2025-01-02T00:00:00Z' : null } })
 const own = (name: string, o = {}) => ({ full_name: `anar/${name}`, name, fork: false, size: 9, description: `The ${name}`, language: 'TypeScript', license: { spdx_id: 'MIT' }, created_at: '2025-02-03T00:00:00Z', pushed_at: '2025-02-11T00:00:00Z', ...o })
@@ -26,11 +20,7 @@ const github = (asked: string[] = [], total = PRS.length) => (async (u: string |
   if (path.startsWith('/search/issues')) return Response.json({ total_count: total, items: PRS })
   return path in PAGES ? Response.json(PAGES[path]) : new Response('{}', { status: 404 })
 }) as typeof fetch
-async function caller(hunt: ReturnType<typeof aHunt>['hunt'], get: typeof fetch) {
-  const [a, b] = InMemoryTransport.createLinkedPair(), client = new Client({ name: 'test', version: '1' })
-  await hunterServer({ hunt, sync: new CalendarSync(hunt, new Vault(mkdtempSync(join(tmpdir(), 'jh-')))), who: 'agent', dashboard: () => null, get }).connect(a); await client.connect(b)
-  return async (args: Record<string, unknown>) => ((await client.callTool({ name: 'answers', arguments: args })).content as { text: string }[])[0]!.text
-}
+const caller = (hunt: ReturnType<typeof aHunt>['hunt'], get: typeof fetch) => callerOf(hunt, 'answers', get)
 const CV = 'Ana Ruiz\nhttps://github.com/anar\nFront end engineer at Acme since 2021. Built a shared kit of parts.'
 
 test('the name is taken from a link to their page, not from a link to one project', () => {

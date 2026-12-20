@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
+import { callerOf } from './caller.ts'
 import { aHunt, anOldFile } from './helpers.ts'
 
 const waiting = () => {
@@ -97,6 +98,22 @@ test('something only the person can do has notes like an interview does', () => 
   hunt.addTask({ job_id: job.id, what: 'Record the video interview', due: '2026-03-09' })
   assert.equal(hunt.openTasks()[0]!.notes, 'Look at the lens.')
   assert.throws(() => hunt.noteTask(t.id, ' ', 'agent'), /empty/)
+})
+test('one wrong sentence is put right in every set of notes ahead, and the person\'s own line stays', async () => {
+  const { hunt, job } = waiting(), WRONG = 'Ten years at Acme and Bolt.', RIGHT = 'Ten years, the first four at Acme.', job2 = (company: string) => hunt.saveJob({ company, role: 'Engineer' }, 'agent').job.id
+  const task = hunt.addTask({ job_id: job.id, what: 'Record the video interview' }).id, own = job2('Own words'), gone = job2('Said no'), near = job2('Near')
+  hunt.noteTask(task, `Say:\n- "${WRONG}"\n- Pay?`, 'agent')
+  const m = hunt.book({ title: 'Call', starts: '2026-03-10T11:00', minutes: 30, who: 'agent', job_id: job2('Booked'), prep: `- ${WRONG} React too.` })
+  hunt.noteJob(own, 'Say hello', 'agent'); hunt.noteJob(own, `Say hello\n${WRONG}`, 'you')
+  hunt.noteJob(gone, WRONG, 'agent'); hunt.log({ job_id: gone, kind: 'rejected', text: 'No', who: 'agent' })
+  hunt.noteJob(near, '- Ten years, at Acme and Bolt, full stack.', 'agent')
+  const book = await callerOf(hunt, 'book'), said = await book({ fix: { wrong: WRONG, right: RIGHT } })
+  assert.match(said, /^Put right in 2 sets of notes:\n- meeting #\d+, Call\n- task #\d+, Record the video interview, /)
+  assert.match(said, /LEFT ALONE[^]*- #\d+ Own words/); assert.match(said, /SOMETHING CLOSE[^]*Near: Ten years, at Acme and Bolt, full stack\./)
+  assert.equal(hunt.openTasks().find(t => t.id === task)!.notes, `Say:\n- "${RIGHT}"\n- Pay?`); assert.equal(hunt.meeting(m.id).prep, `- ${RIGHT} React too.`)
+  assert.equal(hunt.job(gone).notes, WRONG); assert.match(hunt.job(own).notes!, /Bolt\.$/)
+  assert.match(await book({ fix: { wrong: WRONG, right: RIGHT } }), /^No notes still ahead/)
+  assert.throws(() => hunt.fixNotes('Pay?', 'Salary?', 'agent'), /whole sentence/)
 })
 test('what the person writes in the notes outlives the agent\'s next draft', () => {
   const { hunt, job } = waiting(), t = hunt.addTask({ job_id: job.id, what: 'Record the video interview' })
