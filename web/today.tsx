@@ -418,6 +418,7 @@ function Day({ s: all }: { s: State }) {
                 {rest.length > 0 && <ul class="then">{rest.slice(0, 6).map(m => <li><button class="link" onClick={() => setOpen(m.id)}>{m.title}</button><span>{dayWord(m.starts, s.now)} {atTime(m)}</span></li>)}</ul>}
               </section>}
               <Held s={s} />
+              {s.old_profiles.length > 0 && !took && <p class="nudge">{list(s.old_profiles)} still {s.old_profiles.length === 1 ? 'shows' : 'show'} your old {cv()}. <a href="#/answers">See which to update</a></p>}
               {!bare && !took && <ByHand s={s} />}
               {s.calendar.error && <Problem>Calendar: {s.calendar.error} <a href="#/setup/calendar">Fix it in Setup</a></Problem>}
               {s.calendar.kind === 'none' && s.calendar.read_only.length === 0 && !s.demo && <p class="nudge">No calendar is connected, so interviews only show up here. <a href="#/setup/calendar">Connect one</a></p>}

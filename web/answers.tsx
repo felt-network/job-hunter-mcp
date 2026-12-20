@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 import { basicRank, STORY, tellsFloor } from '../src/basics.ts'
 import { type Answer, monthDay, type Resume, useAct, useData, cv } from './lib.ts'
+import type { Posted } from '../src/posted.ts'
 import { Area, Field, formData, Loading, Problem } from './ui.tsx'
 
 const whose = (a: Answer): string => `${a.said_by === 'you' ? 'You said so' : a.said_by === 'your agent\'s call' ? 'Your agent decided this, not you' : `From ${a.said_by === 'your resume' ? `your ${cv()}` : a.said_by}`}, ${monthDay(a.said_at)}${a.private ? '. Private' : ''}.`
@@ -48,8 +49,20 @@ function Every({ missing }: { missing: Missing[] }) {
 }
 const AUTO: Record<string, string> = { 'Full name': 'name', Email: 'email', Phone: 'tel', 'Street address': 'street-address', 'Zip code': 'postal-code', Country: 'country-name' }
 
+function Profiles({ places, resume }: { places: Posted[], resume: Resume }) {
+  const { run, busy, problem } = useAct(), [adding, setAdding] = useState(false), old = places.filter(p => p.behind)
+  return (
+    <section class="resume"><h2>Where it's posted</h2>
+      <p>{places.length === 0 ? `LinkedIn, Indeed, Wellfound: add the sites that show your ${cv()}, and this tells you when one falls behind.` : old.length > 0 ? `Your ${cv()} changed ${monthDay(resume.at)}. ${old.length === 1 ? 'One site still shows' : `${old.length} sites still show`} the old one.` : `They all match your ${cv()}.`}</p>
+      {places.length > 0 && <ul class="then">{places.map(p => <li key={p.name}><span>{p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.name}</a> : p.name}<span class="mute">{p.behind ? '. Shows the old one' : `. Matches, ${monthDay(p.at)}`}</span></span><span class="sites">{p.behind && <button class="link" disabled={busy} aria-label={`I updated ${p.name}`} onClick={() => { void run('posted_now', { name: p.name }) }}>I updated it</button>}<button class="link" disabled={busy} aria-label={`Remove ${p.name}`} onClick={() => { void run('posted_gone', { name: p.name }) }}>Remove</button></span></li>)}</ul>}
+      {adding ? <form onSubmit={(e) => { const d = formData(e); void run('posted_now', { name: d.name, url: d.url }).then((r) => { if (r) setAdding(false) }) }}><p class="fine">Add a site once it shows your latest {cv()}.</p><Field label="Site" name="name" required /><Field label="Link to your profile, if you have it" name="url" type="url" /><div class="row"><button class="ink" disabled={busy}>Add it</button><button type="button" class="plain" onClick={() => setAdding(false)}>Back</button></div></form> : <div class="row"><button onClick={() => setAdding(true)}>Add a site</button></div>}
+      <Problem>{problem}</Problem>
+    </section>
+  )
+}
+
 export function Answers() {
-  const { data, error } = useData<{ answers: Answer[], missing: Missing[], resume: Resume | null }>('/api/answers'), [text, setText] = useState(''), [adding, setAdding] = useState(false), { run, busy, problem } = useAct()
+  const { data, error } = useData<{ answers: Answer[], missing: Missing[], resume: Resume | null, posted: Posted[] }>('/api/answers'), [text, setText] = useState(''), [adding, setAdding] = useState(false), { run, busy, problem } = useAct()
   const rows = data?.answers.filter(a => `${a.question} ${a.private ? '' : a.answer}`.toLowerCase().includes(text.toLowerCase()))
   const unsure = rows?.filter(a => a.said_by !== 'you' && a.said_by !== 'a draft you approved') ?? [], yours = rows?.filter(a => !unsure.includes(a) && a.about === null) ?? [], theirs = rows?.filter(a => !unsure.includes(a) && a.about !== null) ?? [], rank = (a: Answer) => basicRank(a.question)
   return (
@@ -59,6 +72,7 @@ export function Answers() {
       {adding && <form class="inset" onSubmit={(e) => { const d = formData(e); void run('save_answer', { question: d.question, answer: d.answer, private: d.private === 'on' }).then((r) => { if (r) setAdding(false) }) }}><Field label="Question, the way forms ask it" name="question" required /><Area label="Your answer" name="answer" required rows={3} /><label class="tick"><input type="checkbox" name="private" /> Keep it out of lists, like a phone number or address</label><Problem>{problem}</Problem><div class="row"><button class="ink" disabled={busy}>Save</button></div></form>}
       <Problem>{error}</Problem>
       {data && <YourResume resume={data.resume} />}
+      {data?.resume && <Profiles places={data.posted} resume={data.resume} />}
       {data && data.missing.length > 0 && <Every missing={data.missing} />}
       {!data ? <Loading /> : data.answers.length === 0 ? <p class="mute">The rest shows up here as you answer your agent's questions.</p> : <><input type="search" class="search" aria-label="Search your answers" placeholder="Search your answers" value={text} onInput={e => setText(e.currentTarget.value)} />{rows!.length === 0 && <p class="mute">No answer has that in it.</p>}
         <Group name={unsure.length === 1 ? 'Your agent filled this one in. Is it right?' : 'Your agent filled these in. Are they right?'} rows={unsure} unsure />

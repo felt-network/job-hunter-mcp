@@ -161,7 +161,7 @@ export class Hunt {
     const whole = text.trim()
     if (whole.length < 40) throw new Refusal('That is too short to be a resume. Save the whole text, word for word.')
     if (whole.length > 60_000) throw new Refusal('That is too long to be a resume. Save the text only, without the file around it.')
-    this.set('resume', JSON.stringify({ text: whole, at, by } satisfies Resume))
+    if (this.resume()?.text !== whole) this.set('resume', JSON.stringify({ text: whole, at, by } satisfies Resume))
     return this.resume()!
   }
   agentSeen(): boolean { return this.setting('agent_seen') !== null }

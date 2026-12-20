@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { PHONE_KEY } from './phone.ts'
 import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
 import { cornersDue, openedCorner } from './corners.ts'
+import { behind, broughtUpToDate, noLongerPosted, type Posted, posted } from './posted.ts'
 import { appliedAt, linkOf, opened, addBoards, asksWhere, boards, dropBoard, dropMoved, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import type { CalendarSync } from './calendar/sync.ts'
@@ -72,6 +73,8 @@ const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
 const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
 
 const AT_A_TIME = 4
+const profileLine = (p: Posted, zone: string): string => `${p.name}${p.url ? `: ${p.url}` : ''}, last updated ${sayDay(p.at, zone)}${p.behind ? '. STILL SHOWS THE OLD RESUME' : ''}`
+const toRefresh = (hunt: Hunt): string[] => { const due = behind(hunt), zone = hunt.rules().time_zone; return due.length ? [`THESE PROFILES STILL SHOW THE OLD RESUME. It changed on ${sayDay(hunt.resume()!.at, zone)}. If you can sign in to one as them, change it to match, word for word. If not, remind them. Then call answers, op profiles, with the ones that match now.\n${list(due.map(p => profileLine(p, zone)), '')}`] : [] }
 const toOpen = (hunt: Hunt): string[] => {
   const due = cornersDue(hunt).slice(0, AT_A_TIME), zone = hunt.rules().time_zone
   return due.length ? [`JOB SITES FOR WHAT THEY DO. Small ones, for one skill or one kind of work. scan_boards can't read them. If you have a browser, open each once a week and read a page or two of its newest jobs, at the pace a person would; if one asks whether you're human, leave it to them. Without a browser, give them the links. They're on the dashboard too. Save what fits with save_jobs, with the site's name as the source. Then call scan_boards with looked and the site's name.\n${list(due.map(c => `${c.site}, for ${c.why}: ${c.url} ${c.opened_at === null ? 'NEVER OPENED' : `last opened ${sayDay(c.opened_at, zone)}`}`), '')}`] : []
@@ -158,7 +161,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   part('ALREADY ASKED, waiting on the person (don\'t ask again):', hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}${(said => (said.length ? `. SINCE THEN THEY HAVE SAID ${said.map(x => `"${x.question}": ${x.private ? 'saved, private' : x.answer}`).join('; ')}. If that settles it, take the question back with ask_person, drop ${a.id}. If part is still open, drop it and ask only that part` : ''))(hunt.saidSince(a))}`))
   const due = pagesDue(hunt)
   if (due.length) out.push(byHand(due))
-  out.push(...toOpen(hunt), ...toSearch(hunt))
+  out.push(...toRefresh(hunt), ...toOpen(hunt), ...toSearch(hunt))
   const undecided = openPostings(hunt).length
   if (undecided) out.push(`POSTINGS FOUND, NEITHER SAVED NOR PASSED ON: ${undecided}. Read them, save_jobs the ones that fit, then scan_boards with pass or pass_rest, and why.`)
   const quiet = insights(hunt).quiet_after, n = hunt.tabCounts(quietBefore(now, quiet))
@@ -380,17 +383,25 @@ export function hunterServer(c: Context): McpServer {
     return `Question #${q.id} is on their dashboard${q.stops ? ', at the top, and NO APPLICATION GOES OUT until it is settled' : ''}. If you are talking with them now, ask it here too. Either way, carry on with ${q.stops ? 'finding jobs, replies and interviews' : 'other jobs'}: today shows the answer when it comes. If they answer here, save it with answers and answers_question ${q.id}.`
   })
 
-  tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. op resume: their resume, whole, or with answer, save it word for word as they gave it to you, never a version you rewrote. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
-    op: z.enum(['find', 'get', 'list', 'save', 'forget', 'resume']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save: the words as they go on a form, and nothing else. resume: its text, to save it'), note: z.string().optional().describe('save: what guides you and must never reach an employer: the least they\'d take, "stay inside a posted range", "only where the form asks". Empty takes it away'), from: z.enum(['person', 'resume', 'approved_draft', 'my_call']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word. my_call: you decided it and they haven\'t seen it, so they\'re asked whether it\'s right'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
+  tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. op resume: their resume, whole, or with answer, save it word for word as they gave it to you, never a version you rewrote. op profiles: the sites where that resume is posted, like LinkedIn, Indeed or Wellfound, and which still show an old one. With profiles, it marks those as matching the saved resume now. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
+    op: z.enum(['find', 'get', 'list', 'save', 'forget', 'resume', 'profiles']), question: z.string().optional().describe('find and save'), answer: z.string().optional().describe('save: the words as they go on a form, and nothing else. resume: its text, to save it'), note: z.string().optional().describe('save: what guides you and must never reach an employer: the least they\'d take, "stay inside a posted range", "only where the form asks". Empty takes it away'), from: z.enum(['person', 'resume', 'approved_draft', 'my_call']).optional().describe('save: where the words came from. person: they said it. resume: it is written there. approved_draft: you wrote it and they said yes to it word for word. my_call: you decided it and they haven\'t seen it, so they\'re asked whether it\'s right'), private: z.boolean().optional().describe('save: true for a phone number, street address, birth date or anything else that shouldn\'t show in lists'),
+    profiles: z.array(z.strictObject({ name: z.string().describe('The site: "Wellfound"'), url: z.string().optional().describe('Their profile, or where they edit it'), closed: z.boolean().optional().describe('true when they have no profile there any more') })).max(30).optional().describe('profiles: the ones you or they just made match, or just found. Only after you have seen that it matches'),
     id: z.number().int().optional().describe('get and forget'), job: z.number().int().optional().describe('save: the job it was written for, when the answer is about that company ("why us"). It is then used for that company only'), answers_question: z.number().int().optional().describe('save: the number of the question on the dashboard this settles'),
   }, {}, (a) => {
     const need = (v: unknown, n: string) => { if (v === undefined || v === '') throw new Refusal(`op ${a.op} needs ${n}.`) }
+    if (a.op === 'profiles') {
+      const gone = (a.profiles ?? []).filter(p => p.closed), now = (a.profiles ?? []).filter(p => !p.closed)
+      for (const p of gone) noLongerPosted(hunt, p.name)
+      if (now.length) broughtUpToDate(hunt, now)
+      return list(posted(hunt).map(p => profileLine(p, zone())), 'No profiles are kept yet. Ask the person where their resume is posted, and look at each: LinkedIn, Indeed, Wellfound, a staffing site. Save the ones that match the resume here.')
+    }
     if (a.op === 'resume') {
       const cv = hunt.resume()
       const file = c.dashboard() ? `When a form wants a file and they have none of their own, this text is a Word file at ${c.dashboard()}/api/resume.docx. They get it under Answers, with Download it, or with the download link beside the jobs they send, on their phone too. Never tell them to make one by hand.` : ''
       if (a.answer === undefined) return cv ? `Saved ${sayDay(cv.at, zone())}. ${file}\n\n${cv.text}` : 'No resume is saved. Ask the person for it, then call this again with the text in answer.'
       if (cv && cv.text !== a.answer.trim() && a.from !== 'person') throw new Refusal(`A resume is already saved, from ${sayDay(cv.at, zone())}.`, 'Replace it only with a newer one the person gave you, and pass from person.')
-      return `Saved, ${hunt.saveResume(a.answer, who).text.split(/\s+/).length} words. Every later session can read it with answers, op resume. ${file}`
+      const words = hunt.saveResume(a.answer, who).text.split(/\s+/).length
+      return [`Saved, ${words} words. Every later session can read it with answers, op resume. ${file}`, ...toRefresh(hunt)].join('\n\n')
     }
     if (a.op === 'list') { const left = missingBasics(hunt.answers(), landOf(hunt.rules())); return `${list(hunt.answers().map(x => answerLine(x, zone(), false)), 'No saved answers yet.')}${left.length ? `\n\nNEARLY EVERY FORM ASKS THESE, AND THEY AREN'T SAVED: ${left.map(b => b.question).join(' · ')}. Look in the resume first, then ask the person for the rest in one go. They can also fill them in on the dashboard, under Answers.` : ''}` }
     if (a.op === 'find') { need(a.question, 'question'); return list(hunt.findAnswers(a.question!).map(x => answerLine(x, zone(), false)), 'Nothing saved is close to that.') }
@@ -637,4 +648,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.101.2'
+export const VERSION = '0.102.0'

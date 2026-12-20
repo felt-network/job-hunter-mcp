@@ -8,6 +8,7 @@ import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { cornersDue, openedCorner } from './corners.ts'
+import { behind, broughtUpToDate, noLongerPosted, posted } from './posted.ts'
 import { appliedAt, addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
 import { backup, lookInside, restore } from './backup.ts'
 import { copies, copyToday, keepCopy, MENDED, readCopy } from './copies.ts'
@@ -71,7 +72,7 @@ export function webServer(o: WebOptions): Server {
       now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend().map(r => ({ ...r, unsure: hunt.ear.mayHaveGone('reply', r.id), has_it: hunt.ear.hasIt('reply', r.id) })), listening: hunt.ear.listening, wish: hunt.wish(), looking: hunt.looking(), just_said: hunt.justSaid(), went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), started: hunt.approvedNotSent().filter(j => hunt.ear.hasIt('apply', j.id)).map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
-      holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt), corners: cornersDue(hunt).slice(0, 4),
+      holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt), corners: cornersDue(hunt).slice(0, 4), old_profiles: behind(hunt).map(p => p.name),
     }
   }
   const held = () => named(hunt.holds())
@@ -147,6 +148,8 @@ export function webServer(o: WebOptions): Server {
     add_feed: async (b) => { const f = z.object({ url: z.string(), name: z.string().min(1) }).parse(b); return { entries: await sync.addFeed(f.url, f.name.trim()) } },
     drop_feed: b => sync.dropFeed(z.object({ name: z.string() }).parse(b).name),
     add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
+    posted_now: b => broughtUpToDate(hunt, [z.object({ name: z.string(), url: z.string().optional().transform(u => u || undefined) }).parse(b)]),
+    posted_gone: b => noLongerPosted(hunt, z.object({ name: z.string() }).parse(b).name),
     looked_page: b => lookedAt(hunt, id.parse(b).id),
     opened_corner: b => openedCorner(hunt, z.object({ site: z.string().max(80) }).parse(b).site) !== null,
     drop_page: b => dropPage(hunt, id.parse(b).id),
@@ -272,7 +275,7 @@ export function webServer(o: WebOptions): Server {
       if (path === '/api/state') { send(state()); return }
       if (path === '/api/insights') { send(numbers()); return }
       if (path === '/api/setup') { send(setup()); return }
-      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers, landOf(hunt.rules())), resume: hunt.resume() }); return }
+      if (path === '/api/answers') { const answers = hunt.answers(); send({ answers, missing: missingBasics(answers, landOf(hunt.rules())), resume: hunt.resume(), posted: posted(hunt) }); return }
       if (path === '/api/jobs') { const tab = q.get('tab'); if (tab === 'rejected' && !q.get('text')) { send(hunt.nos(cutoff(), 60, Number(q.get('offset') ?? 0))); return } send(hunt.jobs({ ...(q.get('text') ? { text: q.get('text')! } : {}), ...(TABS.includes(tab as Tab) ? { tab: tab as Tab, quietBefore: cutoff() } : {}), limit: 60, offset: Number(q.get('offset') ?? 0) })); return }
       const one = /^\/api\/jobs\/(\d+)$/.exec(path)
       if (one) { const n = Number(one[1]), job = hunt.job(n); send({ job, catches: catches(job.description ?? ''), events: hunt.jobEvents(n), meetings: hunt.jobMeetings(n), others: hunt.check({ company: job.company }).at_company.filter(j => j.id !== n) }); return }
