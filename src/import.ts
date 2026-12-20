@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { type AnyKind, FITS, LAST_WORD, needsOf, fitFrom, type Hunt, OPEN_STAGES, STAGES, type Stage } from './hunt.ts'
 import type { Told } from './basics.ts'
 import { inTx } from './db.ts'
+import type { Contact } from './contacts.ts'
 import { companyKey, fold, postingKey, readPay } from './text.ts'
 
 const KINDS = ['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn', 'closed', 'skipped', 'note', 'saved', 'booked', 'moved', 'cancelled', 'missed'] as const
@@ -170,6 +171,7 @@ const quote = (v: unknown): string => {
   const s = v === null || v === undefined ? '' : String(v), safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
+export const contactsCsv = (rows: Contact[]): string => [['Date', 'Employer', 'Job', 'What', 'How', 'Link', 'Employer confirmed it'].join(','), ...rows.map(r => [r.date, r.company, r.role, r.what, r.how, r.url, r.confirmed ? 'Yes' : 'No confirmation saved'].map(quote).join(','))].join('\r\n') + '\r\n'
 export function exportCsv(hunt: Hunt): string {
   const cols = ['id', 'company', 'role', 'stage', 'applied_at', 'url', 'source', 'place', 'remote', 'pay_min', 'pay_max', 'pay_currency', 'pay_per', 'fit', 'fit_why', 'proof', 'posted', 'added_at', 'last_at'] as const
   return [cols.join(','), ...hunt.allJobs().map(j => cols.map(c => quote(j[c])).join(','))].join('\r\n') + '\r\n'

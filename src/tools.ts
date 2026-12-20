@@ -14,6 +14,7 @@ import { notOnResume } from './named.ts'
 import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
+import { claimToday, claimWeek, contactsText } from './contacts.ts'
 import { endsAt, insights, insightsText, quietBefore, talks } from './insights.ts'
 import { importText, readTable } from './import.ts'
 import { siteHost } from './site.ts'
@@ -23,7 +24,7 @@ import { landOf } from './land.ts'
 import { sponsors } from './sponsor.ts'
 import { MENDED } from './copies.ts'
 import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, ownLines, partOf, sayRead, limitsIn, goThere, leaveBy } from './text.ts'
-import { wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
+import { addDays, wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const TODAY = 'job-hunter://today'
 export const INSTRUCTIONS = `You are running a job hunt for one person. This server is the hunt's memory, its rules and its calendar. They read it all on a dashboard, which opens on this computer, and on their phone once they press Show me the code under Your phone on its Setup page. Write everything you save to them, as "you", never about them by name.
@@ -139,6 +140,8 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   part('ONLY THE PERSON CAN DO THESE, soonest deadline first. Remind them, and offer to block time for it before then with times and book. Once it\'s done, log_event a note with to_do_done:', hunt.openTasks().map(t => `task #${t.id} for #${t.job.id} ${t.job.company}: ${t.what}. ${t.due ? `${t.due < now.toISOString() ? 'WAS DUE' : 'Due'} ${sayWhen(t.due, zone)}` : 'No deadline given'}${t.minutes ? `, about ${t.minutes} minutes` : ''}${t.link ? `, ${t.link}` : ''}${!t.notes ? `. NO NOTES YET: if it's an interview, a test or a take-home, call book with task ${t.id} alone to get what to write them from` : isRecorded(t.what) && firstTalk(hunt, t.job.id, null) && !OPENER.test(t.notes) ? `. THE NOTES HAVE NO ANSWER TO "TELL US ABOUT YOURSELF": call book with task ${t.id} alone and add one` : ''}`))
   part(`THE PERSON WANTS THESE PEOPLE NUDGED, once each. They went silent mid-conversation. Two or three plain lines that pick up where it stopped and ask one thing that's easy to answer. ${rules.agent_replies === 'itself' ? 'Send it, then log_event follow_up' : 'Put it to the person with ask_person, approve_reply'}:`, hunt.toNudge().map(n => `#${n.job.id} ${n.job.company}, ${n.job.role}: last word ${sayDay(n.job.last_at, zone)}${n.person ? `, with ${n.person}` : ''}. find_jobs with the id has what was said`))
   part('THEY SAID THEY\'D ANSWER BY NOW, AND NOTHING IS LOGGED. Look in the mailbox first. If nothing came, tell the person and offer to write one short, friendly note that asks where things stand. They can also press Nudge on the dashboard:', hunt.brokenWord().map(b => `${jobLine(b.job, zone)}${b.person ? `, with ${b.person}` : ''}`))
+  const claim = claimToday(hunt)
+  if (claim) part(`THEY FILE FOR UNEMPLOYMENT TODAY, for ${claim.from} to ${claim.to}. Give them the contacts to copy, from insights with contacts_from: claim. Filing it and answering its questions are theirs:`, [`${claim.contacts} logged in that week`])
   part('HOW DID THESE GO? Ask them, and ask what questions came up. Then use book with went and asked: the notes for the next one are written from it:', hunt.unfinishedMeetings().map(m => meetingLine(m, zone)))
   const blind = hunt.knowNothing()
   part('IN CONVERSATION, AND NOTHING SAVED SAYS WHAT THEY ASK FOR, the soonest interview first. For the first few: book with a meeting\'s id, or scan_boards read with the link, gets the posting if it can be read; otherwise it\'s on the company\'s site or in the recruiter\'s email. Read it whole, then save_jobs with the id, description and needs:', blind.slice(0, 5).map(b => `${jobLine(b.job, zone)}${b.starts ? `. Next up there: ${sayWhen(b.starts, zone)}` : ''}${b.job.url ? `, ${b.job.url}` : '. No link saved either'}`))
@@ -653,7 +656,13 @@ const unkept = (prep: string): string => {
     return out.join('\n\n')
   })
 
-  tool('insights', 'What\'s working', 'The hunt in numbers: how many replies, how long replies take, when silence means no, and which titles, sources and pay bands get a person to write back. It says so when there is too little to judge. Look before changing what you apply to.', {}, { readOnlyHint: true }, () => insightsText(insights(hunt)))
+  tool('insights', 'What\'s working', 'The hunt in numbers: how many replies, how long replies take, when silence means no, and which titles, sources and pay bands get a person to write back. It says so when there is too little to judge. Look before changing what you apply to. With contacts_from: every application and interview in those days, ready to copy into a weekly unemployment claim.', { contacts_from: z.string().optional().describe('The first day, 2026-03-01, or "claim" for the week their unemployment claim is for, once rules has claiming. Seven days, unless contacts_to is given'), contacts_to: z.string().optional() }, { readOnlyHint: true }, (a) => {
+    const c = hunt.rules().claiming
+    if (a.contacts_to && !a.contacts_from) throw new Refusal('Give contacts_from too, the first day.')
+    if (a.contacts_from === 'claim' && !c) throw new Refusal('Nobody has said they\'re collecting unemployment, so there is no claim week.', 'Ask which state pays it and which day they file, then save it with rules, claiming. Or give the first day.')
+    if (a.contacts_from === 'claim' && c) { const w = claimWeek(c, hunt.today()); return contactsText(hunt, w.from, w.to) }
+    return a.contacts_from ? contactsText(hunt, a.contacts_from, a.contacts_to ?? addDays(a.contacts_from, 6)) : insightsText(insights(hunt))
+  })
 
   tool('rules', 'Rules', 'What the person wants and what you may do without asking. With nothing given, shows them. Give only what changes, and only what the person has told you. agent_applies, agent_replies and agent_books are theirs to grant: switching one to "itself" needs said, their own words allowing it.', { ...changeShape, said: z.string().optional().describe('The person\'s own words, when you switch one of the agent_ rules to "itself"'), add_note: z.string().optional().describe('Add one thing they asked for, in their words, and keep the rest') }, {}, (a) => {
     const { add_note, said, ...given } = a as RulesChange & { add_note?: string, said?: string }
@@ -664,7 +673,7 @@ const unkept = (prep: string): string => {
     if (grants.length) change.notes = [...(change.notes ?? now.notes), `Said when letting the agent act on its own (${grants.map(g => g.slice(6)).join(', ')}): "${said}"`]
     const r = Object.keys(change).length ? hunt.setRules(change) : now
     if (Object.keys(change).length) hunt.readWish()
-    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, hours: `${sayHours(r)}${hunt.hoursUnsaid() ? `. PARTLY A GUESS. Nobody has said ${hunt.hoursUnsaid()}. Ask. Nothing can be offered on those days until you save it` : ''}` }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
+    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, claiming: r.claiming && `${r.claiming.place}, week starts ${r.claiming.week_starts}, files on ${r.claiming.files_on}, ${r.claiming.contacts ?? 'unknown'} contacts a week${r.claiming.page ? `, ${r.claiming.page}` : ''}`, hours: `${sayHours(r)}${hunt.hoursUnsaid() ? `. PARTLY A GUESS. Nobody has said ${hunt.hoursUnsaid()}. Ask. Nothing can be offered on those days until you save it` : ''}` }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
   })
 
   const prompt = (name: string, title: string, description: string, words: string) => server.registerPrompt(name, { title, description }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: words } }] }))

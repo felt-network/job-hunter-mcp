@@ -19,13 +19,14 @@ import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar
 import { calendarFile } from './calendar/ics.ts'
 import type { CalendarSync, Vault } from './calendar/sync.ts'
 import { EVENT_KINDS, type Hold, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
-import { exportCsv, exportJson, importText } from './import.ts'
+import { claimToday, claimWeek, contacts } from './contacts.ts'
+import { contactsCsv, exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
 import { missingBasics } from './basics.ts'
 import { landOf } from './land.ts'
 import { boardOf, catches, readPay } from './text.ts'
-import { localDate } from './time.ts'
+import { addDays, localDate } from './time.ts'
 import type { Phone } from './phone.ts'
 import { hunterServer, VERSION } from './tools.ts'
 
@@ -296,6 +297,11 @@ export function webServer(o: WebOptions): Server {
         if (!cv) throw new Http(404, 'No resume is saved.')
         const name = resumeName(cv.text, landOf(hunt.rules()).cv === 'CV' ? 'CV' : 'Resume')
         res.writeHead(200, { 'content-type': DOCX, 'content-disposition': `attachment; filename="${name.normalize('NFD').replace(/[^\x20-\x7e]/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}` }).end(resumeFile(cv.text, /^America\//.test(hunt.rules().time_zone))); return
+      }
+      if (path === '/api/contacts' || path === '/api/contacts.csv') {
+        const claiming = hunt.rules().claiming, today = hunt.today(), week = claimWeek(claiming ?? { place: '', week_starts: 'sun', files_on: 'sun', contacts: null, page: null }, today)
+        if (path === '/api/contacts') { const from = q.get('from') ?? week.from, to = q.get('to') ?? addDays(from, 6); send({ claiming, from, to, today: claimToday(hunt) !== null, rows: contacts(hunt, from, to) }); return }
+        res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="work-search-log.csv"' }).end(contactsCsv(contacts(hunt, q.get('from') ?? '2000-01-01', q.get('to') ?? today))); return
       }
       if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }
       if (path === '/api/export.json') { res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="job-hunt.json"' }).end(JSON.stringify(exportJson(hunt), null, 2)); return }

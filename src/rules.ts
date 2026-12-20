@@ -31,6 +31,10 @@ export const rulesShape = {
   agent_applies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each application after their yes. itself: you send them without asking. never: the person sends them all, and you find, check and prepare. Use never if you have no browser to fill in forms with'),
   agent_replies: z.enum(['asks', 'itself', 'never']).describe('asks: you send each reply after they approve the words. itself: you answer people without asking. never: you write, the person sends. Use never if you can\'t send email or texts as them'),
   agent_books: z.enum(['asks', 'itself']).describe('Whether the agent may book interviews itself or asks first'),
+  claiming: z.object({
+    place: z.string().min(1).describe('The state or country that pays it, like "Utah"'), week_starts: z.enum(DAY_KEYS).describe('The first day of its claim week, from its own site'), files_on: z.enum(DAY_KEYS).describe('The day they file'),
+    contacts: z.number().int().min(0).max(50).nullable().describe('How many job contacts a week it asks for, from its own site'), page: z.string().url().nullable().describe('Its page about what counts'),
+  }).nullable().describe('Only when they tell you they\'re collecting unemployment. Ask which state and which day they file, and look the rest up on the state\'s own site, never from memory: a wrong week loses them contacts. null when they stop'),
   notes: z.array(z.string()).describe('Anything else the person has asked for, in their own words'),
 }
 
@@ -46,5 +50,5 @@ export const sameHours = (days: number[], from: string, until: string): Rules['h
 export const firstRules = (timeZone: string): Rules => ({
   name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '09:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
   pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', needs_sponsor: null, never: [],
-  agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', notes: [],
+  agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', claiming: null, notes: [],
 })
