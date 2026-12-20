@@ -133,6 +133,9 @@ alter table asks add column first_by text;
 `, `
 alter table seen add column same text;
 alter table seen add column spots text;
+`, `
+alter table jobs add column wait_until text;
+alter table jobs add column wait_why text;
 `]
 
 export type Db = DatabaseSync
