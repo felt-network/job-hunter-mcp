@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { clock, count, dayWord, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
-import { type Bit, type Block, readNotes } from './notes.ts'
+import { type Bit, type Block, readNotes } from '../src/notes.ts'
 import { Area, Copy, Field, filled, formData, Pick, Problem, Sheet } from './ui.tsx'
 
 const Bits = ({ of }: { of: Bit[] }) => <>{of.map(b => (b.href ? <a href={b.href} target="_blank" rel="noreferrer">{b.text}</a> : b.strong ? <b>{b.text}</b> : b.text))}</>

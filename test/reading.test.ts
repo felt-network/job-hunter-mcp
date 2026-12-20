@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { matchForm, opened, boards, type Fetch, appliedAt, addBoards, fits, follow, grown, unfollow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn, linkOf } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
-import { readNotes } from '../web/notes.ts'
+import { forCalendar, readNotes } from '../src/notes.ts'
 import { asksFor, ageOf, aiRules, boardOf, catches, companyKey, plain, postingKey, readPay, titleAt, together } from '../src/text.ts'
 import { aHunt, answerWith, ASHBY, NOW } from './helpers.ts'
 
@@ -305,6 +305,9 @@ test('practice questions become cards with the answer inside, code kept as typed
   assert.deepEqual(r.practice[0]!.answer.map(b => b.kind), ['head', 'list', 'code']); assert.deepEqual(r.practice[0]!.answer[2], { kind: 'code', text: 'if (x) {\n  y()\n\n}' })
   assert.equal(r.first.length, 2); assert.equal(r.more.length, 1)
   const after = readNotes('A\nMore:\nB\nPractice:\nQ: C?\nD'); assert.deepEqual([after.first.length, after.more.length, after.practice.length], [1, 1, 1])
+  const cal = forCalendar('Bring water.\n\nPractice:\nQ: Two people book the same slot?\n- A rule\n```\nx\n\ny\n```\nQ: Slow?\nMeasure.\nMore:\nMoney raised: $10M')
+  assert.equal(cal, 'Bring water.\n\nPractice out loud the day before. The answers are in Job Hunter:\n- Two people book the same slot?\n- Slow?\nMore:\nMoney raised: $10M')
+  assert.equal(forCalendar('Practice:\n- Say it twice'), 'Practice:\n- Say it twice')
   const plain = readNotes('Practice:\n- Say your opener twice\nAsk them:\n- Why now?'); assert.deepEqual([plain.practice.length, plain.first.length], [0, 4])
 })
 test('the words people really write in a status column are read for what they mean', () => {

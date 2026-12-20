@@ -1,3 +1,4 @@
+import { forCalendar } from './notes.ts'
 import { googleLink } from './calendar/link.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -195,7 +196,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
 const sayHours = (r: Rules): string => DAY_KEYS.map(k => `${k} ${stretches(r.hours[k]).map(h => `${h.from} to ${h.until}`).join(' and ') || 'none'}`).join(', ')
 const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(m => m.state === 'booked' || m.cal_ref).map((m) => {
   if (m.state === 'cancelled') return `meeting #${m.id}: delete event ${m.cal_ref}`
-  return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${m.prep}` : ''}`
+  return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${forCalendar(m.prep)}` : ''}`
 })
 
 export function hunterServer(c: Context): McpServer {

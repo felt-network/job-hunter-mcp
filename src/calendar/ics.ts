@@ -1,3 +1,4 @@
+import { forCalendar } from '../notes.ts'
 import { whereLine } from '../text.ts'
 import ICAL from 'ical.js'
 import type { Busy, Meeting } from '../hunt.ts'
@@ -18,7 +19,7 @@ function foldLine(line: string): string {
   return out.join('\r\n ')
 }
 
-export const meetingText = (m: Meeting): string => [whereLine(m), m.with_whom ? `With ${m.with_whom}` : null, m.prep].filter(Boolean).join('\n\n')
+export const meetingText = (m: Meeting): string => [whereLine(m), m.with_whom ? `With ${m.with_whom}` : null, m.prep && forCalendar(m.prep)].filter(Boolean).join('\n\n')
 
 export function eventLines(m: Meeting, sequence: number): string[] {
   const text = meetingText(m)
