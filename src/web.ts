@@ -8,6 +8,7 @@ import { createServer as createProbe } from 'node:net'
 import { extname, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { cornersDue, openedCorner } from './corners.ts'
+import { changed, sawTakenOff, sayChanged, takenOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, posted } from './posted.ts'
 import { appliedAt, addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
 import { backup, lookInside, restore } from './backup.ts'
@@ -69,7 +70,7 @@ export function webServer(o: WebOptions): Server {
   const state = () => {
     const now = hunt.now(), day = 86_400_000
     return {
-      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend().map(r => ({ ...r, unsure: hunt.ear.mayHaveGone('reply', r.id), has_it: hunt.ear.hasIt('reply', r.id) })), listening: hunt.ear.listening, wish: hunt.wish(), looking: hunt.looking(), just_said: hunt.justSaid(), went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), started: hunt.approvedNotSent().filter(j => hunt.ear.hasIt('apply', j.id)).map(j => j.id), hand: hunt.handedOver(), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
+      now: now.toISOString(), version: VERSION, demo: o.demo ?? false, set_up: hunt.isSetUp(), agent_seen: hunt.agentSeen(), has_resume: hunt.resume() !== null, asked: hunt.asked(), mail_read: hunt.mailRead(), hours_guessed: hunt.hoursGuessed(), zone_doubt: hunt.zoneDoubt(), rules: hunt.rules(), counts: hunt.tabCounts(cutoff()), stopped: hunt.stoppedBy(), mended: hunt.setting(MENDED), offered: hunt.offers(), took: hunt.took(), asks: hunt.openAsks().map(a => ({ ...a, said: hunt.saidSince(a).map(x => ({ question: x.question, answer: x.private ? 'saved' : x.answer })) })), to_send: hunt.repliesToSend().map(r => ({ ...r, unsure: hunt.ear.mayHaveGone('reply', r.id), has_it: hunt.ear.hasIt('reply', r.id) })), listening: hunt.ear.listening, wish: hunt.wish(), looking: hunt.looking(), just_said: hunt.justSaid(), went: hunt.wentOut(new Date(now.getTime() - day).toISOString()), to_nudge: hunt.toNudge().map(n => n.job.id), to_apply: hunt.approvedNotSent().map(j => j.id), started: hunt.approvedNotSent().filter(j => hunt.ear.hasIt('apply', j.id)).map(j => j.id), taken_off: takenOff(hunt), hand: ((at) => hunt.handedOver().map(j => ({ ...j, changed: at.get(j.id) ?? null })).sort((a, b) => Number(b.changed !== null) - Number(a.changed !== null)))(new Map(changed(hunt).map(c => [c.job.id, sayChanged(c)]))), to_decide: (d => ({ rows: d.rows.slice(0, 5), total: d.total }))(hunt.toDecide()), gaps: hunt.gaps(), full: hunt.full(),
       owed: hunt.owedReplies(), unsettled: hunt.unsettled(), tasks: hunt.openTasks(), unfinished: hunt.unfinishedMeetings(), meetings: hunt.meetings(now.toISOString(), new Date(now.getTime() + 14 * day).toISOString()).filter(m => m.state === 'booked').map(m => ({ ...m, job: m.job_id ? hunt.job(m.job_id) : null })),
       unsure: hunt.unsureAnswers().map(a => ({ id: a.id, question: a.question, answer: a.private ? null : a.answer, note: a.private ? null : a.note, from: a.said_by })),
       holds: held(), offers: named(hunt.looseOffers()), recent: hunt.recent(RECENT).map(e => ({ ...e, text: e.text.length > 220 ? `${e.text.slice(0, 219).trimEnd()}…` : e.text })), calendar: sync.status(), boards: boards(hunt).length, pages_due: pagesDue(hunt), searches: searches(hunt), corners: cornersDue(hunt).slice(0, 4), old_profiles: behind(hunt).map(p => p.name),
@@ -149,6 +150,7 @@ export function webServer(o: WebOptions): Server {
     drop_feed: b => sync.dropFeed(z.object({ name: z.string() }).parse(b).name),
     add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
     posted_now: b => broughtUpToDate(hunt, [z.object({ name: z.string(), url: z.string().optional().transform(u => u || undefined) }).parse(b)]),
+    saw_taken_off: () => sawTakenOff(hunt),
     posted_gone: b => noLongerPosted(hunt, z.object({ name: z.string() }).parse(b).name),
     looked_page: b => lookedAt(hunt, id.parse(b).id),
     opened_corner: b => openedCorner(hunt, z.object({ site: z.string().max(80) }).parse(b).site) !== null,

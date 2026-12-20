@@ -152,6 +152,10 @@ const NEWS: [string[], (who: ComponentChildren) => ComponentChildren][] = [
   [['offer'], who => <>Offer from {who}.</>], [['reply'], who => <>{who} got back to you.</>], [['cancelled'], who => <>Called off: {who}.</>],
   [['rejected'], who => <>{who} said no.</>], [['applied'], who => <>Applied to {who}.</>],
 ]
+function TakenOff({ s }: { s: State }) {
+  const { run, busy } = useAct()
+  return s.taken_off.length === 0 ? null : <div class="doubt"><p><b>Taken off your list.</b> You don't need to send {s.taken_off.length === 1 ? 'this one' : 'these'}.</p>{s.taken_off.map(t => <p key={t.job_id}><a href={`#/jobs/${t.job_id}`}>{t.company}</a>, {t.role}. {t.why}</p>)}<p><button class="link" disabled={busy} onClick={() => { void run('saw_taken_off', {}) }}>OK</button></p></div>
+}
 function News({ s }: { s: State }) {
   const from = useLastLook()
   if (from === null) return null
@@ -389,7 +393,7 @@ function Day({ s: all }: { s: State }) {
       <li class="ask quicks" key="rest"><h2>The rest, a tap at a time</h2><ul>
         {bigger.filter(before).map(a => row(a, 'rest'))}
         {tapped.length > 0 && <Row title="Quick ones" note={`${count(tapped.length, 'question')}, for ${count(helps, 'job')}`}><ul>{tapped.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></Row>}
-        {s.hand.length > 0 && <Row title={s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`} note={list(s.hand.slice(0, 3).map(j => j.company))}><ul>{s.hand.map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} s={s} onSettled={settle} /></li>)}</ul></Row>}
+        {s.hand.length > 0 && <Row title={s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`} note={s.hand.some(j => j.changed) ? `${list(s.hand.filter(j => j.changed).slice(0, 3).map(j => j.company))} changed ${s.hand.filter(j => j.changed).length === 1 ? 'its posting' : 'their postings'}` : list(s.hand.slice(0, 3).map(j => j.company))}><ul>{s.hand.map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} s={s} onSettled={settle} /></li>)}</ul></Row>}
         {bigger.filter(a => !before(a)).map(a => row(a, 'rest'))}
         {s.unsure.length > 0 && <GotRight s={s} row />}
         {write.length > 0 && <Row title="Something to write" note={list([...new Set(write.flatMap(a => a.jobs.map(j => j.company)))])}><ul>{write.map(a => row(a, 'asks'))}</ul></Row>}
@@ -401,6 +405,7 @@ function Day({ s: all }: { s: State }) {
       <h1>{say[0]!.toUpperCase() + say.slice(1)}</h1>
       {!empty && !early && !took && !oneText && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} onMeeting={setOpen} />)}
       {!took && <News s={s} />}
+      {!took && <TakenOff s={s} />}
       {s.mended && <Mended s={s} />}
       {passed.some(x => !s.hand.some(h => h.id === x.j.id)) && <ul class="just">{passed.filter(x => !s.hand.some(h => h.id === x.j.id)).map(x => <Passed key={`p${x.j.id}`} j={x.j} how={x.how} onUndo={() => setPassed(passed.filter(y => y.j.id !== x.j.id))} />)}</ul>}
       {empty ? <FirstRun s={s} /> : (
