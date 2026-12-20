@@ -152,7 +152,7 @@ export function webServer(o: WebOptions): Server {
     by_hand: b => hunt.addedByHand(id.parse(b).id),
     add_feed: async (b) => { const f = z.object({ url: z.string(), name: z.string().min(1) }).parse(b); return { entries: await sync.addFeed(f.url, f.name.trim()) } },
     drop_feed: b => sync.dropFeed(z.object({ name: z.string() }).parse(b).name),
-    add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get),
+    add_boards: b => addBoards(hunt, z.object({ names: z.array(z.string()).min(1).max(50) }).parse(b).names, get, 600_000),
     posted_now: b => broughtUpToDate(hunt, [z.object({ name: z.string(), url: z.string().optional().transform(u => u || undefined) }).parse(b)]),
     saw_taken_off: () => sawTakenOff(hunt),
     posted_gone: b => noLongerPosted(hunt, z.object({ name: z.string() }).parse(b).name),

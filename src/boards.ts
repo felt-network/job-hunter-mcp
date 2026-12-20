@@ -132,13 +132,13 @@ export async function readPosting(get: Fetch, asked: string, now: Date = new Dat
   return l ?? null
 }
 
-export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch): Promise<{ added: string[], by_hand: string[], missing: string[] }> {
-  const added: string[] = [], by_hand: string[] = [], missing: string[] = []
+export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch, within = SCAN_FOR): Promise<{ added: string[], by_hand: string[], missing: string[], left: string[] }> {
+  const added: string[] = [], by_hand: string[] = [], missing: string[] = [], left = new Set(names), stop = Date.now() + within, began = new Map<string, number>()
   const put = (ats: Ats | 'site', board: string, company: string, n: number | null) => {
     hunt.db.prepare('insert into boards (ats, board, company, added_at, jobs_seen) values (?,?,?,?,?) on conflict (ats, board) do update set company = excluded.company, jobs_seen = excluded.jobs_seen, error = null').run(ats, board, company, hunt.now().toISOString(), n)
     added.push(`${company} (${ats}/${board}, ${n === null ? 'busy just now, so it is read next time' : `${n.toLocaleString('en-US')} open ${n === 1 ? 'job' : 'jobs'}`})`)
   }
-  await each(names, 6, async (name) => {
+  const one = async (name: string): Promise<void> => {
     const link = /https?:\/\/\S+/i.exec(name)?.[0], exact = boardOf(link ?? name)
     if (link && !exact) {
       if (!URL.canParse(link)) { missing.push(`${name}: that link isn't a web address`); return }
@@ -178,8 +178,13 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch)
       if (await found(['lever'])) return
     }
     missing.push(`${name}: no job board a program can read. Add its website with the name, like "${name} https://...". Its home page will do: the way to its jobs is found from there, or it goes on the list to look at by hand.`)
-  })
-  return { added, by_hand, missing }
+  }
+  let late: NodeJS.Timeout | undefined
+  const enough = new Promise<void>((done) => { late = setTimeout(done, within); late.unref?.() })
+  await Promise.race([enough, each(names, 6, async (name) => { if (Date.now() >= stop) return; began.set(name, Date.now()); await one(name); if (Date.now() < stop) left.delete(name) })])
+  clearTimeout(late)
+  for (const name of left) if ((began.get(name) ?? Infinity) <= stop - within / 2) { left.delete(name); missing.push(`${name}: its website took too long. Don't add it again as it is. Find the page on its own site that lists its jobs, open it, and make sure it shows openings. Then add that link with the name. Not a job site like Indeed or LinkedIn, and never an address you guessed. If you can't find one, leave it out`) }
+  return { added: [...added], by_hand: [...by_hand], missing: [...missing], left: [...left] }
 }
 
 async function each<T>(list: T[], at: number, run: (x: T) => Promise<void>): Promise<void> {
@@ -256,7 +261,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
 }
 
 export type Near = { title: string, jobs: number, at: string[] }
-const SCAN_FOR = 40_000
+export const SCAN_FOR = 40_000
 const FRESH = 20 * 60_000
 const lately = new WeakMap<Fetch, Map<string, { at: number, zip: Buffer }>>()
 async function readLately(get: Fetch, ats: Ats, board: string): Promise<{ list: Listing[] | null, kept: boolean }> {

@@ -518,3 +518,18 @@ test('a Workable job comes with its words, its pay and every place it is in', as
   const [l] = (await readBoard(answerWith({ 'accounts/beans?details=true': { name: 'Beans', jobs: [job] } }), 'workable', 'beans'))!
   assert.equal(l!.place, 'Reno, Nevada, United States / Sparks, Nevada, United States'); assert.match(l!.text!, /1 year behind a bar/); assert.equal(l!.pay!.max, 46_000)
 })
+
+test('finding employers stops when its time is up, and hands back the names it never got to', async () => {
+  const { hunt } = aHunt(), acme = answerWith({ 'board/Acme': { jobs: [] }, 'boards/acme/jobs': { jobs: [{ id: 1, title: 'Product Engineer', absolute_url: 'https://job-boards.greenhouse.io/acme/jobs/1', location: { name: 'Remote' } }] } })
+  const slow: typeof fetch = (url, init) => /stuck/i.test(String(url)) ? new Promise<Response>(() => {}) : acme(url, init)
+  const r = await addBoards(hunt, ['greenhouse/acme', 'greenhouse/stuck'], slow, 300)
+  assert.deepEqual([r.added.length, r.left, r.missing.length], [1, [], 1])
+  assert.match(r.missing[0]!, /^greenhouse\/stuck: its website took too long/)
+  const many = await addBoards(hunt, [...Array.from({ length: 6 }, (_, i) => `greenhouse/stuck${i}`), 'greenhouse/acme'], slow, 300)
+  assert.deepEqual([many.left, many.missing.length], [['greenhouse/acme'], 6])
+  const no: string[] = []
+  let left = ['greenhouse/stuck', ...Array.from({ length: 20 }, (_, i) => `greenhouse/nobody${i}`), ...Array.from({ length: 12 }, (_, i) => `greenhouse/stuck${i}`)], calls = 0
+  while (left.length && calls < 9) { const next = await addBoards(hunt, left, slow, 120); calls++; no.push(...next.missing); left = next.left }
+  assert.ok(calls < 9 && no.length === 33 && no.filter(n => n.includes('took too long')).length === 13, `${calls} calls, ${no.length} settled`)
+  assert.deepEqual((await addBoards(hunt, ['greenhouse/acme'], acme)).left, [])
+})
