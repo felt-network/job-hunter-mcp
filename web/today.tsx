@@ -241,14 +241,14 @@ function FindSome({ s }: { s: State }) {
 }
 
 function ByHand({ s }: { s: State }) {
-  if (s.pages_due.length + s.searches.length === 0) return null
-  return <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">Start with Companies. <a href="#/jobs?add">Add a job</a> you find there, and your agent looks at that employer's new ones from then on. The others only open for people.</p><Sites s={s} /></section>
+  if (s.pages_due.length + s.searches.length + s.corners.length === 0) return null
+  return <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">{s.searches.length > 0 ? 'Start with Companies. ' : s.corners.length > 0 && 'Small job sites for what you do. '}<a href="#/jobs?add">Add a job</a> you find {s.searches.length > 0 ? 'there' : 'on one of these'}, and your agent looks at that employer's new ones from then on.{s.searches.length > 0 && ' The others only open for people.'}</p><Sites s={s} /></section>
 }
 function Sites({ s }: { s: State }) {
   const { run, busy, problem } = useAct()
   return (
     <>
-      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem>
+      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.corners.map(c => <li key={c.site}><span><a href={c.url} target="_blank" rel="noreferrer">{c.site}</a><span class="mute">, for {c.why}{c.opened_at === null && '. Not opened yet'}</span></span><button class="link" disabled={busy} aria-label={`Looked at ${c.site}`} onClick={() => { void run('opened_corner', { site: c.site }) }}>Done for now</button></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem>
     </>
   )
 }

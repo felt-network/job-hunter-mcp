@@ -97,6 +97,8 @@ The rest your agent is asked to do, and you can check it. Every answer it gave i
 
 It searches every employer on Workable for your titles and towns from the start, with nothing to set up. Then it reads the job pages of the employers you follow, and shows each posting that fits once. That covers companies on Ashby, Greenhouse, Lever and Workable, and many big hotel, restaurant, shop and pharmacy chains. Name the employers you care about, or start with a list that comes with it. If one isn't found, add its website: the app follows its careers link to the job list, the way you would.
 
+Some jobs are only posted on small sites for one skill or one kind of work: the Rails Job Board, A11yJobs for accessibility, SchoolSpring for teachers, Poached for kitchens. Job Hunter picks the ones that match your resume and titles, and shows first the ones you have never opened.
+
 Don't know who's hiring near you? Your page has a Companies search for each job title, in your town. Add one job you like, and it follows everything that employer posts.
 
 Plenty of sites can't be read, big ones on Workday among them. Those come up every three days for you to look at yourself, and LinkedIn and Indeed open with your search filled in. It never scrapes LinkedIn, and it obeys each employer's rules for programs.
