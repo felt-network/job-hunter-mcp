@@ -93,6 +93,16 @@ const toOpen = (hunt: Hunt): string[] => {
 }
 const toSearch = (hunt: Hunt): string[] => { const all = searches(hunt); return all.length ? [`SEARCHES. Companies finds employers near them, in any trade, whose jobs scan_boards can read. Give one posting link from there to scan_boards, add, and it follows everything that employer posts. If you can search the web, do that one yourself now: the title, the city and the word greenhouse. If you can't, ask them to open it and paste you the links. LinkedIn and Indeed don't allow programs, so leave those to the person, even if you have a browser, and ask them to paste anything that looks right. All of these are on the dashboard too:\n${list(all.flatMap(q => q.links.map(l => `${q.title}${q.place ? `, ${q.place}` : ''}, ${l.site}, this week: ${l.url}`)), '')}`] : [] }
 
+const STILL_DECIDING = 30
+const betweenRounds = (hunt: Hunt): Job[] => {
+  const now = hunt.now().toISOString(), since = new Date(hunt.now().getTime() - STILL_DECIDING * 86_400_000).toISOString(), offered = new Set([...hunt.holds(), ...hunt.looseOffers()].map(h => h.job_id))
+  return hunt.allJobs().filter((j) => {
+    if (j.stage !== 'interviewing' || j.notes !== null || offered.has(j.id)) return false
+    const met = hunt.jobMeetings(j.id)
+    return !met.some(m => m.state === 'booked') && (met.some(m => m.state === 'done' && m.starts > since && m.starts < now) || hunt.jobEvents(j.id).some(e => e.kind === 'interviewed' && e.at > since))
+  })
+}
+
 export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
@@ -154,6 +164,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   part('TIMES OFFERED TO PEOPLE, kept free until they pick:', hunt.holds().map(h => `${sayWhen(h.starts, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
   part('OFFERED AS A STRETCH OF TIME, so nothing is held for them. When they pick, book it if it\'s still free, and answer the same hour if it isn\'t:', hunt.looseOffers().map(h => `${stretchLine(h, zone)} to ${h.person}${h.job_id ? ` (#${h.job_id})` : ''}`))
   part('THEY COULD PICK A TIME ANY MOMENT, AND THE PERSON HAS NOTHING TO PREPARE FROM. Write the notes now: call book with job_id alone to get what to write them from, then save them the same way with prep:', [...new Set([...hunt.holds(), ...hunt.looseOffers()].map(h => h.job_id))].filter(n => n !== null).map(n => hunt.job(n)).filter(j => j.notes === null).map(j => `#${j.id} ${j.company}, ${j.role}`))
+  part('THEY\'VE BEEN INTERVIEWED HERE AND ARE WAITING TO HEAR, AND NOTHING IS READY FOR A NEXT ROUND. An invitation can come with little notice. When nothing above is pressing, read their mail for this employer first: if a no has come, log it instead. Otherwise call book with job_id alone and write notes from what is known: the posting, what came up in the talk they had, and anything the employer or recruiter said about next steps. If nobody has said what the next round is, name where each guess about it comes from ("their posting says", "people who interviewed there say") and never write it as what will happen:', betweenRounds(hunt).map(j => `#${j.id} ${j.company}, ${j.role}`))
   const cal = c.sync.status()
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
@@ -720,4 +731,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.119.1'
+export const VERSION = '0.120.0'

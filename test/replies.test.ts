@@ -181,3 +181,21 @@ test('notes written before anything is booked go onto the meeting, and come back
   hunt.finishMeeting(second.id, 'missed', 'Ill that day', 'you')
   assert.match(hunt.job(job.id).notes ?? '', /parking/)
 })
+
+test('a place that has interviewed them and is deciding comes up for notes, until there are some or the next round is booked', async () => {
+  const { hunt, clock } = aHunt(), today = await callerOf(hunt, 'today'), at = (company: string) => hunt.saveJob({ company, role: 'Dispatcher' }, 'agent').job.id, acme = at('Acme'), bolt = at('Bolt'), said = async () => /WAITING TO HEAR[^\n]*\n((?:- .*\n?)+)/.exec(await today({}))?.[1]?.trim() ?? null
+  hunt.log({ job_id: bolt, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }); hunt.log({ job_id: acme, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
+  assert.equal(await said(), null)
+  hunt.log({ job_id: acme, kind: 'interviewed', text: 'Half an hour with Dana', who: 'agent' })
+  assert.equal(await said(), `- #${acme} Acme, Dispatcher`)
+  const book = await callerOf(hunt, 'book')
+  await book({ job_id: acme, prep: 'They will likely ask:\n- Why dispatch?' })
+  assert.equal(await said(), null)
+  hunt.log({ job_id: bolt, kind: 'interviewed', text: 'A call', who: 'agent' }); assert.equal(await said(), `- #${bolt} Bolt, Dispatcher`)
+  hunt.book({ title: 'Bolt, second round', starts: '2026-03-09T11:00', minutes: 30, who: 'agent', job_id: bolt }); assert.equal(await said(), null)
+  const cole = at('Cole'); for (const [kind, text] of [['applied', 'Thank you for applying.'], ['interviewed', 'A call']] as const) hunt.log({ job_id: cole, kind, text, who: 'agent' })
+  assert.equal(await said(), `- #${cole} Cole, Dispatcher`)
+  hunt.log({ job_id: cole, kind: 'rejected', text: 'We went another way.', who: 'agent' }); assert.equal(await said(), null)
+  clock.now = '2026-05-01T16:00:00.000Z'
+  assert.equal(await said(), null, 'a month of silence is not deciding')
+})
