@@ -106,6 +106,11 @@ test('a posting nobody decided on keeps coming back until it is saved, passed on
   assert.equal(first.found.length, 3)
   await scan(hunt, { limit: 10, titles: ['Data Engineer'] }, open(a, b, c, d))
   assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer', 'Product Engineer, Core', 'Product Engineer, Growth'])
+  const pile = async (q: object, ...jobs: object[]) => { const r = await scan(hunt, { limit: 10, undecided: true, ...q }, open(...jobs)); return [r.found.length, r.still.map(s => s.role).sort(), r.waiting] }
+  const e = job(5, 'Product Engineer, Billing')
+  assert.deepEqual(await pile({}, a, b, c, d, e), [0, ['Data Engineer', 'Product Engineer', 'Product Engineer, Core', 'Product Engineer, Growth'], 0])
+  assert.deepEqual(await pile({ titles: ['Data Engineer'] }, a, b, c, d, e), [0, ['Data Engineer'], 0])
+  assert.equal((await pile({ limit: 1 }, a, b, c, d, e))[2], 3)
   hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: a.absolute_url }, 'agent')
   assert.equal(passOn(hunt, [first.found.find(f => f.role === 'Product Engineer, Growth')!.no], 'Sales work'), 1)
   assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer, Core'])

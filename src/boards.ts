@@ -306,10 +306,10 @@ export function passOn(hunt: Hunt, which: (number | string)[] | 'rest', why: str
   return go.length + links.length
 }
 
-export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
+export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, undecided?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
   const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
   const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
-  const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = q.titles ?? hunt.rules().titles
+  const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = (q.undecided ? null : q.titles) ?? hunt.rules().titles, only = q.undecided ? q.titles ?? null : null
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const visa = hunt.rules().needs_sponsor, willing = (l: Listing): boolean => visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'yes'
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; const refused = !no && visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'no'; if (refused) out.left_out[NO_VISA] = (out.left_out[NO_VISA] ?? 0) + 1; return no || refused }
@@ -413,7 +413,8 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     out.still = out.still.filter(l => stay.has(l.key)); ranked.splice(0, ranked.length, ...ranked.filter(r => stay.has(r.l.key)))
     out.held = [...held].map(([company, jobs]) => ({ company, jobs })).sort((a, b) => b.jobs - a.jobs)
   }
-  const room = q.titles ? q.limit : Math.max(Math.ceil(q.limit / 2), q.limit - out.still.length), bring = ranked.slice(0, room), undecidedAll = out.still.length
+  if (only) out.still = out.still.filter(l => titleAt(l.role, only) >= 0)
+  const room = q.undecided ? 0 : q.titles ? q.limit : Math.max(Math.ceil(q.limit / 2), q.limit - out.still.length), bring = ranked.slice(0, room), undecidedAll = out.still.length
   out.still = out.still.slice(0, q.limit - bring.length); out.waiting = undecidedAll - out.still.length
   for (const { l, broader: wider } of bring) {
     rememberPosted(hunt, l)
@@ -422,7 +423,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     out.found.push({ ...l, no, known: j ? `job #${j.id}, ${j.stage}` : hunt.twin(l.company, l.role), broader: wider })
   }
   out.tried = [...out.still, ...out.found].filter(l => tried(l) > 0).length
-  out.near = nearTitles([...passed.values()], titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
+  out.near = q.undecided ? [] : nearTitles([...passed.values()], titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
   for (const n of out.near) hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)').run(`title:${n.title}`, hunt.now().toISOString())
   out.left_out['over the limit, shown next time'] = ranked.length - bring.length
   for (const k of Object.keys(out.left_out)) if (out.left_out[k] === 0) delete out.left_out[k]
