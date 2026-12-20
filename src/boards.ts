@@ -585,11 +585,12 @@ export function asksWhere(question: string): 'work' | 'live' | null {
   if (WHERE.test(question) && (!AWAY.test(question) || /\b(relocat\w*|days? ?(a|per|\/) ?week)\b/i.test(question))) return 'work'
   return LIVES.test(question) ? 'live' : null
 }
-export type Hint = { say: string, theirs: boolean, trap?: true, waiting?: number }
+export type Hint = { say: string, theirs: boolean, trap?: true, filmed?: true, waiting?: number }
 const ONCE = 'Before the first one, ask them once with ask_person: "May your agent tick the usual boxes for you?", with the choices "Yes" and "Show me each one"'
 const agreeing = (may: boolean | null, what: string): string => (may === false ? `ASK THEM. They want to see each statement before you agree to it, so give them its words: ${what}` : `${what}. Read all of it, agree only if it is true of them, and ask them about anything unusual. ${may === null ? ONCE : 'They said you may tick the usual ones'}. Put its words in told when you log it`)
 const LATEST = /^(what is |who is |please (list|provide|enter|share) )?(your |the name of your )?(most recent|current|last|present|current or most recent|most recent or current|most recent current)( or (most recent|current|last|previous))? (employer|company|job title|title|position|role|job)( name)?( here)?$|^current company name$/
 const WORKED = /\b(employ(ed|ee|ment)|work(ed|ing)?)\b/, NOT_THEM = /\b(appl(y|ied|ications?)|assess\w*|relati(ve|on)\w*|relationship|family|spouse|partner|refer\w*|know|anyone|years|experience|engage|authori\w+|legally|eligib\w+|sponsor\w*|willing|interview\w*|essential functions|compete|clearance|outside|government|procurement|official)\b/
+const FILMED = /\b(record|film|upload|include|share|send|submit|link to|link of)\b[^.?]{0,40}\b(a |an |your )?(short |brief |quick )?(\d+[- ]?(second|minute|min)s? )?(loom|video|voice (recording|memo|note)|screen ?recording|walkthrough video)\b|\b(loom|video) (link|walkthrough|introduction|intro|recording)\b|\brecord (a|an|your)\b[^.?]{0,30}\b(video|walkthrough|introduction|intro)\b/i
 const WEIGHTY = /\b(arbitrat\w+|facial|voiceprint|biometric\w*|record(ing)?|transcrib\w+)\b/i
 const OWN = /\b(my|your) own (work|ideas|words|writing|thoughts|answers|voice)\b|\b(without|not) (the )?(use|us(e|ing)|help|assistance) ?(of )?(any )?(generative )?(ai|chatgpt)\b/i
 const AI_IS = String.raw`(?:ai|a\.i\.|artificial intelligence|chat ?gpt|gpt|claude|gemini|copilot|llms?|language models?)`, says = (x: string): RegExp => new RegExp(x.replaceAll('AI_IS', AI_IS), 'i')
@@ -629,6 +630,7 @@ export function hintFor(q: FormQuestion, company: string | null, resume: string 
   const asked = fold(q.question), boxes = q.choices.map(b => ({ b, f: fold(b) }))
   const ai = aiHint(q, tell)
   if (ai) return ai
+  if (FILMED.test(q.question)) return { theirs: true, filmed: true, say: 'THEY RECORD THIS ONE. It asks for a video or recording of them, which no agent can make for them. Don\'t fill it or send the form. Tell them what it asks for, word for word, and how long it should be, and help them plan what to say' }
   if (WEIGHTY.test(q.question) && (boxes.length === 1 || agrees(q.question))) return { theirs: false, say: 'ASK THEM. It gives something up: being recorded, a face or voice scan, or going to court. Show them the words first' }
   if (boxes.length === 1) return { theirs: false, say: agreeing(may, `one box, "${boxes[0]!.b.slice(0, 80)}"`) }
   if (LATEST.test(asked)) return { theirs: false, say: 'on their resume, the job at the top' }
