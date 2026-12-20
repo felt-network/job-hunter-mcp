@@ -180,7 +180,7 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch,
     missing.push(`${name}: no job board a program can read. Add its website with the name, like "${name} https://...". Its home page will do: the way to its jobs is found from there, or it goes on the list to look at by hand.`)
   }
   let late: NodeJS.Timeout | undefined
-  const enough = new Promise<void>((done) => { late = setTimeout(done, within); late.unref?.() })
+  const enough = new Promise<void>((done) => { late = setTimeout(done, within) })
   await Promise.race([enough, each(names, 6, async (name) => { if (Date.now() >= stop) return; began.set(name, Date.now()); await one(name); if (Date.now() < stop) left.delete(name) })])
   clearTimeout(late)
   for (const name of left) if ((began.get(name) ?? Infinity) <= stop - within / 2) { left.delete(name); missing.push(`${name}: its website took too long. Don't add it again as it is. Find the page on its own site that lists its jobs, open it, and make sure it shows openings. Then add that link with the name. Not a job site like Indeed or LinkedIn, and never an address you guessed. If you can't find one, leave it out`) }
