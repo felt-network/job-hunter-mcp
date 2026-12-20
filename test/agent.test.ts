@@ -481,6 +481,9 @@ test('notes that leave out the job at the top of the resume are called out', asy
   assert.match((await say('today')).text, /NOTES THAT NEVER SAY WHAT THEY DO NOW[^]*meeting #1, Acme/)
   assert.doesNotMatch((await say('book', { id: 1, prep: opener.replace('Ironside."', 'Ironside. Now I lead the welders at Kestrel."') })).text, /NEVER SAY/)
   assert.doesNotMatch((await say('today')).text, /NEVER SAY/)
+  const early = 'What it is like:\n- Their email lists your background and a few work problems.\n'
+  assert.match((await say('book', { id: 1, prep: early + opener })).text, /NEVER SAY WHAT THEY DO NOW/)
+  assert.doesNotMatch((await say('book', { id: 1, prep: early + opener.replace('Ironside."', 'Ironside. Now I lead the welders at Kestrel."') })).text, /NEVER SAY/, 'an earlier line that only mentions their background is not the answer')
 })
 
 test('one value where a list belongs is taken as a list of one', async () => {
@@ -506,7 +509,7 @@ test('a recorded interview gets an opener and says how long it takes, and a take
   const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
   await say('log_event', { events: [{ job_id: id, kind: 'reply', text: 'Record a video interview', needs_reply: false, to_do: { what: 'Record the video interview' } }] })
   const t = hunt.openTasks()[0]!.id, how = (await say('book', { task: t })).text
-  assert.match(how, /NOBODY IS THERE TO ASK[^]*privacy pages of the site that runs the interview[^]*an AI that talks back, or set questions[^]*never a guess/); assert.match(how, /THIS IS THEIR FIRST TALK WITH ACME/)
+  assert.match(how, /NOBODY IS THERE TO ASK[^]*Never open the interview link itself[^]*the last day to finish it[^]*whether an AI talks back[^]*"may come up"[^]*never a guess[^]*THE EVENING BEFORE[^]*RIGHT BEFORE THEY PRESS JOIN/); assert.match(how, /THIS IS THEIR FIRST TALK WITH ACME/)
   assert.match((await say('book', { task: t, prep: 'What this is:\n- A short recording.' })).text, /NO OPENER/)
   assert.match((await say('today')).text, /NO ANSWER TO "TELL US ABOUT YOURSELF"/)
   assert.doesNotMatch((await say('book', { task: t, prep: 'If they say "tell us about yourself":\n- "I weld gates."' })).text, /NO OPENER/)
