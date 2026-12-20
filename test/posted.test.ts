@@ -13,7 +13,7 @@ test('a profile falls behind when the resume changes, and catches up when it is 
   assert.deepEqual(names(), []); assert.doesNotMatch(told(hunt), /OLD RESUME/)
   clock.now = '2026-03-09T16:00:00.000Z'; hunt.saveResume(NEW, 'you')
   assert.deepEqual(names(), ['LinkedIn', 'Wellfound'])
-  assert.match(told(hunt), /OLD RESUME[^]*Wellfound: https:\/\/wellfound\.com\/u\/sam, last updated/)
+  assert.match(told(hunt), /OLD RESUME[^]*Wellfound: https:\/\/wellfound\.com\/u\/sam, last matched/)
   clock.now = '2026-03-09T17:00:00.000Z'; broughtUpToDate(hunt, [{ name: 'wellfound' }])
   assert.deepEqual(names(), ['LinkedIn'])
   assert.equal(posted(hunt).find(p => p.name === 'Wellfound')!.url, 'https://wellfound.com/u/sam')
@@ -23,6 +23,12 @@ test('saving the same resume again leaves every profile up to date', () => {
   hunt.saveResume(OLD, 'you'); clock.now = '2026-03-05T16:00:00.000Z'; broughtUpToDate(hunt, [{ name: 'Indeed' }])
   clock.now = '2026-03-06T16:00:00.000Z'; hunt.saveResume(`  ${OLD}\n`, 'you')
   assert.deepEqual(behind(hunt), [])
+})
+test('one found out of date is kept as out of date until it is fixed', () => {
+  const { hunt } = aHunt()
+  hunt.saveResume(OLD, 'you'); broughtUpToDate(hunt, [{ name: 'Arc', old: true }])
+  assert.deepEqual(behind(hunt).map(p => p.name), ['Arc']); assert.match(told(hunt), /Arc, checked, and out of date/)
+  broughtUpToDate(hunt, [{ name: 'Arc' }]); assert.deepEqual(behind(hunt), [])
 })
 test('a profile they closed is forgotten, and a link that is not one is refused', () => {
   const { hunt } = aHunt()
