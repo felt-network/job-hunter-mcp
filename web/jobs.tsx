@@ -59,7 +59,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
     </a>{j.stage === 'saved' && !text && !heldBy(j) && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>)
   return (
     <main>
-      <div class="head"><h1>Jobs</h1><button onClick={() => setAdding(true)}>Add one yourself</button></div>
+      <div class="head"><h1>Jobs</h1>{s.rules.claiming && <a href="#/log">Work search log</a>}<button onClick={() => setAdding(true)}>Add one yourself</button></div>
       <div class="tools"><input type="search" class="search" aria-label="Search jobs" placeholder="Company, role or a person" value={typed} onInput={e => setTyped(e.currentTarget.value)} />
         {!text && <nav class="tabs" aria-label="Filter jobs" ref={strip}>{TAB_NAMES.filter(([k]) => k === 'open' || s.counts[k] > 0).map(([k, name]) => <a href={k === 'open' ? '#/jobs' : `#/jobs?tab=${k}`} aria-current={tab === k ? 'page' : undefined}>{name} <span>{s.counts[k].toLocaleString()}</span></a>)}</nav>}</div>
       {i && !text && <About tab={tab} i={i} counts={s.counts} />}

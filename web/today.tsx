@@ -4,6 +4,7 @@ import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insi
 import { atLength, isRecorded } from '../src/text.ts'
 import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where, Trip } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
+import { ClaimCard } from './log.tsx'
 import { Answered, AskCard, type Done, Gone, isQuick, tooSlow } from './ask.tsx'
 import { Hand } from './match.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
@@ -421,6 +422,7 @@ function Day({ s: all }: { s: State }) {
       {!empty && !early && !took && !oneText && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} onMeeting={setOpen} />)}
       {!took && <News s={s} />}
       {!took && <TakenOff s={s} />}
+      {s.rules.claiming && !took && <ClaimCard />}
       {s.mended && <Mended s={s} />}
       {passed.some(x => !s.hand.some(h => h.id === x.j.id)) && <ul class="just">{passed.filter(x => !s.hand.some(h => h.id === x.j.id)).map(x => <Passed key={`p${x.j.id}`} j={x.j} how={x.how} onUndo={() => setPassed(passed.filter(y => y.j.id !== x.j.id))} />)}</ul>}
       {empty ? <FirstRun s={s} /> : (
