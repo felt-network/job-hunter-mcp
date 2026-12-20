@@ -8,7 +8,7 @@ import { type Bit, type Block, readNotes } from './notes.ts'
 import { Area, Copy, Field, filled, formData, Pick, Problem, Sheet } from './ui.tsx'
 
 const Bits = ({ of }: { of: Bit[] }) => <>{of.map(b => (b.href ? <a href={b.href} target="_blank" rel="noreferrer">{b.text}</a> : b.strong ? <b>{b.text}</b> : b.text))}</>
-const Blocks = ({ of }: { of: Block[] }) => <>{of.map(b => (b.kind === 'head' ? <h4>{b.text}</h4> : b.kind === 'list' ? <ul>{b.items.map(i => <li><Bits of={i} /></li>)}</ul> : <p><Bits of={b.bits} /></p>))}</>
+const Blocks = ({ of }: { of: Block[] }) => <>{of.map(b => (b.kind === 'head' ? <h4>{b.text}</h4> : b.kind === 'code' ? <pre tabIndex={0}><code>{b.text}</code></pre> : b.kind === 'list' ? <ul>{b.items.map(i => <li><Bits of={i} /></li>)}</ul> : <p><Bits of={b.bits} /></p>))}</>
 export function Where({ at }: { at: string }) {
   const place = placeOf(at)
   if (place.kind === 'link') return <p><a class="button" href={at} target="_blank" rel="noreferrer">Join</a></p>
@@ -28,8 +28,8 @@ export function Doubt({ m }: { m: Meeting }) {
 }
 
 export function Prep({ text }: { text: string }) {
-  const { first, more } = readNotes(text)
-  return <div class="prep"><Blocks of={first} />{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
+  const { first, more, practice } = readNotes(text)
+  return <div class="prep"><Blocks of={first} />{practice.length > 0 && <section class="cards"><h4>Practice out loud</h4><p class="fine">{count(practice.length, 'question')}, about {practice.length * 2} minutes. Answer each one out loud, then open it and compare.</p>{practice.map(c => <details key={c.ask}><summary>{c.ask}</summary><Blocks of={c.answer} /></details>)}</section>}{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
 }
 
 export function Notes({ id, act, text }: { id: number, act: 'note_task' | 'note_job' | 'change_meeting', text: string | null }) {

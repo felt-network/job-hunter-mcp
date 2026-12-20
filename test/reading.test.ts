@@ -299,6 +299,14 @@ test('notes keep their points, links and labels, and fold away what comes after 
   assert.deepEqual(readNotes('He asked for more: say yes.').more, [])
   assert.deepEqual(readNotes('Bring two more examples').more, [])
 })
+test('practice questions become cards with the answer inside, code kept as typed, and More still folds', () => {
+  const r = readNotes('Who they are:\n- A shop\nPractice:\nQ: Two people book the same slot?\nSay it:\n- Put the rule in the database.\n```\nif (x) {\n  y()\n\n}\n```\nQ: A page is slow?\n- Measure first.\nMore:\nMoney raised: $10M')
+  assert.deepEqual(r.practice.map(c => c.ask), ['Two people book the same slot?', 'A page is slow?'])
+  assert.deepEqual(r.practice[0]!.answer.map(b => b.kind), ['head', 'list', 'code']); assert.deepEqual(r.practice[0]!.answer[2], { kind: 'code', text: 'if (x) {\n  y()\n\n}' })
+  assert.equal(r.first.length, 2); assert.equal(r.more.length, 1)
+  const after = readNotes('A\nMore:\nB\nPractice:\nQ: C?\nD'); assert.deepEqual([after.first.length, after.more.length, after.practice.length], [1, 1, 1])
+  const plain = readNotes('Practice:\n- Say your opener twice\nAsk them:\n- Why now?'); assert.deepEqual([plain.practice.length, plain.first.length], [0, 4])
+})
 test('the words people really write in a status column are read for what they mean', () => {
   const says: [string, string | null][] = [['not applied', 'saved'], ['To apply', 'saved'], ['Applying', 'saved'], ['Not Submitted', 'saved'], ['pending_apply', 'saved'], ['Queued (weaker fit)', 'saved'], ['Submit failed (server error)', 'saved'], ['already applied', 'applied'], ['Application Submitted', 'applied'], ['Pending', 'applied'], ['Reviewing', 'applied'], ['Ghosted', 'applied'], ['no response', 'applied'], ['Awaiting reply', 'applied'], ['Emailed (jobs@acme.com)', 'applied'],
     ['Shortlisted', 'talking'], ['Positive Response', 'talking'], ['Interview Scheduled', 'interviewing'], ['Final Interview', 'interviewing'], ['Offer Extended', 'offer'], ['Fail', 'rejected'], ['Not Selected', 'rejected'], ['No offer', 'rejected'], ['Offer declined', 'withdrawn'], ['I declined', 'withdrawn'], ['No Longer Available', 'closed'], ['Not interested', 'skipped'], ['Selected', null], ['Blocked', null]]
