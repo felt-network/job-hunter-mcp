@@ -38,6 +38,13 @@ test('a contact with nothing to show for it is listed and says so, and a company
   assert.match(contactsCsv(rows), /^Date,Employer,Job,What,How,Link,Employer confirmed it\r\n2026-03-03,Acme,Welder,Applied,Online application,https:\/\/acme.test\/2,Yes\r\n2026-03-04,Bolt,Welder,Applied,Application,,No confirmation saved\r\n$/)
 })
 
+test('a company they had only talked to before is not a first contact when they apply there', () => {
+  const { hunt } = aHunt('2026-03-08T18:00:00.000Z'), id = hunt.saveJob({ company: 'Acme', role: 'Fitter' }, 'agent').job.id
+  hunt.log({ job_id: id, kind: 'reply', text: 'Ann asked if they were looking', person: 'Ann', at: '2026-02-10T18:00:00.000Z', who: 'agent' })
+  went(hunt, 'Acme', '2026-03-03T18:00:00.000Z'); went(hunt, 'Bolt', '2026-03-04T18:00:00.000Z')
+  assert.deepEqual(contacts(hunt, '2026-03-01', '2026-03-07').map(r => [r.company, r.new_to_them]), [['Acme', false], ['Bolt', true]])
+})
+
 test('an interview is a contact once, even when it was booked and logged', () => {
   const { hunt, clock } = aHunt(), id = went(hunt, 'Acme', '2026-02-20T18:00:00.000Z')
   const m = hunt.book({ job_id: id, title: 'Acme call', starts: '2026-03-05T18:00:00.000Z', minutes: 30, with_whom: 'Ann', who: 'agent' })

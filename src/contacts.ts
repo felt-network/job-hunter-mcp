@@ -24,13 +24,21 @@ export function claimFiled(hunt: Hunt, to: string): void {
   hunt.set(CLAIM_FILED, to)
 }
 
+const TOUCH: readonly string[] = ['applied', 'receipt', 'reply', 'answered', 'follow_up', 'interviewed', 'offer', 'accepted', 'rejected', 'withdrawn']
+export function firstTouch(hunt: Hunt): Map<string, string> {
+  const zone = hunt.rules().time_zone, firsts = new Map<string, string>()
+  for (const j of hunt.allJobs()) {
+    const at = [...(j.applied_at ? [j.applied_at] : []), ...hunt.jobEvents(j.id).filter(e => TOUCH.includes(e.kind)).map(e => e.at), ...hunt.jobMeetings(j.id).filter(m => m.state === 'done').map(m => m.starts)].map(t => localDate(new Date(t), zone)).sort()[0], had = firsts.get(j.company_key)
+    if (at && (had === undefined || at < had)) firsts.set(j.company_key, at)
+  }
+  return firsts
+}
 export function contacts(hunt: Hunt, from: string, to: string): Contact[] {
   for (const d of [from, to]) if (!DAY.test(d) || Number.isNaN(Date.parse(d))) throw new Refusal(`"${d}" isn't a day. Give days as 2026-03-01.`)
   if (to < from) throw new Refusal('The last day is before the first one.')
-  const zone = hunt.rules().time_zone, jobs = hunt.allJobs(), out: Contact[] = [], firsts = new Map<string, string>()
+  const zone = hunt.rules().time_zone, jobs = hunt.allJobs(), out: Contact[] = [], firsts = firstTouch(hunt)
   const sent = (j: Job) => hunt.jobEvents(j.id).filter(e => e.kind === 'applied').map(e => localDate(new Date(e.at), zone))
   const applied = new Map(jobs.map(j => [j.id, sent(j)]))
-  for (const j of jobs) for (const d of applied.get(j.id)!) if (!firsts.has(j.company_key) || d < firsts.get(j.company_key)!) firsts.set(j.company_key, d)
   const within = (d: string) => d >= from && d <= to
   for (const j of jobs) {
     const events = hunt.jobEvents(j.id), base = { company: j.company, role: j.role, url: j.url, hourly: j.pay_per === 'hour', job_id: j.id, new_to_them: firsts.get(j.company_key) === undefined || firsts.get(j.company_key)! >= from }

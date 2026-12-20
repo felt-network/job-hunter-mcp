@@ -11,6 +11,7 @@ import { floorFor } from './rules.ts'
 import { asksZone, localDate, zoneBox, zoneSaid } from './time.ts'
 import { boardsNamedOn, frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import { firstTouch } from './contacts.ts'
 import { aboutThem, ageOf, beenHere, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, viewedAt, words } from './text.ts'
 
 export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean, form?: FormNeeds, says?: string[], unnamed?: boolean }
@@ -357,13 +358,15 @@ export function saidOf(phrases: string[], l: Pick<Listing, 'role' | 'text'>): st
   return phrases.filter((p) => { const f = fold(p); return f !== '' && (all.includes(` ${f} `) || all.includes(` ${f}s `)) })
 }
 
-export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[], since?: string, again?: boolean, undecided?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
+const BEEN = 'at an employer they have been in touch with'
+export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[], since?: string, again?: boolean, undecided?: boolean, new_employers?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
   const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).filter(holding(hunt, q.undecided ?? false)).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
   const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, untold: 0, found: [], still: [], waiting: 0, ready: [], later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], phrases = q.words ?? [], enough = Math.min(2, phrases.length), titles = (q.undecided ? null : q.titles) ?? (phrases.length ? [] : hunt.rules().titles), only = q.undecided ? q.titles ?? null : null
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const visa = hunt.rules().needs_sponsor, willing = (l: Listing): boolean => visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'yes'
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; const refused = !no && visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'no'; if (refused) out.left_out[NO_VISA] = (out.left_out[NO_VISA] ?? 0) + 1; return no || refused }
+  const been = new Set(q.new_employers ? firstTouch(hunt).keys() : []), metBefore = (l: Listing): boolean => { const yes = been.has(companyKey(l.company)); if (yes) out.left_out[BEEN] = (out.left_out[BEEN] ?? 0) + 1; return yes }
   const take = (l: Listing, rank: number, wider: boolean) => {
     const shut = hunt.shut(l.company, l.role, l.text)
     if (q.since && l.posted && l.posted < q.since) out.left_out['older'] = (out.left_out['older'] ?? 0) + 1
@@ -386,7 +389,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
         if (loose.ok) name(l)
         continue
       }
-      if (away(l)) continue
+      if (away(l) || metBefore(l)) continue
       if (phrases.length && l.text === null) { out.untold++; continue }
       if (phrases.length && (l.says = saidOf(phrases, l)).length < enough) { out.left_out['saying too few of the words'] = (out.left_out['saying too few of the words'] ?? 0) + 1; continue }
       out.exact++
@@ -440,11 +443,12 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
     sift(fresh)
   }
   for (const { l, rank } of wide) {
-    if (away(l)) continue
+    if (away(l) || metBefore(l)) continue
     if (out.exact < FEW) take(l, rank + 1000, true)
     else { out.left_out['title'] = (out.left_out['title'] ?? 0) + 1; name(l) }
   }
   if (out.failed.length === 0 && out.unread === 0) for (const [key, no] of undecided) if (!met.has(key)) { if (key.startsWith(SEARCHED)) forget.run(no); else settle.run(no) }
+  out.still = out.still.filter(l => !been.has(companyKey(l.company)))
   if (phrases.length) out.still = out.still.filter(l => (l.says = saidOf(phrases, l)).length >= enough)
   const asked = hunt.rules().titles, unnamed = (l: Listing): boolean => asked.length > 0 && titleAt(l.role, asked) < 0 && !broader(l.role, asked)
   if (phrases.length) for (const l of [...out.still, ...ranked.map(r => r.l)]) l.unnamed = unnamed(l)
@@ -487,7 +491,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
   out.near = q.undecided ? [] : nearTitles([...passed.values()], titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
   for (const n of out.near) hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)').run(`title:${n.title}`, hunt.now().toISOString())
   out.left_out['over the limit, shown next time'] = ranked.length - bring.length
-  if (!q.undecided && !q.titles && !phrases.length) hunt.scanned()
+  if (!q.undecided && !q.titles && !phrases.length && !q.new_employers) hunt.scanned()
   for (const k of Object.keys(out.left_out)) if (out.left_out[k] === 0) delete out.left_out[k]
   return out
 }
