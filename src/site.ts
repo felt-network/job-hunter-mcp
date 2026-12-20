@@ -141,23 +141,25 @@ export function fromPage(html: string, url: string, now: Date): Listing | null {
   return null
 }
 
-const AFTER = /^((similar|related|other|more|recommended|latest|featured|recent|all|our) ((open|current|available) )?(jobs|roles|openings|positions|opportunities|careers|vacancies|(job|role|position|vacancy) (results|listings|postings|ads|matches|openings|opportunities))|(still|keep) looking|(jobs|roles) you (may|might)|you (may|might) also|(how to )?apply\b|submit (your|an)? ?(application|resume|cv)|share (this|job)|job alerts?|create (a )?job alert|follow us|contact us|sign up|subscribe)/
-const READS_LIKE = [/responsib|duties|what you ll do|you will|you ll/, /requirement|qualif|must have|looking for|what you (bring|need)/, /\bexperience\b|skills/, /benefits|salary|pay|compensation|per hour|insurance/]
+const OTHERS = /^((similar|related|other|more|recommended|latest|featured|recent|all|our) ((open|current|available) )?(jobs|roles|openings|positions|opportunities|careers|vacancies|(job|role|position|vacancy) (results|listings|postings|ads|matches|openings|opportunities))|(still|keep) looking|(jobs|roles) you (may|might)|you (may|might) also)/
+const AFTER = /^((how to )?apply\b|submit (your|an)? ?(application|resume|cv)|share (this|job)|job alerts?|create (a )?job alert|follow us|contact us|sign up|subscribe)/
+const READS_LIKE = [/responsib|duties|deliverables|what you ll do|you will|you ll/, /requirement|qualif|must have|looking for|what you (bring|need)/, /\bexperience\b|skills/, /benefits|salary|pay|compensation|per hour|insurance|\brate\b/]
 const LEAST = 500, LONGEST = 20_000
 const TAIL = /\n+\s*(?:- )?(?:(?:apply|share|print|save|view (?:all|other)|back to|opens in)\b.{0,40}|©.*)\s*$/i
 const trimmed = (t: string): string => { const less = t.replace(TAIL, ''); return less === t ? t : trimmed(less) }
-/** The job as a person sees it on a page with no hidden posting data: from the heading that names it, down to the form or the next list of jobs. Null when it doesn't read like one job. */
+/** The job as a person sees it on a page with no hidden posting data: from the heading that names it, down to the form or the next list of jobs, which it never reads past. Null when it doesn't read like one job. */
 export function asWritten(html: string, role: string): string | null {
   const body = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|template|svg|nav|footer|button|select|iframe)\b[\s\S]*?<\/\1>/gi, ' '), wanted = fold(role)
   if (!wanted) return null
   const same = (said: string): boolean => { const t = fold(plain(said)); return t !== '' && (` ${t} `.includes(` ${wanted} `) || (t.includes(' ') && ` ${wanted} `.includes(` ${t} `))) }
   const heads = [...body.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)].map(m => ({ from: m.index, to: m.index + m[0].length, says: m[2]! }))
-  const stops = [...heads.filter(h => AFTER.test(fold(plain(h.says)))).map(h => h.from), ...[...body.matchAll(/<(form|aside)\b/gi)].map(m => m.index)].sort((a, b) => a - b)
+  const called = (kind: RegExp): number[] => heads.filter(h => kind.test(fold(plain(h.says)))).map(h => h.from), others = called(OTHERS)
+  const stops = [...others, ...called(AFTER), ...[...body.matchAll(/<(form|aside)\b/gi)].map(m => m.index)].sort((a, b) => a - b)
   const starts = heads.filter(h => same(h.says)).map(h => h.to)
   if (starts.length === 0 && same(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '')) starts.push(Math.max(0, body.search(/<main\b|<body\b/i)))
   return starts.map((from) => {
-    const all = [...stops.filter(s => s > from), body.length].map(to => plain(body.slice(from, to)).replace(/\n\s*\n(\s*\n)+/g, '\n\n'))
-    return all.find(t => t.length >= LEAST && READS_LIKE.filter(r => r.test(fold(t))).length >= 3) ?? ''
+    const all = [...stops.filter(s => s > from), body.length].map(to => ({ to, t: plain(body.slice(from, to)).replace(/\n\s*\n(\s*\n)+/g, '\n\n') })), wall = all.findIndex(x => others.includes(x.to) && x.t.length >= LEAST)
+    return all.slice(0, wall === -1 ? undefined : wall + 1).map(x => x.t).find(t => t.length >= LEAST && READS_LIKE.filter(r => r.test(fold(t))).length >= 3) ?? ''
   }).sort((a, b) => b.length - a.length).map(t => trimmed(t.slice(0, LONGEST))).find(Boolean) ?? null
 }
 

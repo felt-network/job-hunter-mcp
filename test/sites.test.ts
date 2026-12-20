@@ -178,6 +178,14 @@ test('the next jobs on the page are not part of this one', () => {
     assert.doesNotMatch(asWritten(shown('Morning Baker', `<h2>${next}</h2><p>Night Baker, requirements: experience</p>`), 'Morning Baker')!, /Night Baker/, next)
 })
 
+test('a job that says too little is never filled out with the next one on the page', () => {
+  const thin = `<h1>Morning Baker</h1><ul>${duties}</ul><h2>Similar jobs</h2><h3>Night Baker</h3><p>Responsibilities, requirements, experience, salary and benefits.</p>`
+  assert.equal(asWritten(thin, 'Morning Baker'), null)
+  const t = asWritten(thin.replace('</ul>', '</ul><p>Deliverables: bread. Requirements: experience with ovens. Rate: $22.</p>'), 'Morning Baker')!
+  assert.match(t, /Rate: \$22\.$/)
+  assert.match(asWritten(`<h1>Morning Baker</h1><h2>More jobs</h2><p>Night Baker</p><ul>${duties}</ul><p>Requirements: experience. You will bake. Salary $40,000.</p>`, 'Morning Baker')!, /Salary/)
+})
+
 test('a page that is not this job is left alone: another title, a list of jobs, a closed ad, or no words to read', () => {
   assert.equal(asWritten(shown('Pastry Chef'), 'Morning Baker'), null)
   assert.equal(asWritten('<h1>Open jobs</h1><h3>Morning Baker</h3><p>Provo</p><h3>Night Baker</h3><p>Orem</p>', 'Morning Baker'), null)
