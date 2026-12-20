@@ -727,3 +727,13 @@ test('passing on some and asking for more in the same call does both', async () 
   assert.equal(both.match(/\[p\d+\]/g)!.filter(p => !shown.includes(p.slice(1, -1))).length, 2)
   assert.doesNotMatch((await say('scan_boards', { pass: [{ postings: [both.match(/\[(p\d+)\]/)![1]!], why: 'Not a fit.' }] })).text, /\[p\d+\]/)
 })
+
+test('a saved job can be checked by its number alone, and gets the same answer as by its company and posting', async () => {
+  const { hunt, say } = await anAgent(form([field('LinkedIn'), field('Why us?')]))
+  const id = hunt.saveJob({ company: 'Acme', role: 'Product Manager', url: ASHBY }, 'agent').job.id
+  const byNumber = await say('check_before_applying', { job_id: id })
+  assert.ok(!byNumber.refused)
+  assert.equal(byNumber.text, (await say('check_before_applying', { company: 'Acme', role: 'Product Manager', url: ASHBY })).text)
+  assert.match(byNumber.text, /Why us\? → NO SAVED ANSWER/)
+  assert.ok((await say('check_before_applying', {})).refused)
+})
