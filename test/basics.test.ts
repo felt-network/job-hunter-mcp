@@ -2,6 +2,7 @@ import { APPROVED_DRAFT } from '../src/hunt.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { agreedTo, basicAnswer, basicOf, boxFor, missingBasics, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
+import { matchForm } from '../src/boards.ts'
 import { aHunt } from './helpers.ts'
 
 const saved = [['Full name', 'Dana Reyes'], ['City and state', 'Columbus, OH'], ['Are you legally authorized to work in the United States?', 'Yes'], ['Will you now or in the future require visa sponsorship?', 'No'], ['Desired salary', '95,000'], ['Are you at least 18 years old?', 'Yes']].map(([question, answer]) => ({ question: question!, answer: answer! }))
@@ -87,4 +88,12 @@ test('an answer that gives away the least they would take is caught, and a range
   for (const a of ['Target $80,000, floor $60,000', '$30 an hour, not below $25', 'At least 70k', 'Lowest I would take is $22', "I won't accept less than $90,000"]) assert.ok(tellsFloor('Desired pay', a), a)
   for (const a of ['$80,000', '$70,000 to $85,000', 'Open, depending on the whole offer', '$24 an hour']) assert.ok(!tellsFloor('What salary are you looking for?', a), a)
   assert.ok(!tellsFloor('Years of welding experience?', 'At least 9'))
+})
+
+test('an offer to pay for a move is not a question about a visa', () => {
+  const { hunt } = aHunt()
+  hunt.saveAnswer({ question: 'Will you now or in the future require visa sponsorship?', answer: 'No', said_by: 'you' })
+  const ask = (question: string) => matchForm(hunt, [{ question, required: false, kind: 'String', choices: [] }])[0]!
+  assert.equal(ask('Are you open to (sponsored) relocation to SF?').answer, null)
+  assert.equal(ask('Do you require visa sponsorship?').answer, 'No')
 })

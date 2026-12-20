@@ -34,6 +34,7 @@ const OPEN = /^\W*(please )?(what|why|how|describe|tell|explain|share|walk)\b/i,
 const YEARS = /\b(how many|number of|total) years\b|\byears of\b.{0,60}\bexperience\b/i, YEARS_SAID = new Set('how many number of total years year experience do you have the a an in with your what is are as been working work worked professional hands on relevant using and or for'.split(' '))
 export const otherQuestion = (asked: string, saved: string, boxes: boolean): boolean => {
   if (/\bmiddle (name|initial)\b/i.test(asked) !== /\bmiddle (name|initial)\b/i.test(saved)) return true
+  if (/\brelocat/i.test(asked) !== /\brelocat/i.test(saved) && [asked, saved].some(q => /\bsponsor|\bvisas?\b/i.test(q))) return true
   if (!boxes && OPEN.test(asked) && YES_OR_NO.test(saved)) return true
   if (!YEARS.test(asked) || !YEARS.test(saved)) return false
   const said = new Set(fold(asked).split(' '))
