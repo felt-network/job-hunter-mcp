@@ -10,7 +10,7 @@ import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
 import { changed, isWaiting, lookAgain, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted, unseen } from './posted.ts'
-import { appliedAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
+import { appliedAt, othersAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
@@ -378,12 +378,17 @@ export function hunterServer(c: Context): McpServer {
       }
       catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
     }
+    if (posting && verdict !== 'stop') {
+      const others = await othersAt(hunt, get, posting).catch(() => null), yes = r.same_posting !== null && hunt.approval(r.same_posting.id) === 'Apply'
+      if (others === null) extra.unshift(`${a.company}'s other openings couldn't be read. Look at their jobs page before you use an application on this one: there may be a better fit. If you can't open it either, go on with this one.`)
+      else if (others.length) extra.unshift(`ALSO OPEN AT ${a.company.toUpperCase()}, and allowed by their rules on title, place and pay: ${others.length}. That makes ${others.length > 1 ? 'them allowed, not good fits. Read each one' : 'it allowed, not a good fit. Read it'} whole before you send anything here, and choose: this one, or ${others.length > 1 ? 'one of these that fits' : 'that one if it fits'} them clearly better. Send one, not several. Each application here counts toward the limit for this company. ${yes ? 'They said yes to this job, so' : 'If they already said yes to this job,'} ask them with ask_person before you send a different one.\n${list(others.slice(0, 5).map(o => `${o.role} · ${[o.pay ? pay({ pay_min: o.pay.min, pay_max: o.pay.max, pay_currency: o.pay.currency, pay_per: o.pay.per }) : null, o.place, o.job ? `saved as #${o.job}` : null].filter(Boolean).join(' · ')} · ${o.url}`), '')}${others.length > 5 ? `\nand ${others.length - 5} more` : ''}`)
+    }
     if (!posting && verdict !== 'stop' && a.url) {
       const role = a.role ?? r.same_posting?.role, own = role ? await onTheirOwn(hunt, get, { company: a.company, role, url: a.url }).catch(() => null) : null
       if (own?.kind === 'elsewhere' && own.sure && verdict === 'go') verdict = 'ask'
       if (own) (own.kind === 'same' ? extra : r.reasons).push(own.say)
     }
-    if (!door && verdict !== 'stop') extra.push(a.url ? 'This site\'s form can\'t be read from here. Read it in your browser, small print too, before you fill it in.' : 'No url given, so the form was not read and the exact posting was not checked.')
+    if (!door && verdict !== 'stop') extra.push(a.url ? 'This site\'s form can\'t be read from here. Read it in your browser, small print too, before you fill it in. Look at the company\'s other openings there as well: one may fit better.' : 'No url given, so the form was not read and the exact posting was not checked.')
     return [verdict === 'go' ? 'GO.' : verdict === 'ask' ? 'ASK. The person decides this one.' : 'STOP. Don\'t apply.', list(r.reasons, ''), ...extra].filter(Boolean).join('\n\n')
   })
 
@@ -758,4 +763,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.133.0'
+export const VERSION = '0.134.0'

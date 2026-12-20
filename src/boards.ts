@@ -265,6 +265,19 @@ async function readLately(get: Fetch, ats: Ats, board: string): Promise<{ list: 
   if (list) { kept.set(key, { at: Date.now(), zip: gzipSync(JSON.stringify(list), { level: 1 }) }); setTimeout(() => { const now = kept.get(key); if (now && Date.now() - now.at >= FRESH) kept.delete(key) }, FRESH + 1000).unref() }
   return { list, kept: false }
 }
+export type Other = Listing & { job: number | null }
+export async function othersAt(hunt: Hunt, get: Fetch, p: Posting): Promise<Other[] | null> {
+  const { list } = await readLately(get, p.ats, p.board)
+  if (!list) return null
+  const here = `${p.ats}:${p.id}`, names = new Set([fold(list.find(l => l.key === here)?.role ?? '')]), out: (Other & { rank: number })[] = [], resume = hunt.resume()?.text
+  for (const l of list) {
+    const f = l.key === here ? null : fits(hunt, l), job = hunt.db.prepare('select id, stage from jobs where posting_key = ?').get(l.key) as { id: number, stage: string } | undefined
+    if (!f?.ok || (job && job.stage !== 'saved') || hunt.passedOn(l.key) || names.has(fold(l.role))) continue
+    names.add(fold(l.role)); out.push({ ...l, job: job?.id ?? null, rank: f.rank })
+  }
+  const close = resume ? closeness(resume, out, list) : new Map<string, number>()
+  return out.sort((a, b) => (close.get(b.key) ?? 0) - (close.get(a.key) ?? 0) || a.rank - b.rank)
+}
 const searchedLately = new WeakMap<Fetch, Map<string, { at: number, got: Promise<Everyone> }>>()
 function lookedFor(get: Fetch, list: Ask[], days: number, further: boolean, stop: number, reuse: boolean): Promise<Everyone> {
   const kept = searchedLately.get(get) ?? new Map<string, { at: number, got: Promise<Everyone> }>(), key = JSON.stringify([list, days]), was = kept.get(key)

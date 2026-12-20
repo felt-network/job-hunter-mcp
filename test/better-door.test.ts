@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { aHunt, answerWith, ASHBY } from './helpers.ts'
+import { callerOf } from './caller.ts'
+
+const id = (n: number) => `${n}1111111-2222-3333-4444-555555555555`, at = (n: number) => `https://jobs.ashbyhq.com/acme/${id(n)}`
+const job = (n: number, title: string, pay = '', more: object = {}) => ({ id: id(n), title, jobUrl: at(n), location: 'Remote', isRemote: true, workplaceType: 'Remote', descriptionPlain: `${title} work`, compensation: { compensationTierSummary: pay }, ...more })
+const form = { data: { jobPosting: { title: 'Product Engineer II', descriptionHtml: '', applicationForm: { sections: [] } } } }
+const asking = async (jobs: object[], on = aHunt()) => { on.hunt.setRules({ remote: 'only', pay_floor: 100000 }); const say = await callerOf(on.hunt, 'check_before_applying', answerWith({ 'non-user-graphql': form, 'posting-api/job-board/acme': { jobs } })); return say({ company: 'Acme', role: 'Product Engineer II', url: ASHBY }) }
+const others = (text: string) => text.split('\n').filter(l => l.startsWith('- ') && l.includes('jobs.ashbyhq.com')).map(l => l.slice(2).split(' · ')[0])
+
+test('before one job is sent, the better one on the same page is named, with its pay', async () => {
+  const text = await asking([job(1, 'Product Engineer II', '$100K – $120K'), job(2, 'Product Engineer, Agents', '$150K – $190K')])
+  assert.deepEqual(others(text), ['Product Engineer, Agents'])
+  assert.match(text, /150K-190K/)
+  assert.match(text, /^GO\./)
+})
+test('only jobs they would take are named: not a wrong title, a low pay, another country, or the same job in another town', async () => {
+  const text = await asking([job(1, 'Product Engineer II'), job(2, 'Accountant'), job(3, 'Product Engineer, Billing', '$60K – $80K'), job(4, 'Product Engineer, Berlin', '', { location: 'Berlin, Germany', workplaceType: 'OnSite', isRemote: false }), job(5, 'Product Engineer II')])
+  assert.deepEqual(others(text), [])
+})
+test('a job they sent or passed on is not offered again, and one they saved says so', async () => {
+  const on = aHunt(), { hunt } = on
+  const sent = hunt.saveJob({ company: 'Acme', role: 'Product Engineer, Search', url: at(2) }, 'agent').job
+  hunt.log({ job_id: sent.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  hunt.saveJob({ company: 'Acme', role: 'Product Engineer, Tools', url: at(3) }, 'agent')
+  const text = await asking([job(1, 'Product Engineer II'), job(2, 'Product Engineer, Search'), job(3, 'Product Engineer, Tools')], on)
+  assert.deepEqual(others(text), ['Product Engineer, Tools'])
+  assert.match(text, /Product Engineer, Tools · .*saved as #2/)
+})
+test('a company page that can\'t be read is said, not passed over', async () => {
+  const { hunt } = aHunt(), say = await callerOf(hunt, 'check_before_applying', answerWith({ 'non-user-graphql': form }))
+  assert.match(await say({ company: 'Acme', role: 'Product Engineer II', url: ASHBY }), /other openings/i)
+  assert.match(await say({ company: 'Fernhill', role: 'Product Engineer', url: 'https://fernhill.example/careers/12' }), /other openings/i)
+})
+test('when the person said yes to this job, a better one beside it goes to them first', async () => {
+  const on = aHunt(), { hunt } = on, saved = hunt.saveJob({ company: 'Acme', role: 'Product Engineer II', url: ASHBY }, 'agent').job, jobs = [job(1, 'Product Engineer II'), job(2, 'Product Engineer, Agents')]
+  hunt.setRules({ agent_applies: 'asks' })
+  const asks = await callerOf(hunt, 'ask_person')
+  await asks({ approve_job: saved.id })
+  assert.doesNotMatch(await asking(jobs, on), /They said yes to this job/)
+  hunt.answerAsk(hunt.openAsks()[0]!.id, 'Apply')
+  assert.match(await asking(jobs, on), /They said yes to this job, so ask them/)
+})
