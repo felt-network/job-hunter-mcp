@@ -153,3 +153,4 @@ form.trip > .fine { flex-basis: 100%; margin: 0; }
 .contacts { display: grid; gap: 1rem; } .contact { border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; } .contact h3 { font-size: 1.0625rem; } .contact .fine { margin: .2rem 0 0; }
 .contact dl { margin-top: .5rem; } .contact dl > div { display: grid; grid-template-columns: 4.2rem 1fr auto; gap: .5rem; align-items: center; padding: .35rem 0; border-top: 1px solid var(--line); } .contact dt { color: var(--mute); font-size: .9375rem; } .contact dd { display: contents; } .contact dd span { overflow-wrap: break-word; min-width: 0; }
 .log .filed, .ask.claim { margin: .8rem 0 1rem; } .log .filed button { margin-top: .6rem; } .log details.rest { margin-top: 1.2rem; }
+#phone ol.steps { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .7rem; margin: .7rem 0 .9rem; max-width: 62ch; } #phone ol.steps .code { margin-top: .5rem; } #phone ol.steps + .fine { margin-bottom: 1rem; }

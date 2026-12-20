@@ -4,7 +4,7 @@ import { type NetworkInterfaceInfo, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type AddressInfo, createServer } from 'node:net'
 import { test } from 'node:test'
-import { phone, ways } from '../src/phone.ts'
+import { letIn, phone, wallIn, ways } from '../src/phone.ts'
 import { webServer } from '../src/web.ts'
 import { restore, backup } from '../src/backup.ts'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
@@ -32,4 +32,21 @@ test('a phone gets in with the key, only to its own part, and turning it off shu
   assert.ok(!backup(hunt).includes(key)); restore(hunt, backup(hunt)); assert.equal(hunt.setting('phone_token'), key)
   await door.turn(false); await assert.rejects(ask('/api/state'))
   await door.turn(true); assert.equal((await ask('/api/state')).status, 401)
+})
+test('Linux inside Windows is told apart from Linux, and from Windows that shares its network', () => {
+  const wsl = () => 'Linux version 6.18.58.1-microsoft-standard-WSL2', none = (): string => { throw new Error('not found') }
+  assert.equal(wallIn(() => 'Linux version 6.8.0-45-generic (buildd@lcy02)', none), null)
+  assert.equal(wallIn(none, none), null)
+  assert.equal(wallIn(wsl, () => 'mirrored\n'), 'ask')
+  assert.equal(wallIn(wsl, () => 'nat\n'), 'shut')
+  assert.equal(wallIn(wsl, none), 'shut')
+})
+test('the page gets the one Windows step for its own port, and a network that ends at Windows never shows a code that can\'t work', async (t) => {
+  const { hunt } = aHunt(), home = mkdtempSync(join(tmpdir(), 'jh-')), vault = new Vault(home), sync = new CalendarSync(hunt, vault), port = await aFreePort(), key = { get: () => hunt.setting('phone_token'), set: (k: string | null) => hunt.set('phone_token', k) }
+  const serve = (host: string, token: string) => webServer({ hunt, sync, vault, assets: home, port, host, token, on_phone: true }), find = () => [{ address: '127.0.0.1', anywhere: false }]
+  const shut = phone(port, key, serve, find, 'shut'); t.after(() => shut.close())
+  await shut.turn(true); assert.deepEqual(shut.links(), []); await shut.turn(false)
+  const ask = phone(port, key, serve, find, 'ask'); t.after(() => ask.close())
+  await ask.turn(true); assert.equal(ask.links().length, 1)
+  assert.deepEqual(ask.wall, { kind: 'ask', command: letIn(port) }); assert.match(letIn(port), new RegExp(`-Direction Inbound -VMCreatorId '\\{40E0AC32-[-0-9A-F]+\\}' -Protocol TCP -LocalPorts ${port}$`))
 })

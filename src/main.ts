@@ -13,7 +13,7 @@ import { Hunt } from './hunt.ts'
 import { exportCsv, exportJson, importText } from './import.ts'
 import { sayRead } from './text.ts'
 import { hunterServer, todayText, VERSION } from './tools.ts'
-import { phone, PHONE_KEY } from './phone.ts'
+import { phone, PHONE_KEY, wallIn, ways } from './phone.ts'
 import { askAside, isLoopback, type Neighbour, portTaken, publicUrl, webServer } from './web.ts'
 
 const HELP = `job-hunter-mcp ${VERSION}
@@ -100,7 +100,7 @@ export async function main(argv: string[]): Promise<void> {
       s.listen(port, host, () => { done({ url: `http://${isLoopback(host) ? '127.0.0.1' : host}:${port}`, close: () => { s.close(); s.closeAllConnections() } }) })
     })
   }
-  const phoneOn = () => (demo || public_url !== null || !isLoopback(host) || port === 0 ? undefined : phone(port, { get: () => hunt.setting(PHONE_KEY), set: k => hunt.set(PHONE_KEY, k) }, (at, key) => webServer({ hunt, sync, vault, assets, port, host: at, token: key, home, on_phone: true })))
+  const phoneOn = () => (demo || public_url !== null || !isLoopback(host) || port === 0 ? undefined : phone(port, { get: () => hunt.setting(PHONE_KEY), set: k => hunt.set(PHONE_KEY, k) }, (at, key) => webServer({ hunt, sync, vault, assets, port, host: at, token: key, home, on_phone: true }), ways, wallIn()))
   let openTo = phoneOn()
   running = await start()
   const sameHunt = async () => (running || there === 'another hunt' ? null : await askAside(port, token, home).then(o => (o === 'another hunt' ? null : o)))
