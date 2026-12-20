@@ -127,6 +127,9 @@ alter table meetings add column travel integer;
 alter table jobs add column offer text;
 `, `
 alter table jobs add column by_text text;
+`, `
+alter table asks add column first text;
+alter table asks add column first_by text;
 `]
 
 export type Db = DatabaseSync

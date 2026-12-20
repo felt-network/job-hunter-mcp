@@ -304,14 +304,14 @@ const byJob = (list: About[]): About[][] => {
 }
 const single = (a: State['asks'][number]): Job | null => (a.jobs.length === 1 ? a.jobs[0]! : null)
 const quickOnes = (s: State): State['asks'] => {
-  const busy = new Set([...s.tasks.map(t => t.job.id), ...s.unfinished.map(m => m.job_id), ...s.asks.filter(a => a.kind === 'reply').map(a => single(a)?.id)]), q = s.asks.filter(a => isQuick(a) && !settlesMany(a) && !busy.has(single(a)?.id ?? null))
+  const busy = new Set([...s.tasks.map(t => t.job.id), ...s.unfinished.map(m => m.job_id), ...s.asks.filter(a => a.kind === 'reply').map(a => single(a)?.id)]), q = s.asks.filter(a => a.first === null && isQuick(a) && !settlesMany(a) && !busy.has(single(a)?.id ?? null))
   return q.length > 1 ? q : []
 }
 const FOLD_OVER = 2
 const settlesMany = (a: State['asks'][number]): boolean => a.kind === 'question' && a.jobs.length > 1 && !writing(a)
 const foldedOnes = (s: State, quick: State['asks']): State['asks'] => {
   const open = new Set([...s.tasks.map(t => t.job.id), ...s.unfinished.map(m => m.job_id), ...overdue(s).map(o => o.job.id), ...s.asks.filter(a => a.kind !== 'question').map(a => single(a)?.id)])
-  const f = s.asks.filter(a => a.kind === 'question' && a.said.length === 0 && !quick.includes(a) && !settlesMany(a) && !open.has(single(a)?.id ?? null))
+  const f = s.asks.filter(a => a.kind === 'question' && a.first === null && a.said.length === 0 && !quick.includes(a) && !settlesMany(a) && !open.has(single(a)?.id ?? null))
   return f.length > FOLD_OVER ? f : []
 }
 const FIT = ['strong', 'good', 'stretch'], bestFit = (a: State['asks'][number]): number => Math.min(...a.jobs.map(j => { const at = FIT.indexOf(j.fit ?? ''); return at < 0 ? FIT.length : at }), FIT.length)
@@ -340,12 +340,13 @@ function dueToday(s: State): Due[] {
 }
 const Jump = ({ go, children }: { go: () => void, children: ComponentChildren }) => <a href="#/" onClick={(e) => { e.preventDefault(); go() }}>{children}</a>
 function Plan({ s, today, stops, onMeeting }: { s: State, today: Due[], stops: number, onMeeting: (id: number) => void }) {
-  const shown = today.slice(0, 4), more = today.length - shown.length
-  if (today.length > 0) return <p class="plan">{shown.map((d, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<Jump go={() => ('meeting' in d ? onMeeting(d.meeting) : document.getElementById(d.card)?.scrollIntoView({ block: 'start' }))}>{i === 0 ? d.text.replace(/^./, c => c.toUpperCase()) : d.text}</Jump></>)}{more > 0 && ` and ${more} more`}.{things(s) > today.length && ' The rest can wait.'}</p>
+  const urgent = s.asks.filter(a => a.first !== null), shown = today.slice(0, 4), more = today.length - shown.length
+  if (today.length > 0) return <p class="plan">{shown.map((d, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<Jump go={() => ('meeting' in d ? onMeeting(d.meeting) : document.getElementById(d.card)?.scrollIntoView({ block: 'start' }))}>{i === 0 ? d.text.replace(/^./, c => c.toUpperCase()) : d.text}</Jump></>)}{more > 0 && ` and ${more} more`}.{urgent[0] && <> Then <Jump go={() => document.getElementById(`ask${urgent[0]!.id}`)?.scrollIntoView({ block: 'start' })}>{urgent.length === 1 ? 'one question' : `${urgent.length} questions`} to answer soon</Jump>.</>}{things(s) > today.length + urgent.length && ' The rest can wait.'}</p>
   const task = s.tasks.filter(t => t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0], meet = s.meetings[0], soon = task && (!meet || task.due! < meet.starts) ? `${taskFor(task).replace(`, for ${task.job.company}`, ` for ${task.job.company}`)}, due ${lower(dayWord(task.due!, s.now))} at ${clock(task.due!)}` : meet ? `${meet.title}, ${lower(dayWord(meet.starts, s.now))} at ${clock(meet.starts)}` : null
   const others = things(s) - Number(!!task && !!soon?.startsWith(small(task.what)))
   if (!soon && others === 0) return null
   if (stops > 0) return <p class="plan">It needs <Jump go={() => document.getElementById('stopped')?.scrollIntoView({ block: 'start' })}>{stops === 1 ? 'one answer' : `${stops} answers`} from you</Jump> before anything else goes out.{soon && <> Next: <b>{soon}</b>.</>}</p>
+  if (urgent[0]) return <p class="plan">{soon && <>Next: <b>{soon}</b>. </>}If you only do one thing now, <Jump go={() => document.getElementById(`ask${urgent[0]!.id}`)?.scrollIntoView({ block: 'start' })}>answer {urgent[0].jobs.length === 1 ? `the question for ${urgent[0].jobs[0]!.company}` : 'the question at the top'}</Jump>.</p>
   const top = held(s) > 1 ? topAsk(s) : undefined
   return <p class="plan">{held(s) > 1 && 'Nothing is due today. '}{soon && <>Next: <b>{soon}</b>. </>}{top ? <>If you only do one thing now, <Jump go={() => document.getElementById(`ask${top.id}`)?.scrollIntoView({ block: 'center' })}>answer the question that settles {top.jobs.length} jobs</Jump>.</> : others > 0 && `${count(others, soon ? 'other thing' : 'thing')} below, for when you have a few minutes.`}</p>
 }
@@ -395,7 +396,7 @@ function Day({ s: all }: { s: State }) {
     ...[...s.asks.filter(a => a.kind === 'reply').map(a => ({ id: a.id, job: single(a), key: `a${a.id}`, now: true, el: <ReplyCard key={`a${a.id}`} a={a} s={s} onDone={answered} /> })), ...gone.map(d => ({ id: d.id, job: d.reply!.job, key: `a${d.id}`, now: true, el: <Gone key={`g${d.id}`} d={d} s={s} onUndo={() => setDone(done.filter(x => x.id !== d.id))} /> }))].sort((a, b) => a.id - b.id),
     ...overdue(s).filter(o => !gone.some(d => d.reply!.job.id === o.job.id)).map(o => ({ job: o.job, key: `o${o.id}`, now: true, el: <Late key={`o${o.id}`} o={o} s={s} /> })),
     ...s.unfinished.map(m => ({ job: m.job_id === null ? null : [...s.owed.map(o => o.job), ...s.asks.flatMap(a => a.jobs), ...s.tasks.map(t => t.job)].find(j => j.id === m.job_id) ?? null, key: `m${m.id}`, el: <HowDidItGo key={`m${m.id}`} m={m} /> })),
-    ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply' && !quick.includes(a) && !folded.includes(a)).map(a => ({ job: single(a), key: `a${a.id}`, write: writing(a), many: settlesMany(a) ? a.jobs.length : 0, el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
+    ...s.asks.filter(a => a.kind !== 'reply' && a.kind !== 'apply' && !quick.includes(a) && !folded.includes(a)).map(a => ({ job: single(a), key: `a${a.id}`, now: a.first !== null, write: writing(a) && a.first === null, many: settlesMany(a) ? a.jobs.length : 0, el: <AskCard key={`a${a.id}`} a={a} now={s.now} onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} /> })),
   ]
   const groups = byJob(about), later = groups.filter(g => g.some(x => x.write) && !g.some(x => x.now || x.key.startsWith('t'))), first = groups.filter(g => !later.includes(g))
   const due = (g: About[]): boolean => g.some(x => x.now), timed = (g: About[]): boolean => g.some(x => /^[tmx]/.test(x.key))

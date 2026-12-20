@@ -26,6 +26,7 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
   )
   const body = (
     <>
+      {a.first && <p><b>Answer soon. {a.first}</b></p>}
       {a.said.length > 0 ? <><p>You've said since:</p><ul class="said">{a.said.map(x => <li>{x.question}: <b>{x.answer}</b></li>)}</ul><p><button disabled={busy} onClick={() => { void run('drop_ask', { id: a.id }) }}>That covers it</button></p></> : <p>{a.why}</p>}
       {choices && !own
         ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}{plain && <button class="plain" onClick={() => setOwn(true)}>Answer in my words</button>}</div>

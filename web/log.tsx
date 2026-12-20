@@ -59,5 +59,5 @@ export function WorkLog({ s, from }: { s: State, from: string | null }) {
 }
 
 export function ClaimCard({ c }: { c: NonNullable<State['claim']> }) {
-  return <div class="ask claim"><h2>Your unemployment claim, {shown(c.from)} to {shown(c.to)}</h2><p>The employers you contacted that week are ready to copy. <a href="#/log">Open the log</a></p></div>
+  return <div class="ask claim"><h2>Your unemployment claim, {shown(c.from)} to {shown(c.to)}</h2><p>You haven't marked this one filed. The employers you contacted that week are ready to copy. <a href="#/log">Open the log</a></p></div>
 }

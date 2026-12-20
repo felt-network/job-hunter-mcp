@@ -51,7 +51,9 @@ export type ByText = { to: string, name: string, words: string, seen_open: strin
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
-export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null, stops: number }
+export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null, stops: number, first: string | null, first_by: string | null }
+export const AT_THE_TOP = 2
+const SOON_DAYS = 14
 export type Resume = { text: string, at: string, by: string }
 export const APPROVED_DRAFT = 'a draft you approved'
 export const MY_CALL = 'your agent\'s call'
@@ -622,13 +624,19 @@ export class Hunt {
     })
   }
 
-  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string, stops?: boolean }): Ask {
+  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string, stops?: boolean, first?: { cost: string, by: string } }): Ask {
     const at = new Set((a.jobs ?? []).map(id => this.job(id).company_key))
     if (at.size > 1 && aboutThem(a.question)) throw new Refusal('That question is about one company, and these jobs are at different ones.', 'Ask it once for each.')
     const kind = a.kind ?? 'question', open = kind === 'question' ? this.openAsks().find(o => o.kind === 'question' && (fold(o.question) === fold(a.question) || !a.choices && o.choices === null && likeness(o.question, a.question) >= 0.85) && (!aboutThem(a.question) || this.askJobs(o.id).every(j => at.has(j.company_key)))) : undefined
+    const first = a.first ? a.first.cost.trim() : null, by = a.first?.by ?? null, today = this.today()
+    if (by !== null && (!/^\d{4}-\d\d-\d\d$/.test(by) || by < today || by > addDays(today, SOON_DAYS))) throw new Refusal(`${by} isn't a day in the next two weeks.`, 'Only a question that costs them something that soon goes to the top. Ask this one without first.')
+    if (first !== null && (first === '' || first.length > 140 || /[$€£!]/.test(first))) throw new Refusal('The cost line is one short plain fact, with no amounts and no exclamation marks.', 'Like: The contract starts January 4. Amounts go in why.')
+    const top = this.openAsks().filter(o => o.first !== null && o.id !== open?.id)
+    if (first && top.length >= AT_THE_TOP) throw new Refusal(`${top.map(o => `#${o.id} "${o.question}"`).join(' and ')} ${top.length === 1 ? 'is' : 'are'} at the top already.`, 'Only two fit there, or none of them stands out. Ask this one without first, or, if one of those has stopped costing them anything, call ask_person with to_the_rest and its number.')
     return inTx(this.db, () => {
       if (open && a.stops) this.run('update asks set stops = 1, why = ? where id = ?', a.why.trim(), open.id)
-      const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at, stops) values (?,?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp(), Number(a.stops ?? false))
+      if (open && first) this.run('update asks set first = ?, first_by = ?, why = ? where id = ?', first, by, a.why.trim(), open.id)
+      const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at, stops, first, first_by) values (?,?,?,?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp(), Number(a.stops ?? false), first, by)
       for (const j of a.jobs ?? []) this.run('insert or ignore into ask_jobs (ask_id, job_id) values (?,?)', id, j)
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
@@ -710,6 +718,7 @@ export class Hunt {
     const job = this.job(jobId)
     this.ask({ question: `Your agent applied to ${job.company} without asking you.`, why: `${job.role}. Your rules say it asks before each application goes out.`, kind: 'sent_unasked', choices: ['That\'s fine', 'Always ask me first'], jobs: [jobId] })
   }
+  toTheRest(id: number): void { this.run('update asks set first = null, first_by = null where id = ?', id) }
   stoppedBy(): Ask[] { return this.all<Ask>('select * from asks where stops = 1 and dropped_at is null order by asked_at') }
   carryOn(id: number): void {
     const a = this.stoppedBy().find(x => x.id === id)
@@ -718,8 +727,9 @@ export class Hunt {
     this.run('update asks set stops = 0 where id = ?', id)
   }
   openAsks(): (Ask & { jobs: Job[] })[] {
-    return this.all<Ask>('select * from asks where answered_at is null and dropped_at is null order by asked_at').map(a => ({ ...a, jobs: this.askJobs(a.id) }))
-      .sort((a, b) => Number(b.kind === 'reply') - Number(a.kind === 'reply') || b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
+    const today = this.today()
+    return this.all<Ask>('select * from asks where answered_at is null and dropped_at is null order by asked_at').map(a => ({ ...a, first: a.first_by !== null && a.first_by >= today ? a.first : null, jobs: this.askJobs(a.id) }))
+      .sort((a, b) => Number(b.kind === 'reply') - Number(a.kind === 'reply') || Number(b.first !== null) - Number(a.first !== null) || b.jobs.length - a.jobs.length || a.asked_at.localeCompare(b.asked_at))
   }
   askJobs(id: number): Job[] { return this.all('select j.* from jobs j join ask_jobs k on k.job_id = j.id where k.ask_id = ?', id) }
   answeredSince(at: string): (Ask & { jobs: Job[] })[] { return this.all<Ask>('select * from asks where answered_at > ? order by answered_at', at).map(a => ({ ...a, jobs: this.askJobs(a.id) })) }
