@@ -1,3 +1,4 @@
+import { stateOf } from './states.ts'
 import { type Land, US as USA } from './land.ts'
 import { fold } from './text.ts'
 import { localDate, localTime } from './time.ts'
@@ -51,6 +52,8 @@ export const missingBasics = (saved: Saved[], land: Land = USA): { question: str
   return BASICS.filter(b => !b.quiet && !have.has(b.key)).map(b => inLand(b, land)).sort((a, b) => Number(a.ask.length > 25) - Number(b.ask.length > 25)).map(b => ({ question: b.ask, hint: b.hint ?? null, private: b.private ?? false }))
 }
 
+/** "Do you live in the United States?", which the town they gave already answers. Nothing wider, and nothing about moving or working there. */
+const IN_US = /^(do you (currently |presently )?(live|reside)|are you (currently |presently )?(based|located|living|residing)|is your (current |primary )?residence) (with)?in (the )?(us|u s|usa|u s a|united states)( of america)?$/
 export function basicAnswer<A extends Saved>(question: string, saved: A[], land: Land = USA): { answer: string, from: A, sure: boolean } | null | undefined {
   const q = fold(question), of = (key: string) => saved.find(a => { const b = basicOf(a.question); return b?.key === key && b.sure }) ?? saved.find(a => basicOf(a.question)?.key === key), own = saved.find(a => fold(a.question) === q)
   if (own) return { answer: own.answer, from: own, sure: true }
@@ -60,6 +63,7 @@ export function basicAnswer<A extends Saved>(question: string, saved: A[], land:
   if (place && STATE.test(q) && !land.states) return null
   if (place) { const w = place.answer.split(',').map(x => x.trim()); return w.length < 2 ? { answer: place.answer, from: place, sure: false } : { answer: w[CITY.test(q) ? 0 : 1]!, from: place, sure: true } }
   if (FIRST.test(q) || LAST.test(q) || CITY.test(q) || STATE.test(q)) return null
+  if (IN_US.test(q)) { const at = of('place'); return at && land.states && stateOf(at.answer) ? { answer: 'Yes', from: at, sure: true } : null }
   const b = basicOf(question, land)
   if (!b) return undefined
   const a = of(b.key)

@@ -9,7 +9,7 @@ import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
 import { changed, isWaiting, lookAgain, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted } from './posted.ts'
-import { appliedAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
+import { appliedAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
@@ -74,7 +74,8 @@ const forYou = (a: Pick<Answer, 'question' | 'answer' | 'note'>): string => `${a
 const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #${a.id}${a.about ? `, ONLY FOR ${a.about},` : ''} "${a.question}": ${a.private && !show ? '(private: ask for it by id when a form needs it)' : a.answer}${forYou(a)} [${a.said_by === 'you' ? 'the person said' : a.said_by}, ${sayDay(a.said_at, zone)}]`
 
 const inShort = (text: string): string[] => { const asks = asksFor(text).slice(0, 8), rules = catches(text).filter(c => !asks.some(a => a.includes(c.slice(0, 60)))); return [...asks.map(a => `  - ${clip(a, 150)}`), ...rules.map(c => `  > ${c}`)] }
-const listing = (l: Listing & { no?: number, known?: string | null }, hunt: Hunt, full: boolean): string => [`${l.no ? `[p${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : l.aged ? 'POSTED MORE THAN TWO MONTHS AGO' : null].filter(Boolean).join(' · '), hunt.sentThere(l.company) && `  = ALREADY SENT TO THEM: ${hunt.sentThere(l.company)}`, ...(l.lacks?.length ? [`  ! NOT ON THEIR RESUME: ${l.lacks.join('; ')}`] : []), ...visaLine(l.text, hunt), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const formLine = (f: Listing['form']): string[] => (!f ? [] : [`  + THEIR FORM: ${f.theirs ? 'the person has to finish and send this one themselves' : f.need.length === 0 ? 'every required question has an answer saved (whether the job fits is still yours to judge)' : `${f.need.length} required ${f.need.length === 1 ? 'question has' : 'questions have'} no answer yet: ${f.need.slice(0, 3).map(q => `"${clip(q, 110)}"`).join(' ')}${f.need.length > 3 ? ` and ${f.need.length - 3} more` : ''}`}`])
+const listing = (l: Listing & { no?: number, known?: string | null }, hunt: Hunt, full: boolean): string => [`${l.no ? `[p${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : l.aged ? 'POSTED MORE THAN TWO MONTHS AGO' : null].filter(Boolean).join(' · '), hunt.sentThere(l.company) && `  = ALREADY SENT TO THEM: ${hunt.sentThere(l.company)}`, ...formLine(l.form), ...(l.lacks?.length ? [`  ! NOT ON THEIR RESUME: ${l.lacks.join('; ')}`] : []), ...visaLine(l.text, hunt), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
 const WHICH = z.union([z.number().int(), z.string().regex(/^(p\d+|https?:\/\/\S+)$/, 'A posting is p and its number, like p12, or a link')]), asPosting = (w: number | string): number | string => (typeof w === 'string' && /^p\d+$/.test(w) ? Number(w.slice(1)) : w)
 const visaLine = (text: string | null, hunt: Hunt): string[] => { const need = hunt.rules().needs_sponsor, w = need && text ? sponsors(text, need) : null; return w ? [`  ${w.says === 'no' ? 'WON\'T SPONSOR A VISA, so pass' : w.says === 'yes' ? 'SPONSORS VISAS' : 'MAY SPONSOR A VISA'}: "${clip(w.line, 260)}"`] : [] }
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
@@ -317,7 +318,7 @@ export function hunterServer(c: Context): McpServer {
           if (form.limits.length) { r = hunt.check({ ...a, limits: form.limits }); verdict = r.verdict }
           const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
-          const need = asked.filter(q => q.required && q.answer === null && !q.file && (!q.hint || /^ASK/.test(q.hint.say))), held = asked.filter(q => q.required && q.hint?.waiting !== undefined)
+          const need = unanswered(asked), held = asked.filter(q => q.required && q.hint?.waiting !== undefined)
           const where = asked.filter(q => q.required && asksWhere(q.question) && !(q.answer !== null && q.sure)), quoted = where.map(q => `"${clip(q.question, 260)}"`).join(' ')
           if (where.length) {
             if (verdict === 'go' && where.some(q => asksWhere(q.question) === 'work')) verdict = 'ask'
@@ -661,6 +662,7 @@ const unkept = (prep: string): string => {
     const exact = r.found.filter(l => !l.broader), wider = r.found.filter(l => l.broader), show = (l: typeof r.found[number]) => listing(l, hunt, a.full ?? false)
     out.push(...exact.map(show))
     if (wider.length) out.push(`BROADER TITLES THAN THEY ASKED FOR, because ${r.exact === 0 ? 'nothing open has' : r.exact === 1 ? 'only one open job has' : `only ${r.exact} open jobs have`} their exact title. Read what the job is before you judge it:`, ...wider.map(show))
+    if (r.ready.length) out.push(`FORMS WITH NOTHING LEFT TO ASK THE PERSON: ${r.ready.length} (${r.ready.map(n => `p${n}`).join(', ')}). That says the form is easy, not that the job fits. Read each posting whole and judge it as you would any other. Pass on the ones that don't fit, and say why. For the ones that do, run check_before_applying, and apply only as their rules say.`)
     if (r.still.length) out.push(`SHOWN BEFORE AND STILL TO DECIDE. Save it or pass on it${r.waiting ? `. ${r.waiting} more come after these` : ''}:`, ...r.still.map(l => listing(l, hunt, a.full ?? false)))
     if (r.near.length) out.push(`LEFT OUT ONLY FOR THEIR TITLE, the closest first. Each is named once:\n${list(r.near.map(n => `${n.title}, ${n.jobs === 1 ? `1 job at ${n.at[0]}` : `${n.jobs} jobs at ${n.at.slice(0, 2).join(', ')}${n.at.length > 2 ? ' and more' : ''}`}`), '')}\nIf one is work they'd take, scan again with it in titles to see those jobs, and ask whether to add it to their rules.${r.near.some(n => n.at.some(a => a.endsWith('town not given'))) ? ' Where the town isn\'t given, that scan finds it out and leaves out what is far away.' : ''}`)
     if (a.undecided && !r.still.length) out.push(a.titles && openPostings(hunt).length ? `Nothing left to decide with those titles. ${openPostings(hunt).length} more are waiting under others: scan_boards with undecided and no titles.` : 'Nothing left to decide.')
@@ -715,4 +717,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.116.0'
+export const VERSION = '0.117.0'

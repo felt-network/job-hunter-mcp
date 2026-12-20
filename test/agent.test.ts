@@ -11,6 +11,7 @@ import { basicRank } from '../src/basics.ts'
 import { exportJson, importData } from '../src/import.ts'
 import { needsOf } from '../src/hunt.ts'
 import { hunterServer } from '../src/tools.ts'
+import { matchForm } from '../src/boards.ts'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
 
 const form = (fields: object[], description = '') => ({ 'non-user-graphql': { data: { jobPosting: { title: 'Product Engineer', descriptionHtml: description, applicationForm: { sections: [{ title: '', descriptionHtml: '', fieldEntries: fields }] } } } } })
@@ -622,4 +623,28 @@ test('a job found on Workable\'s own board has its form read too, and a file the
   assert.match(text, /Resume → a file you attach/); assert.match(text, /references → ASK THEM for this file/); assert.match(text, /weekends\? \[Yes \| No\] → NO SAVED ANSWER/)
   assert.doesNotMatch(text, /can't be read from here/)
   assert.match(await look('Gone'), /^STOP.*posting is closed/s)
+})
+
+test('the ones still to decide come with what their form needs, in the order they fit, and a closed one is gone', async () => {
+  const job = (n: number, title: string) => ({ id: 700 + n, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${700 + n}`, location: { name: 'Remote' }, content: '' })
+  const form = (questions: object[], more: object = {}) => ({ title: 'Product Engineer', content: '', questions, ...more }), email = { label: 'Email', required: true, fields: [{ type: 'input_text', values: [] }] }, why = { label: 'Why do you want to work here?', required: true, fields: [{ type: 'textarea', values: [] }] }
+  const said = 'Requirements: TypeScript, React, Postgres and GraphQL. '.repeat(3), jobs = [{ ...job(1, 'Product Engineer, Asks'), content: said }, job(2, 'Product Engineer, Ready'), job(3, 'Product Engineer, School'), job(4, 'Product Engineer, Rule')]
+  const { hunt, say } = await anAgent({ 'jobs/701?questions': form([email, why]), 'jobs/702?questions': form([email]), 'jobs/703?questions': form([email], { education: 'education_required' }), 'jobs/704?questions': form([email], { content: '<p>Please do not use AI to write your application.</p>' }), 'boards/acme/jobs?': { jobs: [...jobs, job(5, 'Product Engineer, Closed')] } })
+  hunt.setRules({ titles: ['Product Engineer'], per_company: 9 }); hunt.saveAnswer({ question: 'Email', answer: 'sam@x.example', said_by: 'you' })
+  await say('scan_boards', { add: ['greenhouse/acme'], limit: 9 })
+  const { text } = await say('scan_boards', { undecided: true }), order = [...text.matchAll(/Product Engineer, (\w+)/g)].map(m => m[1])
+  assert.ok(order.indexOf('Asks') < order.indexOf('Ready')); assert.ok(!order.includes('Closed'))
+  const ready = /\[(p\d+)\] Acme, Product Engineer, Ready/.exec(text)![1]
+  assert.ok(text.includes(`FORMS WITH NOTHING LEFT TO ASK THE PERSON: 1 (${ready}).`))
+  assert.match(text, /Ready\n.*\n.*\n  \+ THEIR FORM: every required question has an answer saved/)
+  assert.match(text, /1 required question has no answer yet: "Why do you want to work here\?"/); assert.match(text, /no answer yet: "School"/)
+  assert.match(text, /the person has to finish and send this one themselves/)
+})
+
+test('the town they gave answers whether they live in the United States, and nothing wider', () => {
+  const { hunt } = aHunt(), say = (question: string) => matchForm(hunt, [{ question, required: true, kind: 'select', choices: ['Yes', 'No'], note: null }])[0]!.box
+  assert.equal(say('Do you currently reside in the United States?'), null)
+  hunt.saveAnswer({ question: 'City and state', answer: 'Boise, ID', said_by: 'you' })
+  for (const q of ['Do you currently reside in the United States?', 'Are you currently living in the United States?', 'Is your primary residence in the United States? *', 'Are you located in the U.S.?']) assert.equal(say(q), 'Yes', q)
+  for (const q of ['Are you based in US or Canada?', 'Are you based in a US equivalent timezone?', 'Are you authorized to work in the United States?', 'Do you live in the United States on a visa?', 'Are you willing to work in the United States?']) assert.equal(say(q), null, q)
 })

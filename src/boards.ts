@@ -11,9 +11,9 @@ import { floorFor } from './rules.ts'
 import { localDate } from './time.ts'
 import { boardsNamedOn, frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { aboutThem, ageOf, beenHere, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
+import { aboutThem, ageOf, beenHere, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, viewedAt, words } from './text.ts'
 
-export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean }
+export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean, form?: FormNeeds }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[], note?: string | null }
 const under = (html: unknown): string | null => plain(String(html ?? '')).trim() || null
 export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limits: Limit[], open: true } | { open: false }
@@ -274,7 +274,31 @@ function lookedFor(get: Fetch, list: Ask[], days: number, further: boolean, stop
   kept.clear(); kept.set(key, { at: Date.now(), got })
   return got
 }
-export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { asked: number, jobs: number, days: number, trouble: string | null } | null }
+/** What a form still needs from the person: required questions with nothing saved, and whether they have to send it themselves. */
+export type FormNeeds = { need: string[], theirs: boolean }
+type Asked = ReturnType<typeof matchForm>[number]
+export const unanswered = (asked: Asked[]): Asked[] => asked.filter(q => q.required && q.answer === null && !q.file && (!q.hint || /^ASK/.test(q.hint.say)))
+const FORMS = new WeakMap<Fetch, Map<string, { at: number, form: Form | null }>>(), FORM_KEEPS = 20 * 60_000, FORMS_AT_ONCE = 6
+async function formsOf(hunt: Hunt, from: Listing[], get: Fetch): Promise<Map<string, FormNeeds | 'closed'>> {
+  const out = new Map<string, FormNeeds | 'closed'>(), kept = FORMS.get(get) ?? new Map<string, { at: number, form: Form | null }>(), left = [...from]
+  FORMS.set(get, kept)
+  const one = async (): Promise<void> => {
+    for (let l = left.shift(); l; l = left.shift()) {
+      const door = postingOf(l.url) ?? viewedAt(l.url), had = kept.get(l.key), now = hunt.now().getTime()
+      if (!door) continue
+      const form = had && now - had.at < FORM_KEEPS ? had.form : await readForm(door, get).catch(() => null)
+      if (!form) continue
+      kept.set(l.key, { at: had?.form === form ? had.at : now, form })
+      if (!form.open) { out.set(l.key, 'closed'); continue }
+      const asked = matchForm(hunt, form.questions, null, l.company), held = asked.filter(q => q.required && q.hint?.waiting !== undefined)
+      out.set(l.key, { need: [...new Set([...unanswered(asked), ...held])].map(q => q.question), theirs: form.ai.some(x => x.stops) || asked.some(q => q.hint?.theirs) })
+    }
+  }
+  await Promise.all(Array.from({ length: FORMS_AT_ONCE }, one))
+  return out
+}
+
+export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, ready: number[], later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { asked: number, jobs: number, days: number, trouble: string | null } | null }
 const FEW = 5
 export const NO_VISA = 'won\'t sponsor a visa'
 
@@ -306,9 +330,17 @@ export function passOn(hunt: Hunt, which: (number | string)[], why: string): num
   return go.length + links.length
 }
 
+/** To show what is left to decide, only the boards those postings came from have to be read. Where a link was never kept, all of them. */
+function holding(hunt: Hunt, undecided: boolean): (b: { ats: string, board: string }) => boolean {
+  if (!undecided) return () => true
+  const at = (hunt.db.prepare('select s.url, s.posting_key from seen s').all() as { url: string | null, posting_key: string }[]), left = new Set(openPostings(hunt).map(o => o.posting_key)), from = at.filter(x => left.has(x.posting_key) && !x.posting_key.startsWith(SEARCHED)).map(x => (x.url === null ? null : postingOf(x.url)))
+  if (from.some(p => p === null)) return () => true
+  const on = new Set(from.map(p => `${p!.ats}/${p!.board}`.toLowerCase()))
+  return b => on.has(`${b.ats}/${b.board}`.toLowerCase())
+}
 export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, again?: boolean, undecided?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
-  const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
-  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
+  const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).filter(holding(hunt, q.undecided ?? false)).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
+  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, found: [], still: [], waiting: 0, ready: [], later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], titles = (q.undecided ? null : q.titles) ?? hunt.rules().titles, only = q.undecided ? q.titles ?? null : null
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const visa = hunt.rules().needs_sponsor, willing = (l: Listing): boolean => visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'yes'
@@ -341,7 +373,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     }
   }
   const wanted = asks(hunt.rules(), titles, broadPlace), within = q.since ? Math.max(1, Math.round((hunt.now().getTime() - Date.parse(q.since)) / 86_400_000)) : OLD_AFTER
-  const everyone = wanted.length ? lookedFor(get, wanted, within, !q.since, stop, q.reuse ?? false) : null
+  const everyone = wanted.length && (!q.undecided || openPostings(hunt).some(o => o.posting_key.startsWith(SEARCHED))) ? lookedFor(get, wanted, within, !q.since, stop, q.reuse ?? false) : null
   await each(oldest, 8, async (b) => {
     if (Date.now() >= stop || told.has(b.ats)) { out.unread++; return }
     const stamp = hunt.now().toISOString()
@@ -414,6 +446,11 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     out.held = [...held].map(([company, jobs]) => ({ company, jobs })).sort((a, b) => b.jobs - a.jobs)
   }
   if (only) out.still = out.still.filter(l => titleAt(l.role, only) >= 0)
+  if (q.undecided) {
+    const forms = await formsOf(hunt, out.still, get), none = (l: Listing): boolean => l.form !== undefined && !l.form.theirs && l.form.need.length === 0
+    out.still = out.still.filter((l) => { const f = forms.get(l.key); if (f === 'closed') settle.run(l.no); else if (f) l.form = f; return f !== 'closed' })
+    out.ready = out.still.filter(none).map(l => l.no)
+  }
   const room = q.undecided ? 0 : q.titles ? q.limit : Math.max(Math.ceil(q.limit / 2), q.limit - out.still.length), bring = ranked.slice(0, room), undecidedAll = out.still.length
   out.still = out.still.slice(0, q.limit - bring.length); out.waiting = undecidedAll - out.still.length
   for (const { l, broader: wider } of bring) {
@@ -458,6 +495,7 @@ export async function readForm(p: Posting | string, get: Fetch = fetch): Promise
     if (d === null) return { open: false }
     const ask = [...(d.questions ?? []), ...(d.location_questions ?? [])]
     const questions = ask.map((q: any): FormQuestion => ({ question: plain(q.label ?? ''), note: under(q.description), required: q.required === true, kind: String(q.fields?.[0]?.type ?? 'text').replace(/^(input_|multi_value_)/, '').replace(/_/g, ' '), choices: (q.fields?.[0]?.values ?? []).map((v: any) => String(v.label)) })).concat(consents(d))
+    if (d.education === 'education_required') questions.push({ question: 'School', note: 'In a part of its own called Education', required: true, kind: 'a list of schools', choices: [] })
     return { open: true, title: d.title, questions, limits: limitsIn(plain(d.content ?? '')), ai: aiRules([plain(d.content ?? ''), ...ask.map((q: any) => `${plain(q.label ?? '')}\n${plain(q.description ?? '')}`)].join('\n')) }
   }
   if (p.ats === 'ashby') {
