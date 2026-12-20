@@ -38,18 +38,25 @@ const KNOWN: Known[] = [
   { site: 'Rigzone', url: 'https://www.rigzone.com/oil/jobs/', why: 'oil and gas', work: /\b(oil|gas) (field|rig|well)\b|\boilfield\b|\bpetroleum\b|\bdrilling\b|\broustabout\b|\bpipeline\b/ },
   { site: 'eFinancialCareers', url: 'https://www.efinancialcareers.com/', why: 'banking and finance', work: /\bfinancial analyst\b|\binvestment\b|\bportfolio manager\b|\btrader\b|\bunderwriter\b|\bquant(itative)?\b|\brisk (analyst|manager)\b|\bequity research\b/ },
 ]
-const WEEK = 7, KEY = 'corners', IN_A_TITLE = 5
+const WEEK = 7, KEY = 'corners', NOT_FOR_THEM = 'corners_off', IN_A_TITLE = 5
+const off = (hunt: Hunt): string[] => JSON.parse(hunt.setting(NOT_FOR_THEM) ?? '[]') as string[]
 const stored = (hunt: Hunt): Record<string, string> => JSON.parse(hunt.setting(KEY) ?? '{}') as Record<string, string>
 
 export function corners(hunt: Hunt): Corner[] {
-  const rules = hunt.rules(), here = landOf(rules) === US, titles = rules.titles.map(fold), resume = fold(hunt.resume()?.text ?? ''), marked = stored(hunt)
+  const rules = hunt.rules(), here = landOf(rules) === US, titles = rules.titles.map(fold), resume = fold(hunt.resume()?.text ?? ''), marked = stored(hunt), no = new Set(off(hunt))
   const found = new Map((hunt.db.prepare('select source, max(added_at) as at from jobs where source is not null group by source').all() as { source: string, at: string }[]).map(r => [fold(r.source), r.at]))
   const said = (k: Known): number => { const inTitles = titles.filter(t => t.search('skill' in k ? k.skill : k.work) >= 0).length * IN_A_TITLE; return 'skill' in k ? inTitles + (resume.match(k.skill)?.length ?? 0) : inTitles }
-  return KNOWN.filter(k => here || !k.us).map(k => ({ k, n: said(k), opened_at: [marked[k.site], found.get(fold(k.site))].filter(x => x !== undefined).sort().at(-1) ?? null }))
+  return KNOWN.filter(k => (here || !k.us) && !no.has(k.site)).map(k => ({ k, n: said(k), opened_at: [marked[k.site], found.get(fold(k.site))].filter(x => x !== undefined).sort().at(-1) ?? null }))
     .filter(x => x.n > 0).sort((a, b) => (a.opened_at ?? '').localeCompare(b.opened_at ?? '') || b.n - a.n)
     .map(({ k, opened_at }) => ({ site: k.site, url: k.url, why: k.why, opened_at }))
 }
 export const cornersDue = (hunt: Hunt): Corner[] => { const before = new Date(hunt.now().getTime() - WEEK * 86_400_000).toISOString(); return corners(hunt).filter(c => c.opened_at === null || c.opened_at < before) }
+export function keepCorner(hunt: Hunt, site: string, keep: boolean): string | null {
+  const k = KNOWN.find(x => fold(x.site) === fold(site))
+  if (!k) return null
+  hunt.set(NOT_FOR_THEM, JSON.stringify([...off(hunt).filter(s => s !== k.site), ...(keep ? [] : [k.site])]))
+  return k.site
+}
 export function openedCorner(hunt: Hunt, site: string): string | null {
   const k = KNOWN.find(x => fold(x.site) === fold(site))
   if (!k) return null

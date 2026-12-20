@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claimDue, claimWeek, contacts, contactsText, easiest, pickFor } from '../src/contacts.ts'
+import { claimDue, claimOpen, claimWeek, contacts, contactsText, easiest, pickFor } from '../src/contacts.ts'
 import { contactsCsv } from '../src/import.ts'
 import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
@@ -77,6 +77,7 @@ test('nothing about a claim shows until they say they are claiming, and then fro
   assert.equal(claimDue(hunt), null); assert.doesNotMatch(await today({}), /UNEMPLOYMENT/)
   clock.now = '2026-03-15T18:00:00.000Z'
   assert.equal(claimDue(hunt)?.from, '2026-03-08')
+  assert.deepEqual(claimOpen(hunt), { from: '2026-03-08', to: '2026-03-14' })
 })
 
 test('a week with nothing in it is never filled in', () => {

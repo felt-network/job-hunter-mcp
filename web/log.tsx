@@ -58,8 +58,6 @@ export function WorkLog({ s, from }: { s: State, from: string | null }) {
   )
 }
 
-export function ClaimCard() {
-  const { data: d } = useData<Log>('/api/contacts')
-  if (!d?.due) return null
-  return <div class="ask claim"><h2>For your unemployment claim this week</h2><p>{count(d.due.contacts, 'contact')} from {shown(d.due.from)} to {shown(d.due.to)}. <a href="#/log">Open the log</a></p></div>
+export function ClaimCard({ c }: { c: NonNullable<State['claim']> }) {
+  return <div class="ask claim"><h2>Your unemployment claim, {shown(c.from)} to {shown(c.to)}</h2><p>The employers you contacted that week are ready to copy. <a href="#/log">Open the log</a></p></div>
 }

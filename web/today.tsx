@@ -264,10 +264,11 @@ function ByHand({ s }: { s: State }) {
   return <section class="look" aria-labelledby="byhand"><h2 id="byhand">Look for yourself</h2><p class="fine">{s.searches.length > 0 ? 'Start with Companies. ' : s.corners.length > 0 && 'Small job sites for what you do. '}<a href="#/jobs?add">Add a job</a> you find {s.searches.length > 0 ? 'there' : 'on one of these'}, and your agent looks at that employer's new ones from then on.{s.searches.length > 0 && ' The others only open for people.'}</p><Sites s={s} /></section>
 }
 function Sites({ s }: { s: State }) {
-  const { run, busy, problem } = useAct()
+  const { run, busy, problem } = useAct(), [gone, setGone] = useState<string[]>([])
+  const keep = async (site: string, yes: boolean) => { if (await run('keep_corner', { site, keep: yes })) setGone(yes ? gone.filter(g => g !== site) : [...gone, site]) }
   return (
     <>
-      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.corners.map(c => <li key={c.site}><span><a href={c.url} target="_blank" rel="noreferrer">{c.site}</a><span class="mute">, for {c.why}{c.opened_at === null && '. Not opened yet'}</span></span><button class="link" disabled={busy} aria-label={`Looked at ${c.site}`} onClick={() => { void run('opened_corner', { site: c.site }) }}>Done for now</button></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem>
+      <ul class="then">{s.searches.map(q => <li key={q.title}><span>{q.title}{q.place && <span class="mute">, {q.place}</span>}</span><span class="sites">{q.links.map(l => <a href={l.url} target="_blank" rel="noreferrer" aria-label={`${q.title} on ${l.site}`}>{l.site}</a>)}</span></li>)}{s.corners.map(c => <li key={c.site}><span><a href={c.url} target="_blank" rel="noreferrer">{c.site}</a><span class="mute">, for {c.why}{c.opened_at === null && '. Not opened yet'}</span></span><span class="two"><button class="link" disabled={busy} aria-label={`Looked at ${c.site}`} onClick={() => { void run('opened_corner', { site: c.site }) }}>Done for now</button><button class="link" disabled={busy} aria-label={`${c.site} isn't for me`} onClick={() => { void keep(c.site, false) }}>Not for me</button></span></li>)}{gone.map(g => <li key={`gone ${g}`}><span class="mute">{g} is off your list.</span><button class="link" disabled={busy} aria-label={`Bring back ${g}`} onClick={() => { void keep(g, true) }}>Undo</button></li>)}{s.pages_due.slice(0, 6).map(p => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.company}</a><button class="link" disabled={busy} aria-label={`Looked at ${p.company}`} onClick={() => { void run('looked_page', { id: p.id }) }}>Done for now</button></li>)}</ul><Problem>{problem}</Problem>
     </>
   )
 }
@@ -335,15 +336,16 @@ function dueToday(s: State): Due[] {
     ...waiting.filter((w, i) => waiting.findIndex(x => x.who === w.who) === i).map(w => ({ text: `an answer to ${w.who}`, card: w.card })),
   ]
 }
+const Jump = ({ go, children }: { go: () => void, children: ComponentChildren }) => <a href="#/" onClick={(e) => { e.preventDefault(); go() }}>{children}</a>
 function Plan({ s, today, stops, onMeeting }: { s: State, today: Due[], stops: number, onMeeting: (id: number) => void }) {
   const shown = today.slice(0, 4), more = today.length - shown.length
-  if (today.length > 0) return <p class="plan">{shown.map((d, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<button class="link" onClick={() => ('meeting' in d ? onMeeting(d.meeting) : document.getElementById(d.card)?.scrollIntoView({ block: 'start' }))}>{i === 0 ? d.text.replace(/^./, c => c.toUpperCase()) : d.text}</button></>)}{more > 0 && ` and ${more} more`}.{things(s) > today.length && ' The rest can wait.'}</p>
+  if (today.length > 0) return <p class="plan">{shown.map((d, i) => <>{i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}<Jump go={() => ('meeting' in d ? onMeeting(d.meeting) : document.getElementById(d.card)?.scrollIntoView({ block: 'start' }))}>{i === 0 ? d.text.replace(/^./, c => c.toUpperCase()) : d.text}</Jump></>)}{more > 0 && ` and ${more} more`}.{things(s) > today.length && ' The rest can wait.'}</p>
   const task = s.tasks.filter(t => t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0], meet = s.meetings[0], soon = task && (!meet || task.due! < meet.starts) ? `${taskFor(task).replace(`, for ${task.job.company}`, ` for ${task.job.company}`)}, due ${lower(dayWord(task.due!, s.now))} at ${clock(task.due!)}` : meet ? `${meet.title}, ${lower(dayWord(meet.starts, s.now))} at ${clock(meet.starts)}` : null
   const others = things(s) - Number(!!task && !!soon?.startsWith(small(task.what)))
   if (!soon && others === 0) return null
-  if (stops > 0) return <p class="plan">It needs <button class="link" onClick={() => document.getElementById('stopped')?.scrollIntoView({ block: 'start' })}>{stops === 1 ? 'one answer' : `${stops} answers`} from you</button> before anything else goes out.{soon && <> Next: <b>{soon}</b>.</>}</p>
+  if (stops > 0) return <p class="plan">It needs <Jump go={() => document.getElementById('stopped')?.scrollIntoView({ block: 'start' })}>{stops === 1 ? 'one answer' : `${stops} answers`} from you</Jump> before anything else goes out.{soon && <> Next: <b>{soon}</b>.</>}</p>
   const top = held(s) > 1 ? topAsk(s) : undefined
-  return <p class="plan">{held(s) > 1 && 'Nothing is due today. '}{soon && <>Next: <b>{soon}</b>. </>}{top ? <>If you only do one thing now, <button class="link" onClick={() => document.getElementById(`ask${top.id}`)?.scrollIntoView({ block: 'center' })}>answer the question that settles {top.jobs.length} jobs</button>.</> : others > 0 && `${count(others, soon ? 'other thing' : 'thing')} below, for when you have a few minutes.`}</p>
+  return <p class="plan">{held(s) > 1 && 'Nothing is due today. '}{soon && <>Next: <b>{soon}</b>. </>}{top ? <>If you only do one thing now, <Jump go={() => document.getElementById(`ask${top.id}`)?.scrollIntoView({ block: 'center' })}>answer the question that settles {top.jobs.length} jobs</Jump>.</> : others > 0 && `${count(others, soon ? 'other thing' : 'thing')} below, for when you have a few minutes.`}</p>
 }
 
 const AT_ONCE = 4
@@ -422,7 +424,7 @@ function Day({ s: all }: { s: State }) {
       {!empty && !early && !took && !oneText && (answerBy ? <p class="plan">{answerBy.company} wants your answer by <b>{byDay(offerOf(answerBy).answer_by!, s.now)}</b>.</p> : s.offered.length === 0 && <Plan s={s} today={today} stops={stops.length} onMeeting={setOpen} />)}
       {!took && <News s={s} />}
       {!took && <TakenOff s={s} />}
-      {s.rules.claiming && !took && <ClaimCard />}
+      {s.claim && !took && <ClaimCard c={s.claim} />}
       {s.mended && <Mended s={s} />}
       {passed.some(x => !s.hand.some(h => h.id === x.j.id)) && <ul class="just">{passed.filter(x => !s.hand.some(h => h.id === x.j.id)).map(x => <Passed key={`p${x.j.id}`} j={x.j} how={x.how} onUndo={() => setPassed(passed.filter(y => y.j.id !== x.j.id))} />)}</ul>}
       {empty ? <FirstRun s={s} /> : (
@@ -430,7 +432,7 @@ function Day({ s: all }: { s: State }) {
           <div class={`split${main ? '' : ' calm'}${took || s.offered.length > 0 ? ' won' : ''}`}>
             {main && <div class="asks">{(took || s.offered.length > 0 || stopped || bare || noResume || cards(s) > 0 || done.length + settled.length > 0) && <ul>{took && <Took s={all} />}{!took && s.offered.map(j => <OfferCard key={`of${j.id}`} j={j} s={s} />)}{stopped && !took && <Stopped s={all} onDone={answered} />}{crowded ? short : <>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{s.next_resume && <NewResume n={s.next_resume} />}{wide.map(group)}{quick.length > 0 && <li class="ask quicks" key="quick"><h2>Quick ones</h2><ul>{quick.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></li>}{first.filter(g => !timed(g) && !due(g) && !wide.includes(g)).map(group)}{s.hand.length > 0 && <li class="ask quicks" key="hand">{!(s.hand.length === 1 && s.hand[0]!.by_text) && <h2>{s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`}</h2>}<ul>{s.hand.slice(0, s.hand.length > 4 ? 3 : 4).map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} s={s} onSettled={settle} /></li>)}</ul>{s.hand.length > 4 && <details class="rest"><summary>The other {s.hand.length - 3}</summary><ul>{s.hand.slice(3).map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} s={s} onSettled={settle} /></li>)}</ul></details>}</li>}{panel('Worth a minute each', folded.filter(a => !writing(a)))}{s.unsettled.length > 0 && <Unsettled s={s} />}{s.unsure.length > 0 && <GotRight s={s} />}{done.filter(d => !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{noResume && <NoResume />}{bare && <FindSome s={s} />}{later.length > 0 && taps && <li class="words" key="words"><h2>When you have a few minutes to write</h2></li>}{later.map(group)}{panel('When you have a few minutes to write', folded.filter(writing))}</>}</ul>}<ToDecide s={s} /></div>}
             {!(early || dayOne) && <aside>
-              {(next || !bare) && <section class="side-next" aria-labelledby="next">
+              {(next || !bare) && <section class={`side-next${next && dateKey(next.starts) === dateKey(s.now) ? ' now' : ''}`} aria-labelledby="next">
                 <h2 id="next">Next up</h2>
                 {next
                   ? <div class="next"><p class="when">{dayWord(next.starts, s.now)}, <b>{atTime(next)}</b></p><h3><button class="link" onClick={() => setOpen(next.id)}>{next.title}</button></h3>{next.with_whom && <p>{next.with_whom}</p>}<Doubt m={next} />

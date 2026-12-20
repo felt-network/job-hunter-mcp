@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { corners, cornersDue, openedCorner } from '../src/corners.ts'
+import { corners, cornersDue, keepCorner, openedCorner } from '../src/corners.ts'
 import { todayText } from '../src/tools.ts'
+import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
 
 const names = (hunt: Parameters<typeof corners>[0]) => corners(hunt).map(c => c.site)
@@ -45,4 +46,14 @@ test('the agent is told which were never opened, and who may open them', () => {
   const said = todayText({ hunt, sync: { status: () => ({ kind: 'none', read_only: [] }) } as never, who: 'agent', dashboard: () => null })
   assert.match(said, /JOB SITES FOR WHAT THEY DO[^]*Rails Job Board, for Ruby on Rails: https:\/\/jobs\.rubyonrails\.org\/ NEVER OPENED/)
   assert.match(said, /asks whether you're human, leave it to them/)
+})
+test('a site they say is not for them stays away, and Undo brings it back', async () => {
+  const { hunt, clock } = aHunt(), scan = await callerOf(hunt, 'scan_boards')
+  hunt.saveResume('Sam Lee. Elixir for six years. Languages: Elixir, TypeScript, Python, SQL. Built billing and scheduling for clinics.', 'the person')
+  assert.deepEqual(names(hunt), ['Elixir Jobs', 'Python Job Board'])
+  assert.match(await scan({ remove: ['python job board'] }), /Python Job Board won't come up again/)
+  clock.now = '2026-04-20T16:00:00.000Z'
+  assert.deepEqual(names(hunt), ['Elixir Jobs'])
+  assert.equal(keepCorner(hunt, 'Python Job Board', true), 'Python Job Board'); assert.equal(keepCorner(hunt, 'Nowhere Jobs', false), null)
+  assert.deepEqual(names(hunt), ['Elixir Jobs', 'Python Job Board'])
 })

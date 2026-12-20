@@ -10,12 +10,13 @@ export function claimWeek(c: NonNullable<Rules['claiming']>, today: string): Wee
   return to === today && DAY_KEYS[weekday(today)] === c.files_on ? { from: start, to } : { from: addDays(start, -7), to: addDays(start, -1) }
 }
 export const CLAIM_FILED = 'claim_filed'
-export function claimDue(hunt: Hunt): Week & { contacts: number } | null {
+export function claimOpen(hunt: Hunt): Week | null {
   const c = hunt.rules().claiming, today = hunt.today()
   if (!c) return null
   const w = claimWeek(c, today), opens = addDays(w.to, (DAY_KEYS.indexOf(c.files_on) - weekday(w.to) + 7) % 7), filed = hunt.setting(CLAIM_FILED)
-  return today < opens || (filed !== null && filed >= w.to) ? null : { ...w, contacts: contacts(hunt, w.from, w.to).length }
+  return today < opens || (filed !== null && filed >= w.to) ? null : w
 }
+export function claimDue(hunt: Hunt): Week & { contacts: number } | null { const w = claimOpen(hunt); return w && { ...w, contacts: contacts(hunt, w.from, w.to).length } }
 export function claimFiled(hunt: Hunt, to: string): void {
   const c = hunt.rules().claiming
   if (!c) throw new Refusal('Nobody has said they\'re collecting unemployment.')
