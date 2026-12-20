@@ -40,7 +40,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test --timeout 60000",
     "test:node": "node --disable-warning=ExperimentalWarning --test --test-timeout=90000 \"test/*.test.ts\"",
-    "check": "bun run typecheck && bun run build && bun run test",
+    "check": "bun run typecheck && bun run build && bun scripts/site.mjs && bun run test",
     "desktop": "bun run build && bun scripts/desktop.mjs && bunx @anthropic-ai/mcpb@2.1.2 pack desktop job-hunter.mcpb",
     "prepack": "bun run build"
   },
