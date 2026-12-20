@@ -24,6 +24,17 @@ test('someone who could pick a time any moment counts, because the call may come
   assert.match(await book({ job_id, prep: NOTES }), NOTHING); assert.match(await today(), /SAY OUT LOUD[^]*Acme, who could pick a time any moment/)
   assert.doesNotMatch(await book({ job_id, prep: CARDS }), NOTHING); assert.doesNotMatch(await today(), NOTHING)
 })
+test('a company nobody has heard from gets its notes kept and no more work, until someone there writes', async () => {
+  const { hunt } = aHunt(), { book } = await tools(hunt), job_id = hunt.saveJob({ company: 'Acme', role: 'Mapper' }, 'agent').job.id, facts = 'Pay: the top of their range.'
+  hunt.log({ job_id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }); hunt.log({ job_id, kind: 'receipt', text: 'We got your application!', who: 'agent' })
+  const early = await book({ job_id, prep: facts })
+  assert.match(early, /No person at Acme has written back yet[^]*log it as a reply, and save the notes again/); assert.doesNotMatch(early, /OPENER|SAY OUT LOUD/)
+  hunt.log({ job_id, kind: 'reply', text: 'Can we talk this week?', who: 'agent' })
+  const now = await book({ job_id, prep: facts })
+  assert.match(now, /NO OPENER/); assert.match(now, NOTHING); assert.doesNotMatch(now, /enough for now/)
+  hunt.log({ job_id, kind: 'rejected', text: 'We went another way.', who: 'agent' })
+  assert.doesNotMatch(await book({ job_id, prep: facts }), /written back yet|OPENER|SAY OUT LOUD/)
+})
 test('a written test has nothing to say out loud, so nobody asks for practice', async () => {
   const { hunt } = aHunt(), { book, today } = await tools(hunt), job_id = hunt.saveJob({ company: 'Acme', role: 'Mapper' }, 'agent').job.id
   assert.doesNotMatch(await book({ job_id, title: 'Acme, coding test', starts: '2026-03-05T15:00', kind: 'assessment', link: 'https://example.com/t', said: 'yes', prep: NOTES }), NOTHING)

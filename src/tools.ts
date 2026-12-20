@@ -600,7 +600,12 @@ const unkept = (prep: string): string => {
     if (a.id === undefined && a.job_id !== undefined && !a.title && !a.starts) {
       const j = hunt.job(a.job_id), next = hunt.jobMeetings(j.id).find(m => m.state === 'booked' && m.ends > hunt.now().toISOString())
       if (next) throw new Refusal(`${meetingLine(next, zone())} is booked there, so the notes go on it.`, `Call book with id ${next.id}.`)
-      if (a.prep) { hunt.noteJob(j.id, a.prep, who); return `Saved with the job. They can read them now, and they go on the meeting by themselves when you book one.${coldLine(j.id, null, a.prep)}${nothingToSay(a.prep)}${unkept(a.prep)}` }
+      if (a.prep) {
+        hunt.noteJob(j.id, a.prep, who)
+        const callMayCome = ['talking', 'interviewing', 'offer'].includes(j.stage) || hunt.holds().some(h => h.job_id === j.id)
+        const unheard = ['saved', 'applied'].includes(j.stage) ? ` No person at ${j.company} has written back yet, and an automatic "we got it" email doesn't count, so this is enough for now. When a person writes, log it as a reply, and save the notes again.` : ''
+        return `Saved with the job. The person can read them now, and the notes go on the meeting by themselves when you book one.${callMayCome ? `${coldLine(j.id, null, a.prep)}${nothingToSay(a.prep)}` : unheard}${unkept(a.prep)}`
+      }
       return notesFrom({ id: -1, job_id: j.id, prep: j.notes, own: j.own, with_whom: hunt.holds().find(h => h.job_id === j.id)?.person ?? null, line: `#${j.id} ${j.company}, ${j.role}, BEFORE ANYTHING IS BOOKED,`, save: `job_id ${j.id}` })
     }
     if (a.id === undefined) {
@@ -753,4 +758,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.132.0'
+export const VERSION = '0.133.0'
