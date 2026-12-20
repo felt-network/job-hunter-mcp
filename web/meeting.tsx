@@ -2,7 +2,7 @@ import { googleLink } from '../src/calendar/link.ts'
 import { goThere, leaveBy, placeOf } from '../src/text.ts'
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
-import { clock, count, dayWord, type Job, localInput, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
+import { clock, count, dayWord, type Job, localInput, lower, type Meeting, shortDay, type State, useAct, useData, weekdayName } from './lib.ts'
 import { Match, needsOf, Told } from './match.tsx'
 import { type Bit, type Block, readNotes } from '../src/notes.ts'
 import { Area, Copy, Field, filled, formData, Pick, Problem, Sheet } from './ui.tsx'
@@ -32,9 +32,9 @@ export function Prep({ text }: { text: string }) {
   return <div class="prep"><Blocks of={first} />{practice.length > 0 && <section class="cards"><h4>Practice out loud</h4><p class="fine">{count(practice.length, 'question')}, about {practice.length * 2} minutes. Answer each one out loud, then open it and compare.</p>{practice.map(c => <details key={c.ask}><summary>{c.ask}</summary><Blocks of={c.answer} /></details>)}</section>}{more.length > 0 && <details><summary>More, if you have time</summary><Blocks of={more} /></details>}</div>
 }
 
-export function Notes({ id, act, text }: { id: number, act: 'note_task' | 'note_job' | 'change_meeting', text: string | null }) {
+export function Notes({ id, act, text, quiet = false }: { id: number, act: 'note_task' | 'note_job' | 'change_meeting', text: string | null, quiet?: boolean }) {
   const { run, busy, problem } = useAct(), [writing, setWriting] = useState(false)
-  if (!writing) return <div class="notes">{text ? <Prep text={text} /> : <p class="mute">No notes for this one yet.</p>}<p class="fine"><button class="link" onClick={() => setWriting(true)}>Write in these notes</button></p></div>
+  if (!writing) return <div class="notes">{text ? <Prep text={text} /> : !quiet && <p class="mute">No notes for this one yet.</p>}<p class="fine"><button class="link" onClick={() => setWriting(true)}>Write in these notes</button></p></div>
   return (
     <form class="notes" onSubmit={(e) => { void run(act, { id, prep: formData(e).prep ?? '' }).then((r) => { if (r) setWriting(false) }) }}>
       <Area label="Your notes" name="prep" defaultValue={text ?? ''} rows={Math.min(24, Math.max(8, (text ?? '').split('\n').length + 2))} hint="Your agent can't take out what you write here." />
@@ -114,7 +114,7 @@ export function NewMeeting({ onClose, job, kept }: { onClose: () => void, job?: 
 export const anyTime = (of: Kept[], now: string): [Kept[], string][] => {
   const by = new Map<string, Kept[]>()
   for (const h of of) { const k = `${clock(h.starts)} to ${clock(h.ends)}`; by.set(k, [...by.get(k) ?? [], h]) }
-  return [...by].map(([hours, l]) => { const days = l.map(h => dayWord(h.starts, now)); return [l, `any time ${days.length > 1 ? `${days.slice(0, -1).join(', ')} or ${days.at(-1)}` : days[0]}, ${hours}`] })
+  return [...by].map(([hours, l]) => { const days = l.map(h => lower(dayWord(h.starts, now))); return [l, `any time ${days.length > 1 ? `${days.slice(0, -1).join(', ')} or ${days.at(-1)}` : days[0]}, ${hours}`] })
 }
 export function KeptFree({ of, onClose }: { of: Kept[], onClose: () => void }) {
   const { run, busy, problem } = useAct(), [picked, setPicked] = useState(false), h = of[0]!, loose = h.loose === 1

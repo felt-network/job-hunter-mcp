@@ -42,7 +42,7 @@ export function Calendar({ s }: { s: State }) {
           {shown.map(d => (
             <section class={`day${d === today ? ' now' : ''}${d < today && !all.some(x => on(x, d)) && dues(d).length === 0 ? ' gone' : ''}`} aria-label={monthDay(wallToUtc(d, '12:00', zone))}>
               <h2>{NAMES[weekday(d)]} <b>{Number(d.slice(8))}</b>{r.hours[DAY_KEYS[weekday(d)]!] && d >= today && <button class="link off-toggle" disabled={busy} aria-pressed={r.days_off.includes(d)} onClick={() => { void run('rules', { days_off: r.days_off.includes(d) ? r.days_off.filter(x => x !== d) : [...r.days_off, d].sort() }) }}>{r.days_off.includes(d) ? 'Off. Undo' : 'Take off'}</button>}</h2>
-              <div class="tops">{dues(d).map(t => <a class="due" href={`#/jobs/${t.job.id}`} title={t.what}><b>{t.job.company}</b> due {clock(t.due!)}</a>)}{data.busy.filter(b => b.all_day && on(b, d)).map(b => <p class="allday">{b.title}</p>)}</div>
+              <div class="tops">{dues(d).map(t => <a class="due" href={`#/?task=${t.id}`} title={t.what}><b>{t.job.company}</b> due {clock(t.due!)}</a>)}{data.busy.filter(b => b.all_day && on(b, d)).map(b => <p class="allday">{b.title}</p>)}</div>
               <div class="lane" style={{ backgroundSize: `100% ${PX}px` }}>
                 {(() => { const open = stretches(hoursOn(r, d)); return [...open, null].map((h, i) => { const at = i === 0 ? 0 : top(hours(open[i - 1]!.until)); return <i class="off" style={{ top: `${at}px`, ...(h ? { height: `${top(hours(h.from)) - at}px` } : { bottom: 0 }) }} /> }) })()}
                 {d === today && (() => { const n = hours(localTime(new Date(s.now), zone)); return n > first && n < last ? <i class="line-now" style={{ top: `${top(n)}px` }} /> : null })()}

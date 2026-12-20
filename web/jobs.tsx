@@ -185,7 +185,7 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
   const { data, error } = useData<{ job: Job, catches: string[], events: HuntEvent[], meetings: Meeting[], others: Job[] }>(`/api/jobs/${id}`), [mode, setMode] = useState<'read' | 'log' | 'book'>('read'), [kind, setKind] = useState('note'), [sure, setSure] = useState<number | null>(null), [done, setDone] = useState<Done[]>([]), { run, busy, problem } = useAct()
   if (error) return <Sheet title="Not found" onClose={onClose}><Problem>{error}</Problem></Sheet>
   if (!data || data.job.id !== id) return null
-  const { job: j, events, others } = data, now = s.now, open = s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id))
+  const { job: j, events, others } = data, now = s.now, open = s.asks.filter(a => a.kind === 'question' && a.jobs.some(x => x.id === id)), tasks = s.tasks.filter(t => t.job.id === id && t.notes)
   if (mode === 'book') return <NewMeeting job={j} onClose={() => setMode('read')} />
   const talks = j.notes !== null || ((j.stage === 'talking' || j.stage === 'interviewing') && !data.meetings.some(m => m.state === 'booked' && m.ends > now)), facts = [payFor(j, s.rules), j.place, j.source && `found on ${j.source}`].filter(Boolean).join(', ')
   return (
@@ -195,7 +195,8 @@ export function JobSheet({ id, s, onClose, onOther }: { id: number, s: State, on
       {open.length + done.length > 0 && <ul class="waiting">{done.filter(d => !open.some(a => a.id === d.id)).map(d => <Answered key={d.id} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)}{open.map(a => <AskCard key={a.id} a={a} now={now} here onDone={d => setDone([...done.filter(x => x.id !== d.id), d])} />)}</ul>}
       {j.hand_over && j.stage === 'saved' && <Hand j={j} wait={s.stopped.length > 0} file={s.has_resume} s={s} />}
       {j.stage === 'offer' && <ul class="waiting"><OfferCard j={j} s={s} here /></ul>}
-      {talks && j.stage !== 'offer' && j.stage !== 'accepted' && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} /></section>}
+      {tasks.map(t => <section class="talks" key={`t${t.id}`}><h3>Your notes for: {t.what}</h3><Notes id={t.id} act="note_task" text={t.notes} /><div class="row">{t.link && /^https?:/.test(t.link) && <a class="button ink" href={t.link} target="_blank" rel="noreferrer">Open it</a>}<a class="button plain" href={`#/?task=${t.id}`}>See it on Today</a></div></section>)}
+      {talks && j.stage !== 'offer' && j.stage !== 'accepted' && <section class="talks"><h3>Your notes for talking to them</h3><Notes id={id} act="note_job" text={j.notes} quiet={tasks.length > 0} /></section>}
       <Verdict j={j} />
       {j.stage === 'saved' && j.fit === null && events.some(e => e.kind === 'saved' && e.who === 'you') && <p class="fine" role="status">{s.listening ? 'Your agent has this one to read. How well it fits shows here once it has.' : 'Your agent reads this one when you next talk to it, and says how well it fits.'}</p>}
       <Visa j={j} s={s} />
