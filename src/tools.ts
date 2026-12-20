@@ -10,7 +10,7 @@ import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
 import { changed, isWaiting, lookAgain, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted, unseen } from './posted.ts'
-import { appliedAt, othersAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
+import { appliedAt, othersAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, PLACES_NAMED, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
@@ -79,7 +79,15 @@ const answerLine = (a: Answer, zone: string, show: boolean): string => `answer #
 
 const inShort = (text: string): string[] => { const asks = asksFor(text).slice(0, 8), rules = catches(text).filter(c => !asks.some(a => a.includes(c.slice(0, 60)))); return [...asks.map(a => `  - ${clip(a, 150)}`), ...rules.map(c => `  > ${c}`)] }
 const formLine = (f: Listing['form']): string[] => (!f ? [] : [`  + THEIR FORM: ${f.theirs ? 'the person has to finish and send this one themselves' : f.need.length === 0 ? 'every required question has an answer saved (whether the job fits is still yours to judge)' : `${f.need.length} required ${f.need.length === 1 ? 'question has' : 'questions have'} no answer yet: ${f.need.slice(0, 3).map(q => `"${clip(q, 110)}"`).join(' ')}${f.need.length > 3 ? ` and ${f.need.length - 3} more` : ''}`}`])
-const listing = (l: Listing & { no?: number, known?: string | null }, hunt: Hunt, full: boolean): string => [`${l.no ? `[p${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : l.aged ? 'POSTED MORE THAN TWO MONTHS AGO' : null].filter(Boolean).join(' · '), hunt.sentThere(l.company) && `  = ALREADY SENT TO THEM: ${hunt.sentThere(l.company)}`, ...(l.says?.length ? [`  + SAYS: ${l.says.join('; ')}`, ...(l.unnamed ? ['  + A TITLE THEY HAVEN\'T NAMED'] : [])] : []), ...formLine(l.form), ...(l.lacks?.length ? [`  ! NOT ON THEIR RESUME: ${l.lacks.join('; ')}`] : []), ...visaLine(l.text, hunt), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
+const alsoAt = (l: Listing): string[] => {
+  const all = l.also ?? [], named = all.slice(0, PLACES_NAMED), more = all.length - named.length
+  if (all.length === 0) return []
+  const first = l.remote
+    ? '  = THE SAME REMOTE JOB, word for word, is also posted for the places below. It\'s one job, so apply once, through the posting for the place they live, with its own link. If none is where they live, it may only take people in these places: check the posting before you save it.'
+    : '  = THE SAME JOB, word for word, is also posted for the places below. Judge it for each place they could work. If one fits, save that one, with its own link and place, and apply once: it\'s one job. Pass only if neither the place above nor any of these fits, and give a reason that holds for all of them.'
+  return [`${first} A pass settles every place named here.${more ? ` ${more} more ${more === 1 ? 'place' : 'places'} will be shown in a later scan, but only if you pass on all of these. If you save one, those won't come back.` : ''}`, ...named.map(a => `    ${a.place}: ${a.url}`)]
+}
+const listing = (l: Listing & { no?: number, known?: string | null }, hunt: Hunt, full: boolean): string => [`${l.no ? `[p${l.no}] ` : ''}${l.company}, ${l.role}${l.known ? ` (${l.known})` : ''}`, l.url, [l.place, l.remote ? 'remote' : null, l.pay ? pay({ pay_min: l.pay.min, pay_max: l.pay.max, pay_currency: l.pay.currency, pay_per: l.pay.per }) : 'no pay given', l.posted ? `posted ${l.posted.slice(0, 10)}` : l.aged ? 'POSTED MORE THAN TWO MONTHS AGO' : null].filter(Boolean).join(' · '), ...alsoAt(l), hunt.sentThere(l.company) && `  = ALREADY SENT TO THEM: ${hunt.sentThere(l.company)}`, ...(l.says?.length ? [`  + SAYS: ${l.says.join('; ')}`, ...(l.unnamed ? ['  + A TITLE THEY HAVEN\'T NAMED'] : [])] : []), ...formLine(l.form), ...(l.lacks?.length ? [`  ! NOT ON THEIR RESUME: ${l.lacks.join('; ')}`] : []), ...visaLine(l.text, hunt), ...(l.text && !full ? inShort(l.text) : []), full && l.text ? theirs(l.text) : null].filter(Boolean).join('\n')
 const WHICH = z.union([z.number().int(), z.string().regex(/^(p\d+|https?:\/\/\S+)$/, 'A posting is p and its number, like p12, or a link')]), asPosting = (w: number | string): number | string => (typeof w === 'string' && /^p\d+$/.test(w) ? Number(w.slice(1)) : w)
 const visaLine = (text: string | null, hunt: Hunt): string[] => { const need = hunt.rules().needs_sponsor, w = need && text ? sponsors(text, need) : null; return w ? [`  ${w.says === 'no' ? 'WON\'T SPONSOR A VISA, so pass' : w.says === 'yes' ? 'SPONSORS VISAS' : 'MAY SPONSOR A VISA'}: "${clip(w.line, 260)}"`] : [] }
 const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
@@ -769,4 +777,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.138.0'
+export const VERSION = '0.139.0'

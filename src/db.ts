@@ -130,6 +130,9 @@ alter table jobs add column by_text text;
 `, `
 alter table asks add column first text;
 alter table asks add column first_by text;
+`, `
+alter table seen add column same text;
+alter table seen add column spots text;
 `]
 
 export type Db = DatabaseSync
