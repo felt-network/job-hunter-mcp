@@ -210,19 +210,20 @@ function onePay(words: string): Pay | null {
 const AI = String.raw`(?:AI|A\.I\.|LLMs?|ChatGPT|Claude|Copilot|GPT|generative AI|artificial intelligence|language models?)`
 const any = (...parts: string[]) => new RegExp(parts.join('|'), 'i')
 const THEIR_AI = any(
-  String.raw`\b(?:don.?t|do not|please avoid|avoid|refrain from|not to|never|no) (?:the )?(?:use|using|usage|help|assistance|aid|rely|relying|permit|allow|accept)\b[^.]{0,30}\b${AI}\b`,
+  String.raw`\b(?:don.?t|do not|does not|doesn.?t|will not|won.?t|must not|may not|please avoid|avoid|refrain from|not to|never|no) (?:the )?(?:use|using|usage|help|assistance|aid|rely|relying|permit|allow|accept)\b[^.]{0,30}\b${AI}\b`,
   String.raw`\bwithout (?:any |the )?(?:use of |using |help of |help from )?${AI}\b(?! it\b)`,
   String.raw`\b${AI}\b[^.]{0,60}(?:not (?:be )?(?:allowed|permitted|accepted)|prohibited|not previously|disqualif|will be rejected)`,
   String.raw`\b(?:undisclosed|unapproved|unauthori[sz]ed) use of ${AI}\b`,
   String.raw`\b${AI}[- ](?:generated|written|assisted)\b[^.]{0,30}\b(?:applications?|cover letters?|r[eé]sum[eé]s?|answers?|responses?|submissions?)\b[^.]{0,50}\b(?:not|reject\w*|disqualif\w*|discard\w*|discourag\w*|ignored|tell|spot)\b`,
   String.raw`\b${AI}\b.{0,30}\bas your own\b`,
+  String.raw`\b(?:not|never|don.?t|do not)\b(?:\s+\w+){0,2}\s+(?:submit|send|use|include|provide)\b[^.]{0,20}\b${AI}[- ](?:generated|written|created|produced)\b`,
   String.raw`\b(?:policy|policies|guidance|guidelines?|guide|rules|principles)\b.{0,80}\b${AI}\b.{0,60}\b(?:(?<!AI |LLM )application|interview|candida|hiring)`,
   String.raw`\bcandidates?.{0,3} (?:use of )?${AI}\b.{0,20}\b(?:guide|guidelines|guidance|policy|usage|use)\b`,
   String.raw`\b(?:encouraged|welcome|free|allowed|permitted|fine|ok|okay) to use\b.{0,20}\b${AI}\b.{0,60}\b(?:assessment|application|interview|take-?home|challenge|exercise|test|project)`,
 )
-const OWN_WORDS = /\byour own (voice|words)\b|\b(hear|want) your (own )?(voice|words)\b|\bwrite (it|this|these|them|your (answers?|responses?)) (all )?yourself\b|\b(complet|fill|submit|apply)\w*\b.{0,40}\bon (someone|somebody|another person).{0,12}\bbehalf\b/i, TO_AGENTS = new RegExp(String.raw`\bif you(?: are|'re|’re) (?:an? )?(?:${AI}|bot|automated)`, 'i'), ADDRESSED = new RegExp(String.raw`^\W*(?:note to |attention,? |dear )?(?:${AI})[- ]?(?:agents?|assistants?|bots?)\b[^:]{0,30}:\s*(?:please\s+)?(?:include|mention|add|use|put|write|say|insert|start|end|type|begin)\b`, 'i')
+const OWN_WORDS = /\byour own (voice|words)\b|\b(hear|want) your (own )?(voice|words)\b|\bwrite (it|this|these|them|your (answers?|responses?)) (all )?yourself\b|\bwrite your own (\w+ ){0,2}(answers?|responses?|essays?|cover letters?)\b|\b(complet|fill|submit|apply)\w*\b.{0,40}\bon (someone|somebody|another person).{0,12}\bbehalf\b/i, TO_AGENTS = new RegExp(String.raw`\bif you(?: are|'re|’re) (?:an? )?(?:${AI}|bot|automated)`, 'i'), ADDRESSED = new RegExp(String.raw`^\W*(?:note to |attention,? |dear )?(?:${AI})[- ]?(?:agents?|assistants?|bots?)\b[^:]{0,30}:\s*(?:please\s+)?(?:include|mention|add|use|put|write|say|insert|start|end|type|begin)\b`, 'i')
 const NOT_THEIRS = /\b(we|our \w+|employers?|recruiters?)\b.{0,12}\b(never|not|don.t) (use|rely)\b|\breviewed without\b|\bsearch (experience|in your)|\b(would|could) take without\b/i
-const DUTY = /^[-•*·–]\s*(?!\s|do not|don.t|please|never|no |avoid|you may not|applications?|answers?)/i, LATER = /\b(interview\w*|assessments?|sessions?|take-?home|live (coding|exercise)|exercises?|challenge)\b/i, FINE = /\b(encouraged|welcome|free|allowed|fine|ok|okay) to use\b/i, POINTER = /\b(policy|policies|guidance|guidelines?|guide|principles)\b/i
+const DUTY = /^[-•*·–]\s*(?!\s|do not|don.t|please|never|no |avoid|you may not|applications?|answers?)/i, LATER = /\b(interview\w*|assessments?|sessions?|rounds?|take-?home|live (coding|exercise)|exercises?|challenge)\b/i, FINE = /\b(encouraged|welcome|free|allowed|fine|ok|okay) to use\b/i, POINTER = /\b(policy|policies|guidance|guidelines?|guide|principles)\b/i
 
 const CATCH: RegExp[] = [
   /\b(must|needs? to|needed to|required to|requires? (you|candidates?|applicants?) to|have to|has to)\b.{0,30}\b(be )?(based|located|living|live|reside|residing|resident)\b.{0,12}\b(in|within|near|around|of)\b|\b(must|needs? to|required to|have to)\b.{0,20}\brelocate\b/i,

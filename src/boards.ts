@@ -565,6 +565,26 @@ async function workableForm(get: Fetch, at: string, about: string): Promise<Form
   const questions = fields.map((f: any): FormQuestion => ({ question: plain(f.label ?? ''), note: f.id === 'phone' ? null : under(f.helper), required: f.required === true, kind: f.type, choices: f.type === 'boolean' ? ['Yes', 'No'] : (f.options ?? []).map((o: any) => String(o.value)) }))
   return { open: true, title: post.title, questions, limits: limitsIn(text), ai: aiRules([text, ...questions.map((q: FormQuestion) => `${q.question}\n${q.note ?? ''}`)].join('\n')) }
 }
+const attr = (s: string): string => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+async function leverForm(get: Fetch, p: Posting): Promise<Form | null> {
+  await leverTurn()
+  const d = await json(get, `https://api.lever.co/v0/postings/${enc(p.board)}/${enc(p.id)}?mode=json`)
+  await leverTurn()
+  const res = await get(`https://jobs.lever.co/${enc(p.board)}/${enc(p.id)}/apply`, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': 'Mozilla/5.0 (job-hunter-mcp)' } })
+  if (d === null) return res.status === 404 || res.status === 410 ? { open: false } : null
+  const html = res.ok ? await res.text() : ''
+  if (!html.includes('application-label')) return null
+  const standard = [...(html.split('data-qa="additional-cards"')[0] ?? '').matchAll(/<div class="application-label[^"]*">([\s\S]*?)<\/div>/g)].map((m): FormQuestion => {
+    const label = plain(m[1]!).replace(/✱/g, '').trim()
+    return { question: label, required: m[1]!.includes('✱'), kind: FILE.test(label) ? 'file' : 'text', choices: [] }
+  })
+  const parsed = [...html.matchAll(/name="cards\[[^\]]+\]\[baseTemplate\]" value="([^"]*)"/g)].map((m) => { try { return JSON.parse(attr(m[1]!)) } catch { return null } })
+  if (parsed.some(c => c === null)) return null
+  const told = parsed.map((c: any) => String(c.instructions ?? '')).filter(Boolean).map(plain)
+  const cards = parsed.flatMap((c: any) => (c.fields ?? []) as any[]).map((f): FormQuestion => ({ question: plain(String(f.text ?? '')), note: f.description ? plain(String(f.description)) : null, required: f.required === true, kind: String(f.type ?? 'text').replace(/-/g, ' '), choices: (f.options ?? []).map((o: any) => String(o.text)) }))
+  const text = [d.descriptionPlain ?? '', ...(d.lists ?? []).map((l: any) => `${l.text}\n${plain(l.content ?? '')}`), d.additionalPlain ?? ''].join('\n')
+  return { open: true, title: d.text, questions: [...standard, ...cards], limits: limitsIn(text), ai: aiRules([text, ...told, ...cards.map(q => `${q.question}\n${q.note ?? ''}`)].join('\n')) }
+}
 export async function readForm(p: Posting | string, get: Fetch = fetch): Promise<Form | null> {
   if (typeof p === 'string') return workableForm(get, `https://jobs.workable.com/api/v1/jobs/${enc(p)}/form`, `https://jobs.workable.com/api/v1/jobs/${enc(p)}`)
   if (p.ats === 'greenhouse') {
@@ -584,6 +604,7 @@ export async function readForm(p: Posting | string, get: Fetch = fetch): Promise
     return { open: true, title: post.title, questions, limits: limitsIn(`${plain(post.applicationLimitCalloutHtml ?? '')}\n${plain(post.descriptionHtml ?? '')}`), ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
   }
   if (p.ats === 'workable') return workableForm(get, `https://apply.workable.com/api/v1/jobs/${enc(p.id)}/form`, `https://apply.workable.com/api/v2/accounts/${enc(p.board)}/jobs/${enc(p.id)}`)
+  if (p.ats === 'lever') return leverForm(get, p)
   return null
 }
 

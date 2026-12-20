@@ -550,3 +550,13 @@ test('a required recording is the person\'s to make, and an agent is told so bef
   }
   for (const q of ['Have you used Loom before?', 'Tell us about a video product you shipped.', 'Do you have experience with video streaming?', 'Portfolio or website link']) assert.equal(h(q)?.say.includes('THEY RECORD') ?? false, false, q)
 })
+test('the AI rules people have really met are caught, a rule about interviews only is told, and an employer\'s own tools are left alone', () => {
+  const rule = (l: string) => aiRules(l).map(r => r.stops)
+  assert.deepEqual(rule('Please write in your own words. We want to hear how you think, so set your answer apart from AI generated responses.'), [true])
+  assert.deepEqual(rule('Applications substantially drafted by artificial intelligence tools may be disqualified.'), [true])
+  assert.deepEqual(rule('We expect you will not submit AI-generated answers or assignments.'), [true])
+  assert.deepEqual(rule('As a small team, we ask that you write your own application answers and share openly how you used AI.'), [true])
+  assert.deepEqual(rule('Breakthrough does not use AI assistants during interviews and asks that candidates do not either.'), [false])
+  assert.deepEqual(rule('Some rounds, particularly those focused on your career history, will not allow AI, and we\'ll let you know in advance.'), [false])
+  assert.deepEqual(rule('Docker may use AI-assisted tools during our recruiting process to help review applications.'), [])
+})

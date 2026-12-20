@@ -787,3 +787,37 @@ test('a job from an ad site is matched to a board under the company\'s name only
   await say('log_event', { events: [{ job_id: job.id, kind: 'applied', text: 'Sent on Wellfound.' }] })
   assert.doesNotMatch((await say('check_before_applying', { job_id: job.id })).text, /BOARD UNDER THEIR NAME/)
 })
+test('a Lever posting\'s form is read: its questions, a required video and the posting\'s own line about AI', async () => {
+  const id = '97ce124c-70d8-4678-abcd-fee80309f191', url = `https://jobs.lever.co/viget/${id}`
+  const card = { fields: [{ type: 'text', text: 'Please record a 2 to 3 minute video. Tell us about a recent software product you\'ve worked on. Share a link to your video here.', required: true }, { type: 'multiple-choice', text: 'Full-time or Contract work', required: true, options: [{ text: "I'm only interested in full-time employment" }, { text: "I'm open to any of the above" }] }] }
+  const value = JSON.stringify(card).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  const html = `<div class="application-label">Resume/CV <span class="required">✱</span></div><div class="application-label">LinkedIn URL<span class="required">✱</span></div><div class="application-label">Other website</div><div class="section" data-qa="additional-cards"><input type="hidden" name="cards[abc][baseTemplate]" value="${value}" /><div class="application-label">Please record a 2 to 3 minute video.</div></div>`
+  const posting = { text: 'Product Manager', descriptionPlain: 'Viget designs and builds digital products.', lists: [{ text: 'What we look for', content: '<li>You have performed QA.</li>' }], additionalPlain: 'We use AI daily, but at this stage we need to get to know you. We expect you will not submit AI-generated answers or assignments. Please write your own application answers.' }
+  const { say } = await anAgent({ [`api.lever.co/v0/postings/viget/${id}`]: posting, [`jobs.lever.co/viget/${id}/apply`]: html })
+  const { text } = await say('check_before_applying', { company: 'Viget', role: 'Product Manager', url })
+  assert.match(text, /^ASK/)
+  assert.match(text, /needs a recording of them: "Please record a 2 to 3 minute video/)
+  assert.match(text, /rule about AI[\s\S]*will not submit AI-generated answers/)
+  assert.match(text, /required: LinkedIn URL/)
+  assert.match(text, /Full-time or Contract work/)
+  assert.doesNotMatch(text, /required: Other website/)
+})
+test('a Lever posting that is gone says closed', async () => {
+  const { say } = await anAgent({})
+  assert.match((await say('check_before_applying', { company: 'Viget', role: 'Product Manager', url: 'https://jobs.lever.co/viget/97ce124c-70d8-4678-abcd-fee80309f191' })).text, /^STOP[\s\S]*The posting is closed/)
+})
+test('a Lever form page that can\'t be read is not taken for a form with no questions', async () => {
+  const id = '97ce124c-70d8-4678-abcd-fee80309f191'
+  const { say } = await anAgent({ [`api.lever.co/v0/postings/viget/${id}`]: { text: 'Product Manager', descriptionPlain: 'x' }, [`jobs.lever.co/viget/${id}/apply`]: new Response('blocked', { status: 403 }) })
+  assert.doesNotMatch((await say('check_before_applying', { company: 'Viget', role: 'Product Manager', url: `https://jobs.lever.co/viget/${id}` })).text, /The form asks 0 questions/)
+})
+test('a Lever form is only closed when its page is gone too, a card that can\'t be read leaves the form unread, and a rule in a card\'s instructions is found', async () => {
+  const id = '97ce124c-70d8-4678-abcd-fee80309f191', url = `https://jobs.lever.co/viget/${id}`, apply = `jobs.lever.co/viget/${id}/apply`, api = `api.lever.co/v0/postings/viget/${id}`
+  const label = '<div class="application-label">LinkedIn URL<span class="required">✱</span></div>'
+  const ask = async (routes: Record<string, unknown>) => (await (await anAgent(routes)).say('check_before_applying', { company: 'Viget', role: 'Product Manager', url })).text
+  assert.doesNotMatch(await ask({ [apply]: label }), /closed/)
+  assert.doesNotMatch(await ask({ [api]: { text: 'Product Manager', descriptionPlain: 'x' }, [apply]: `${label}<div data-qa="additional-cards"><input name="cards[a][baseTemplate]" value="{not json" /></div>` }), /The form asks/)
+  const card = JSON.stringify({ instructions: 'Please write your own answers here, without AI.', fields: [{ type: 'textarea', text: 'Why Viget?', required: true }] }).replace(/"/g, '&quot;')
+  const told = await ask({ [api]: { text: 'Product Manager', descriptionPlain: 'Viget builds products.' }, [apply]: `${label}<div data-qa="additional-cards"><input name="cards[a][baseTemplate]" value="${card}" /></div>` })
+  assert.match(told, /^ASK[\s\S]*you don't draft them for them to paste[\s\S]*what was actually used, never that none was/)
+})
