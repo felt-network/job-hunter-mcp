@@ -45,7 +45,7 @@ export type Full = { job_id: number, most: number, days: number | null, opens: s
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
-  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, wait_until: string | null, wait_why: string | null, told: string | null, notes: string | null, own: string | null, offer: string | null, by_text: string | null,
+  fit_why: string | null, description: string | null, added_at: string, applied_at: string | null, proof: string | null, last_at: string, posted: string | null, needs: string | null, hand_over: string | null, hear_by: string | null, wait_until: string | null, wait_why: string | null, wait_since: string | null, wait_count: number, told: string | null, notes: string | null, own: string | null, offer: string | null, by_text: string | null,
 }
 export type ByText = { to: string, name: string, words: string, seen_open: string | null, opened_at: string | null }
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
@@ -417,14 +417,16 @@ export class Hunt {
     if (day < localDate(new Date(since), this.rules().time_zone)) throw new Refusal(`They can't have promised an answer by ${day}, which is before they said it.`)
     this.run('update jobs set hear_by = ? where id = ?', day, this.job(jobId).id)
   }
-  waitOn(jobId: number, wait: { until: string, why: string } | null): void {
+  waitOn(jobId: number, wait: { until: string, why: string, theirs?: boolean | undefined } | null): void {
     const job = this.job(jobId)
-    if (wait === null) { this.run('update jobs set wait_until = null, wait_why = null where id = ?', job.id); return }
+    if (wait === null) { this.run('update jobs set wait_until = null, wait_why = null, wait_since = null, wait_count = 0 where id = ?', job.id); return }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(wait.until) || Number.isNaN(Date.parse(wait.until))) throw new Refusal('wait until is a day, like 2026-03-06.')
     if (wait.until <= this.today()) throw new Refusal(`${wait.until} is not after today, so there is nothing to wait for.`)
     if (job.applied_at !== null) throw new Refusal(`#${job.id} has already gone out. A wait is for a job not sent yet.`)
     if (!wait.why.trim()) throw new Refusal('Say why it waits, so the reason is there when it comes back.')
-    this.run('update jobs set wait_until = ?, wait_why = ? where id = ?', wait.until, wait.why.trim(), job.id)
+    const count = job.wait_since === null ? 1 : job.wait_count + 1
+    if (count >= 3 && !wait.theirs) throw new Refusal(`This would be its hold number ${count}, held since ${job.wait_since}. A job held this long needs a decision: ask the person with ask_person, or pass on it.`, 'If the person asked to hold it again, give their words in why and theirs true.')
+    this.run('update jobs set wait_until = ?, wait_why = ?, wait_since = coalesce(wait_since, ?), wait_count = ? where id = ?', wait.until, wait.why.trim(), this.today(), count, job.id)
   }
   waitsOver(): Job[] {
     return this.all<Job>(`select * from jobs where wait_until <= ? and applied_at is null and stage = 'saved' order by wait_until`, this.today())
@@ -548,7 +550,7 @@ export class Hunt {
     if (no) worse('stop', `${no} If that has changed, save the job first: that takes the pass back.`)
     if (rules.never.some(c => companyKey(c) === ck)) worse('stop', `${n.company} is on the never-apply list.`)
     const waits = (same ? [same] : atCompany.filter(j => n.role !== undefined && likeness(j.role, n.role) === 1)).find(j => j.wait_until !== null && j.wait_until > this.today() && j.applied_at === null)
-    if (waits) worse('stop', `Held until ${waits.wait_until} (job #${waits.id}): "${waits.wait_why}" today brings it back that day. If the reason is gone, clear it with save_jobs id ${waits.id} and wait null, then check again.`)
+    if (waits) worse('stop', `Held until ${waits.wait_until} (job #${waits.id}): "${waits.wait_why}". It comes back in today on ${waits.wait_until}. If the reason is gone, clear it with save_jobs id ${waits.id} and wait null, then check again.`)
     const apart = this.elsewhere(n.company, n.url), full = apart ? 'ask' : 'stop'
     const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)

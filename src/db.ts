@@ -136,6 +136,9 @@ alter table seen add column spots text;
 `, `
 alter table jobs add column wait_until text;
 alter table jobs add column wait_why text;
+`, `
+alter table jobs add column wait_since text;
+alter table jobs add column wait_count integer not null default 0;
 `]
 
 export type Db = DatabaseSync
