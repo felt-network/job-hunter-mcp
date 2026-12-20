@@ -613,3 +613,13 @@ test('passing on the rest covers what the last scan showed, never a posting nobo
   assert.match((await next.say('scan_boards', { pass_rest: 'None fit' })).text, /Passed on 2\. 4 still to decide/)
   assert.match((await next.say('scan_boards', { undecided: true, titles: ['Plumber'] })).text, /Nothing left to decide with those titles\. 4 more are waiting under others/)
 })
+
+test('a job found on Workable\'s own board has its form read too, and a file they ask for is not called the resume', async () => {
+  const f = (id: string, type: string, label: string) => ({ id, type, label, required: true }), form = [{ name: 'Details', fields: [f('resume', 'file', 'Resume'), f('QA_1', 'file', 'Please upload 2-3 professional references'), f('QA_2', 'boolean', 'Can you work weekends?')] }]
+  const { say } = await anAgent({ 'jobs/Ab9/form': form, 'api/v1/jobs/Ab9': { title: 'Office Manager', description: '<p>Run the office.</p>', requirementsSection: '', benefitsSection: '' } }), look = async (id: string) => (await say('check_before_applying', { company: 'Alder', url: `https://jobs.workable.com/view/${id}/office-manager` })).text
+  const text = await look('Ab9')
+  assert.match(text, /The form asks 3 questions\. 2 required ones have no saved answer/)
+  assert.match(text, /Resume → a file you attach/); assert.match(text, /references → ASK THEM for this file/); assert.match(text, /weekends\? \[Yes \| No\] → NO SAVED ANSWER/)
+  assert.doesNotMatch(text, /can't be read from here/)
+  assert.match(await look('Gone'), /^STOP.*posting is closed/s)
+})

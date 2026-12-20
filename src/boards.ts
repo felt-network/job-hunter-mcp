@@ -326,7 +326,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
     for (const l of list) {
       if (kept.has(l.key)) rememberPosted(hunt, l)
       const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else out.still.push({ ...l, no }); continue }
+      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else { rememberPosted(hunt, l); out.still.push({ ...l, no }) } continue }
       const fit = fits(hunt, l, q)
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit
@@ -442,7 +442,17 @@ function consents(d: any): FormQuestion[] {
     ...(on('demographic_data_consent_applies') ? [box(`I consent to ${who} collecting, storing, and processing my responses to the demographic data surveys above`)] : []),
   ]
 }
-export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | null> {
+/** Boxes every Workable form has, that nobody has to fill in. */
+const SPARE = new Set(['headline', 'avatar', 'summary'])
+async function workableForm(get: Fetch, at: string, about: string): Promise<Form> {
+  const [form, post] = await Promise.all([json(get, at), json(get, about)])
+  if (form === null || post === null) return { open: false }
+  const fields = form.flatMap((s: any) => s.fields).filter((f: any) => f.type !== 'group' && (f.required || !SPARE.has(f.id))), text = [post.description, post.requirements ?? post.requirementsSection, post.benefits ?? post.benefitsSection].map(x => plain(x ?? '')).join('\n')
+  const questions = fields.map((f: any): FormQuestion => ({ question: plain(f.label ?? ''), note: f.id === 'phone' ? null : under(f.helper), required: f.required === true, kind: f.type, choices: f.type === 'boolean' ? ['Yes', 'No'] : (f.options ?? []).map((o: any) => String(o.value)) }))
+  return { open: true, title: post.title, questions, limits: limitsIn(text), ai: aiRules([text, ...questions.map((q: FormQuestion) => `${q.question}\n${q.note ?? ''}`)].join('\n')) }
+}
+export async function readForm(p: Posting | string, get: Fetch = fetch): Promise<Form | null> {
+  if (typeof p === 'string') return workableForm(get, `https://jobs.workable.com/api/v1/jobs/${enc(p)}/form`, `https://jobs.workable.com/api/v1/jobs/${enc(p)}`)
   if (p.ats === 'greenhouse') {
     const d = await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(p.board)}/jobs/${enc(p.id)}?questions=true`)
     if (d === null) return { open: false }
@@ -458,6 +468,7 @@ export async function readForm(p: Posting, get: Fetch = fetch): Promise<Form | n
     const questions = entries.map((e: any): FormQuestion => ({ question: plain(e.field?.title ?? ''), note: under(e.descriptionHtml), required: e.isRequired === true, kind: String(e.field?.type ?? 'text').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), choices: (e.field?.selectableValues ?? []).map((v: any) => String(v.label)) }))
     return { open: true, title: post.title, questions, limits: limitsIn(`${plain(post.applicationLimitCalloutHtml ?? '')}\n${plain(post.descriptionHtml ?? '')}`), ai: aiRules([plain(post.descriptionHtml ?? ''), ...post.applicationForm.sections.map((s: any) => plain(s.descriptionHtml ?? '')), ...entries.map((e: any) => `${plain(e.field?.title ?? '')}\n${plain(e.descriptionHtml ?? '')}`)].join('\n')) }
   }
+  if (p.ats === 'workable') return workableForm(get, `https://apply.workable.com/api/v1/jobs/${enc(p.id)}/form`, `https://apply.workable.com/api/v2/accounts/${enc(p.board)}/jobs/${enc(p.id)}`)
   return null
 }
 
@@ -550,8 +561,8 @@ export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string
     return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
   }
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
-    const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), before = file ? null : beforeHint(hunt, q, company), told = before?.say.startsWith('ASK') ? match(q) : null
-    const settled = told !== null && told.sure && saved.some(a => a.question === told.from && a.about !== null), ai = file ? null : aiHint(q, tell) ?? (settled ? null : before), found = file || ai ? { answer: null, from: null, sure: false } : match(q), wait = file || ai || found.sure ? null : waitingOn(asks, q), m = wait ? { answer: null, from: null, sure: false } : found
+    const file = FILE.test(q.question) && (q.kind === 'file' || q.question.length < 40), other = q.kind === 'file' && !file ? { theirs: false, say: q.required ? 'ASK THEM for this file, unless they gave you one for exactly this. Never put another of their files here, the resume included, and never make one, not even a page saying "available on request". If they\'d rather send that page, show it to them and get their yes before it goes' : 'Leave it out unless they gave you this file for forms like this one. Never use one you found online' } : null, before = file ? null : beforeHint(hunt, q, company), told = before?.say.startsWith('ASK') ? match(q) : null
+    const settled = told !== null && told.sure && saved.some(a => a.question === told.from && a.about !== null), ai = file ? null : other ?? aiHint(q, tell) ?? (settled ? null : before), found = file || ai ? { answer: null, from: null, sure: false } : match(q), wait = file || ai || found.sure ? null : waitingOn(asks, q), m = wait ? { answer: null, from: null, sure: false } : found
     return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : ai ?? wait ?? hintFor(q, company, resume, may, tell) }
   })
 }

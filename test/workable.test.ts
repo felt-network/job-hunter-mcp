@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBoards, scan } from '../src/boards.ts'
+import { addBoards, matchForm, readForm, scan } from '../src/boards.ts'
 import { asks, fromWorkable } from '../src/workable.ts'
 import { aHunt, answerWith } from './helpers.ts'
 
@@ -64,4 +64,21 @@ test('when Workable asks for a pause or is down, it stops, says so, and the rest
   const { hunt } = aHunt(); hunt.setRules({ titles: ['Office Manager', 'Bookkeeper'], places: ['Boise, ID'] })
   const busy = workable(429), r = await scan(hunt, { limit: 5 }, busy.get); assert.deepEqual([r.searched!.trouble, busy.said.length], ['it asked for a pause', 1])
   assert.equal((await scan(hunt, { limit: 5 }, answerWith({}))).searched!.trouble, 'it answered 404')
+})
+
+test('a Workable form is read like the others: its questions, its boxes, and a rule about AI in the posting', async () => {
+  const f = (id: string, type: string, label: string, required = true, more = {}) => ({ id, type, label, required, ...more })
+  const form = [
+    { name: 'Personal information', fields: [f('firstname', 'text', 'First name'), f('phone', 'phone', 'Phone', false, { helper: 'The hiring team may use this number.' }), f('avatar', 'file', 'Photo', false), f('resume', 'file', 'Resume')] },
+    { name: 'Profile', fields: [f('education', 'group', 'Education', false, { fields: [f('school', 'text', 'School')] }), f('summary', 'paragraph', 'Summary', false)] },
+    { name: 'Details', fields: [f('QA_1', 'boolean', 'Will you now or in the future require visa sponsorship?'), f('CA_2', 'dropdown', 'How did you hear about us?', true, { options: [{ name: '1', value: 'Job board' }, { name: '2', value: 'Other' }] }), f('QA_3', 'file', 'Please upload a file containing 2-3 professional references')] },
+  ]
+  const get = answerWith({ 'jobs/AB12/form': form, 'accounts/alder/jobs/AB12': { title: 'Office Manager', description: '<p>Run the office.</p>', requirements: '<p>Please do not use AI to write your answers.</p>', benefits: '' } }), at = { ats: 'workable' as const, board: 'alder', id: 'AB12' }
+  const r = await readForm(at, get); assert.ok(r?.open)
+  assert.deepEqual(r.questions.map(q => [q.question, q.required, q.choices.join('/')]), [['First name', true, ''], ['Phone', false, ''], ['Resume', true, ''], ['Will you now or in the future require visa sponsorship?', true, 'Yes/No'], ['How did you hear about us?', true, 'Job board/Other'], ['Please upload a file containing 2-3 professional references', true, '']])
+  assert.equal(r.questions[1]!.note, null)
+  assert.equal(r.title, 'Office Manager'); assert.equal(r.ai.length, 1)
+  const { hunt } = aHunt(), m = matchForm(hunt, r.questions); assert.equal(m[2]!.file, true)
+  assert.equal(m[5]!.file, false); assert.match(m[5]!.hint!.say, /^ASK THEM for this file/)
+  assert.deepEqual(await readForm({ ...at, id: 'GONE' }, get), { open: false })
 })

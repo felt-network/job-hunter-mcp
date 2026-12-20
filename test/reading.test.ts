@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { matchForm, opened, boards, type Fetch, appliedAt, addBoards, fits, follow, grown, unfollow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { matchForm, opened, boards, type Fetch, appliedAt, addBoards, fits, follow, grown, unfollow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn, linkOf } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -108,9 +108,11 @@ test('a posting nobody decided on keeps coming back until it is saved, passed on
   assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer', 'Product Engineer, Core', 'Product Engineer, Growth'])
   const pile = async (q: object, ...jobs: object[]) => { const r = await scan(hunt, { limit: 10, undecided: true, ...q }, open(...jobs)); return [r.found.length, r.still.map(s => s.role).sort(), r.waiting] }
   const e = job(5, 'Product Engineer, Billing')
+  hunt.db.prepare('update seen set url = null').run()
   assert.deepEqual(await pile({}, a, b, c, d, e), [0, ['Data Engineer', 'Product Engineer', 'Product Engineer, Core', 'Product Engineer, Growth'], 0])
   assert.deepEqual(await pile({ titles: ['Data Engineer'] }, a, b, c, d, e), [0, ['Data Engineer'], 0])
   assert.equal((await pile({ limit: 1 }, a, b, c, d, e))[2], 3)
+  for (const o of openPostings(hunt)) assert.match(linkOf(hunt, o.no), /greenhouse/)
   hunt.saveJob({ company: 'Acme', role: 'Product Engineer', url: a.absolute_url }, 'agent')
   assert.equal(passOn(hunt, [first.found.find(f => f.role === 'Product Engineer, Growth')!.no], 'Sales work'), 1)
   assert.deepEqual(await still(open(a, b, c, d)), ['Data Engineer', 'Product Engineer, Core'])

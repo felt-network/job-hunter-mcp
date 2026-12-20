@@ -122,11 +122,13 @@ export function postingOf(url: string): Posting | null {
 }
 
 export const SEARCHED = 'workable-view:'
+/** Workable's own job board names a job its own way, and never says which employer's board it is on. */
+export const viewedAt = (url: string): string | null => /^https?:\/\/jobs\.workable\.com\/view\/([A-Za-z0-9]+)/i.exec(url)?.[1] ?? null
 export function postingKey(url: string): string {
   const p = postingOf(url)
   if (p) return `${p.ats}:${p.id}`
-  const all = /^https?:\/\/jobs\.workable\.com\/view\/([A-Za-z0-9]+)/i.exec(url)
-  if (all) return `${SEARCHED}${all[1]}`
+  const seen = viewedAt(url)
+  if (seen) return `${SEARCHED}${seen}`
   const u = new URL(url)
   const gh = u.searchParams.get('gh_jid')
   if (gh) return `greenhouse:${gh}`
