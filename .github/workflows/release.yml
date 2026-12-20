@@ -14,7 +14,7 @@ on:
         required: true
 permissions:
   contents: read
-concurrency: release
+concurrency: release-2
 jobs:
   publish:
     runs-on: ubuntu-latest
