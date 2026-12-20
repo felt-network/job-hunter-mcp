@@ -47,6 +47,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
 const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have)'}: ${n.have ?? 'NOTHING SAVED COVERS IT'}`
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
+const ALREADY_PICKED = 'BEFORE YOU SEND, READ WHAT EVERY BOX ALREADY SAYS. Some forms open with race, gender, disability or veteran status already picked, or with a box ticked that signs them up for texts or offers, and sending one says that in their name. A value the site, their browser or an old account put there isn\'t them telling you. Clear any they haven\'t told you, and never pick "Decline" in its place. If the form won\'t send with it blank, stop and ask_person with the box\'s words and its choices.'
 const postingText = (hunt: Hunt, id: number, t: string): string => (isOffPage(hunt, id) ? `THIS TEXT WAS READ OFF AN ORDINARY WEB PAGE. It should be about this job or the company, and end on this job, not a footer or another job. If not, open the page or leave it out of the notes. Saving the posting's own words, copied whole, as description settles it.\n${theirs(t)}` : theirs(t))
 const WORKED_OUT = 60, FEW_SITES = 10, LOOKED_UP = 12
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
@@ -355,7 +356,7 @@ export function hunterServer(c: Context): McpServer {
     const a = given.url ? { ...given, url: await onBoard(get, given.url, given.company) } : given
     let r = hunt.check(a)
     const posting = a.url ? postingOf(a.url) : null, door = posting ?? (a.url ? viewedAt(a.url) : null), extra: string[] = []
-    let verdict = r.verdict
+    let verdict = r.verdict, unseenForm = door === null
     if (door && verdict !== 'stop') {
       try {
         const form = await readForm(door, get)
@@ -394,7 +395,7 @@ export function hunterServer(c: Context): McpServer {
           extra.push(list(asked.map(q => `${q.required ? 'required' : 'optional'}: ${clip(q.question, 300)}${q.choices.length ? ` [${clip(q.choices.join(' | '), 300)}]` : ''}${say(q)}${q.note ? `\n  Under it: "${clip(q.note, 400)}"` : ''}`), ''))
         }
       }
-      catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
+      catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`); unseenForm = true }
     }
     if (posting && verdict !== 'stop') {
       const others = await othersAt(hunt, get, posting, a.company).catch(() => null), yes = r.same_posting !== null && hunt.approval(r.same_posting.id) === 'Apply'
@@ -407,6 +408,7 @@ export function hunterServer(c: Context): McpServer {
       if (own) (own.kind === 'same' ? extra : r.reasons).push(own.say)
     }
     if (!door && verdict !== 'stop') extra.push(a.url ? 'This site\'s form can\'t be read from here. Read it in your browser, small print too, before you fill it in. Look at the company\'s other openings there as well: one may fit better.' : 'No url given, so the form was not read and the exact posting was not checked.')
+    if (unseenForm && verdict !== 'stop') extra.push(ALREADY_PICKED)
     return [verdict === 'go' ? 'GO.' : verdict === 'ask' ? 'ASK. The person decides this one.' : 'STOP. Don\'t apply.', list(r.reasons, ''), ...extra].filter(Boolean).join('\n\n')
   })
 
@@ -788,4 +790,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.141.1'
+export const VERSION = '0.142.0'

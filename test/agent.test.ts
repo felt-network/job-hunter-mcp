@@ -205,6 +205,16 @@ test('a posting on an ordinary web page is kept, the agent hears what was kept, 
   assert.equal(hunt.jobs({ text: 'Second' }).rows[0]!.description, 'Nights only.')
   assert.match((await say('save_jobs', { jobs: [{ company: 'Third Bakery', role: 'Morning Baker', url: 'https://bakery.com/jobs/9' }] })).text, /THIS MAY BE CUT SHORT\. Kept the posting/)
 })
+test('only a form nobody could read comes with a warning about boxes already picked', async () => {
+  const gh = 'https://job-boards.greenhouse.io/acme/jobs/1', warned = /READ WHAT EVERY BOX ALREADY SAYS/, fine = { 'boards/acme/jobs/1': { id: 1, title: 'Welder', content: '', questions: [] } }
+  const check = async (routes: Record<string, unknown>, args: object) => (await (await anAgent(routes)).say('check_before_applying', { company: 'Acme', role: 'Welder', ...args })).text
+  assert.doesNotMatch(await check(fine, { url: gh }), warned)
+  assert.match(await check({ 'boards/acme/jobs/1': new Response('busy', { status: 503 }) }, { url: gh }), warned)
+  assert.match(await check({}, { url: 'https://acmestaffing.com/jobs/1' }), warned)
+  assert.match(await check({}, {}), warned)
+  const { hunt, say } = await anAgent(); hunt.setRules({ never: ['Acme'] })
+  assert.doesNotMatch((await say('check_before_applying', { company: 'Acme', role: 'Welder' })).text, warned)
+})
 test('a form is read back with the box to tick, and an unsure one is left to be chosen', async () => {
   const q = (label: string, ...values: string[]) => ({ label, required: true, fields: [{ name: 'x', type: 'multi_value_single_select', values: values.map(v => ({ label: v })) }] })
   const { hunt, say } = await anAgent({ 'boards/acme/jobs/1': { id: 1, title: 'Welder', content: '', questions: [q('Are you authorized to work in the United States?', 'Yes', 'No'), q('Will you require sponsorship to work in Canada?', 'Yes', 'No'), { label: 'Resume/CV', required: true, fields: [{ name: 'resume', type: 'input_file' }] }] } })
