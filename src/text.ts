@@ -220,7 +220,7 @@ const THEIR_AI = any(
   String.raw`\bcandidates?.{0,3} (?:use of )?${AI}\b.{0,20}\b(?:guide|guidelines|guidance|policy|usage|use)\b`,
   String.raw`\b(?:encouraged|welcome|free|allowed|permitted|fine|ok|okay) to use\b.{0,20}\b${AI}\b.{0,60}\b(?:assessment|application|interview|take-?home|challenge|exercise|test|project)`,
 )
-const OWN_WORDS = /\byour own (voice|words)\b|\b(hear|want) your (own )?(voice|words)\b|\bwrite (it|this|these|them|your (answers?|responses?)) (all )?yourself\b|\b(complet|fill|submit|apply)\w*\b.{0,40}\bon (someone|somebody|another person).{0,12}\bbehalf\b/i, TO_AGENTS = new RegExp(String.raw`\bif you are (?:an? )?(?:${AI}|bot|automated)`, 'i')
+const OWN_WORDS = /\byour own (voice|words)\b|\b(hear|want) your (own )?(voice|words)\b|\bwrite (it|this|these|them|your (answers?|responses?)) (all )?yourself\b|\b(complet|fill|submit|apply)\w*\b.{0,40}\bon (someone|somebody|another person).{0,12}\bbehalf\b/i, TO_AGENTS = new RegExp(String.raw`\bif you(?: are|'re|’re) (?:an? )?(?:${AI}|bot|automated)`, 'i'), ADDRESSED = new RegExp(String.raw`^\W*(?:note to |attention,? |dear )?(?:${AI})[- ]?(?:agents?|assistants?|bots?)\b[^:]{0,30}:\s*(?:please\s+)?(?:include|mention|add|use|put|write|say|insert|start|end|type|begin)\b`, 'i')
 const NOT_THEIRS = /\b(we|our \w+|employers?|recruiters?)\b.{0,12}\b(never|not|don.t) (use|rely)\b|\breviewed without\b|\bsearch (experience|in your)|\b(would|could) take without\b/i
 const DUTY = /^[-•*·–]\s*(?!\s|do not|don.t|please|never|no |avoid|you may not|applications?|answers?)/i, LATER = /\b(interview\w*|assessments?|sessions?|take-?home|live (coding|exercise)|exercises?|challenge)\b/i, FINE = /\b(encouraged|welcome|free|allowed|fine|ok|okay) to use\b/i, POINTER = /\b(policy|policies|guidance|guidelines?|guide|principles)\b/i
 
@@ -303,11 +303,11 @@ export function limitsIn(text: string): Limit[] {
   return out
 }
 
-export type AiRule = { line: string, stops: boolean }
+export type AiRule = { line: string, stops: boolean, agents: boolean }
 export const aiRules = (text: string): AiRule[] => [...new Set(text.split(/\n|(?<=[.!?])\s+/).map(l => l.trim()))].flatMap((l) => {
-  const own = OWN_WORDS.test(l), agents = TO_AGENTS.test(l)
+  const own = OWN_WORDS.test(l), addressed = ADDRESSED.test(l), agents = TO_AGENTS.test(l) || addressed
   if (l === '' || NOT_THEIRS.test(l) || (DUTY.test(l) && !own) || !(own || agents || THEIR_AI.test(l))) return []
-  return [{ line: l.slice(0, 300), stops: own || agents || !(LATER.test(l) || FINE.test(l) || POINTER.test(l)) }]
+  return [{ line: l.slice(0, 300), stops: own || (agents && !addressed) || (!agents && !(LATER.test(l) || FINE.test(l) || POINTER.test(l))), agents }]
 })
 const noteLines = (s: string | null): string[] => (s ?? '').split('\n').map(l => l.trim().replace(/^[-*•]\s+/, '')).filter(l => fold(l) !== '')
 const holds = (text: string, line: string): boolean => ` ${fold(text)} `.includes(` ${fold(line)} `)
