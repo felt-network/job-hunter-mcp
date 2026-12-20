@@ -17,9 +17,9 @@ import { aHunt, answerWith, ASHBY } from './helpers.ts'
 const form = (fields: object[], description = '') => ({ 'non-user-graphql': { data: { jobPosting: { title: 'Product Engineer', descriptionHtml: description, applicationForm: { sections: [{ title: '', descriptionHtml: '', fieldEntries: fields }] } } } } })
 const field = (title: string, isRequired = true) => ({ isRequired, descriptionHtml: '', field: { title, type: 'String' } })
 
-async function anAgent(routes: Record<string, unknown> = {}, on = aHunt()) {
+async function anAgent(routes: Record<string, unknown> = {}, on = aHunt(), at: string | null = null) {
   const { hunt, clock } = on, [a, b] = InMemoryTransport.createLinkedPair()
-  const server = hunterServer({ hunt, sync: new CalendarSync(hunt, new Vault(mkdtempSync(join(tmpdir(), 'jh-')))), who: 'agent', dashboard: () => null, get: answerWith(routes) })
+  const server = hunterServer({ hunt, sync: new CalendarSync(hunt, new Vault(mkdtempSync(join(tmpdir(), 'jh-')))), who: 'agent', dashboard: () => at, get: answerWith(routes) })
   const client = new Client({ name: 'test', version: '1' })
   await server.connect(a); await client.connect(b)
   return { hunt, clock, client, say: async (name: string, args: Record<string, unknown> = {}) => { const r = await client.callTool({ name, arguments: args }); return { text: (r.content as { text: string }[])[0]!.text, refused: r.isError === true } } }
@@ -682,4 +682,14 @@ test('the town they gave answers whether they live in the United States, and not
   hunt.saveAnswer({ question: 'City and state', answer: 'Boise, ID', said_by: 'you' })
   for (const q of ['Do you currently reside in the United States?', 'Are you currently living in the United States?', 'Is your primary residence in the United States? *', 'Are you located in the U.S.?']) assert.equal(say(q), 'Yes', q)
   for (const q of ['Are you based in US or Canada?', 'Are you based in a US equivalent timezone?', 'Are you authorized to work in the United States?', 'Do you live in the United States on a visa?', 'Are you willing to work in the United States?']) assert.equal(say(q), null, q)
+})
+
+test('a question comes with a link that opens just that one, and says where it opens', async () => {
+  const asked = async (at: string | null) => { const a = await anAgent({}, aHunt(), at), q = (await a.say('ask_person', { question: 'Are you a pilot?', why: 'A form asks.', choices: ['Yes', 'No'] })).text; return [q, /ALREADY ASKED[^\n]*/.exec((await a.say('today')).text)![0]] as const }
+  const [here, list] = await asked('http://127.0.0.1:4747'), [out, listOut] = await asked('https://hunt.example'), [none, listNone] = await asked(null)
+  assert.match(here, /opens just this question: http:\/\/127\.0\.0\.1:4747\/#\/\?ask=1 It only opens on the computer the dashboard runs on, never on a phone/)
+  assert.match(list, /at most five.*http:\/\/127\.0\.0\.1:4747\/#\/\?ask= and their numbers, separated by commas\. It only opens on the computer/)
+  assert.doesNotMatch(list, /ask=\d/)
+  assert.match(out, /https:\/\/hunt\.example\/#\/\?ask=1 To open several/); assert.doesNotMatch(out + listOut, /only opens on/)
+  assert.doesNotMatch(none + listNone, /ask=/)
 })

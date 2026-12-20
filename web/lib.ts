@@ -139,3 +139,7 @@ export const atTime = (m: Pick<Meeting, 'starts' | 'not_confirmed'>): string => 
 export const without = (text: string, company: string | null): string => { if (!company || !text.toLowerCase().startsWith(company.toLowerCase())) return text; const rest = text.slice(company.length).replace(/^[\s,:]+/, ''); return rest === '' ? text : rest[0]!.toUpperCase() + rest.slice(1) }
 export const go = (to: string): void => { location.hash = to }
 export const lower = (day: string): string => day.replace(/^(To|Yes)/, m => m.toLowerCase())
+
+const asked = (hash: string): number[] => [...new Set((new URLSearchParams(hash.split('?')[1] ?? '').get('ask') ?? '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0))]
+/** The questions a link asks for, or null when this is the whole of Today. Drafted replies stay on Today, where their own card is. */
+export const sentTo = (s: State, hash: string): number[] | null => { const ids = asked(hash).filter(id => s.asks.find(a => a.id === id)?.kind !== 'reply'); return ids.length ? ids : null }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { oneTap } from '../src/text.ts'
-import { atStake, worth } from '../web/lib.ts'
+import { atStake, sentTo, worth } from '../web/lib.ts'
 import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
 
@@ -40,4 +40,9 @@ test('what an answer is worth is the best pay waiting on it, an hour counted as 
   assert.equal(atStake([a]), '$90K–120K')
   assert.equal(atStake([a, b, none]), 'up to $120 an hour')
   assert.equal(atStake([none]), null)
+})
+
+test('a link can open just the questions it names', () => {
+  const ask = (id: number, kind = 'question') => ({ id, kind }), s = { asks: [ask(3), ask(5), ask(8, 'reply')] } as unknown as Parameters<typeof sentTo>[0]
+  assert.deepEqual([sentTo(s, '#/?ask=5,3'), sentTo(s, '#/?ask=5,5, 99'), sentTo(s, '#/?ask=8'), sentTo(s, '#/?ask='), sentTo(s, '#/'), sentTo(s, '#/?task=3'), sentTo(s, '#/?ask=x,-1,2.5')], [[5, 3], [5, 99], null, null, null, null, null])
 })
