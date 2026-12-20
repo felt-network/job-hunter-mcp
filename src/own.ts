@@ -13,14 +13,17 @@ export function secondHand(url: string, company: string): boolean {
   return key !== '' && !new URL(url).hostname.replace(/[^a-z0-9]/g, '').includes(key)
 }
 
+const LEGAL = /\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|gmbh|plc|pbc)\b/g
+const named = (company: string) => fold(company).replace(LEGAL, ' ').replace(/ /g, '')
+
 type Found = { ats: Ats, board: string, jobs: Listing[], sure: boolean }
 async function theirBoard(hunt: Hunt, get: Fetch, company: string): Promise<Found | null> {
-  const key = companyKey(company), known = boards(hunt).filter(b => b.ats !== 'site' && b.company !== null && companyKey(b.company) === key) as { ats: Ats, board: string }[]
-  const names = [...new Set([fold(company).replace(/ /g, ''), fold(company).replace(/ /g, '-'), key])], tries = known.length ? known : ASKED.flatMap(ats => names.map(board => ({ ats, board })))
-  const all = await Promise.all(tries.map(async ({ ats, board }): Promise<Found | null> => {
+  const key = companyKey(company), known = boards(hunt).filter(b => b.ats !== 'site' && b.company !== null && companyKey(b.company) === key) as { ats: Ats, board: string, company: string }[]
+  const names = [...new Set([fold(company).replace(/ /g, ''), fold(company).replace(/ /g, '-'), key])], tries = known.length ? known : ASKED.flatMap(ats => names.map(board => ({ ats, board, company: null })))
+  const all = await Promise.all(tries.map(async ({ ats, board, company: listed }): Promise<Found | null> => {
     const jobs = await readBoard(get, ats, board).catch(() => null)
     const says = jobs?.filter(l => l.text !== null && ` ${l.text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${company.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `)).length ?? 0
-    return jobs?.length ? { ats, board, jobs, sure: known.length > 0 || says * 2 > jobs.length || (ats !== 'ashby' && companyKey(jobs[0]!.company) === key) } : null
+    return jobs?.length ? { ats, board, jobs, sure: (listed !== null && named(listed) === named(company)) || says * 2 > jobs.length || (ats !== 'ashby' && named(jobs[0]!.company) === named(company)) } : null
   }))
   const got = all.filter(f => f !== null)
   return got.find(f => f.sure) ?? got[0] ?? null

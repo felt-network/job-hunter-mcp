@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fits } from '../src/boards.ts'
+import { fits, follow } from '../src/boards.ts'
 import { onTheirOwn, secondHand } from '../src/own.ts'
 import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
@@ -36,6 +36,13 @@ test('a board found only by its name is never called theirs', async () => {
   assert.doesNotMatch(String(got?.say), /their own page/i); assert.ok(String(got?.say).includes('Check that it\'s the same company'))
   const other = await onTheirOwn(usOnly(), greenhouse('flex', 'Flex Logistics of Ohio', [{ title: 'Product Engineer', place: 'India' }]), { company: 'Flex', role: 'Product Engineer', url: LIST })
   assert.ok(String(other?.say).includes('Check that it\'s the same company'))
+})
+test('a company whose name only starts the same is another company, even on a board the hunt already reads', async () => {
+  const hunt = usOnly(), { job } = hunt.saveJob({ company: 'Voltline', role: 'Nurse', url: 'https://jobs.ashbyhq.com/voltline/00000000-0000-4000-8000-000000000000' }, 'agent')
+  hunt.log({ job_id: job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }); assert.equal(follow(hunt, 'applied'), 1)
+  const get = ashby('voltline', [{ title: 'Nurse', location: 'United States' }]), say = async (company: string) => String((await onTheirOwn(hunt, get, { company, role: 'Product Engineer', url: LIST }))?.say)
+  assert.ok((await say('Voltline, Inc.')).startsWith('NOT ON THEIR OWN PAGE'))
+  const other = await say('Voltline Technologies LLC'); assert.doesNotMatch(other, /their own page/i); assert.ok(other.includes('Check that it\'s the same company'))
 })
 test('a link to the employer\'s own site or board is never second-hand, and nothing is asked', async () => {
   assert.equal(secondHand('https://jobs.ashbyhq.com/voltline/00000000-0000-4000-8000-000000000000', 'Voltline'), false)
