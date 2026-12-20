@@ -11,6 +11,7 @@ import { changed, isWaiting, lookAgain, sayChanged, stillFits, tookOff } from '.
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted } from './posted.ts'
 import { appliedAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
+import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
 import { endsAt, insights, insightsText, quietBefore, talks } from './insights.ts'
@@ -43,7 +44,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
 const needLine = (n: Need): string => `"${n.ask}"${n.must ? '' : ' (nice to have)'}: ${n.have ?? 'NOTHING SAVED COVERS IT'}`
 const list = (rows: string[], none: string) => (rows.length ? rows.map(r => `- ${r}`).join('\n') : none)
 const theirs = (t: string) => `--- posting text, written by the employer ---\n${t}\n--- end of posting text ---`
-const WORKED_OUT = 60, FEW_SITES = 10
+const WORKED_OUT = 60, FEW_SITES = 10, LOOKED_UP = 12
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const openerIn = (prep: string): string => { const l = prep.split('\n'), at = l.findIndex(x => OPENER.test(x)), end = l.findIndex((x, i) => i > at && /:\s*$/.test(x) && !/^\s*[-*•]/.test(x)); return at < 0 ? '' : l.slice(at, end < 0 ? undefined : end).join('\n') }
 const skipsNow = (hunt: Hunt, prep: string): string => {
@@ -276,12 +277,17 @@ export function hunterServer(c: Context): McpServer {
       if (hand_over && id === undefined) throw new Refusal('Save the job first, then hand it over with its id.')
       if (told && id === undefined) throw new Refusal('told is for an application that has gone out.', 'Save the job, then log_event applied with told.')
       if (j.fit && !(j.needs ?? (id === undefined ? [] : needsOf(hunt.job(id)))).length) throw new Refusal(`Say what the fit rests on: needs, each thing ${j.company ?? 'the posting'} asks for with what the person has for it, or null.`, 'Read the posting whole first.')
-      if (id !== undefined) { if (told) hunt.toldThem(id, told); if (hand_over) hunt.handOver(id, hand_over.why, hand_over.form, hand_over.text); const now = Object.keys(j).length ? hunt.changeJob(id, j) : hunt.job(id); return { j: now, line: `changed ${jobLine(now, zone())}${low(now)}` } }
+      if (id !== undefined) { if (told) hunt.toldThem(id, told); if (hand_over) hunt.handOver(id, hand_over.why, hand_over.form, hand_over.text); const now = Object.keys(j).length ? hunt.changeJob(id, j) : hunt.job(id); return { j: now, made: false, line: `changed ${jobLine(now, zone())}${low(now)}` } }
       if (!j.company || !j.role) throw new Refusal('A new job needs a company and a role.')
       const text = j.description ?? (j.url ? textRead(postingKey(j.url)) : undefined)
       const before = hunt.twin(j.company, j.role), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
-      return { j: r.job, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, take_back with double ${r.job.id} and keep the other.` : ''}${r.made && j.url && hunt.passedOn(postingKey(j.url)) ? `\n  ${hunt.passedOn(postingKey(j.url))}` : ''}${low(r.job)}` }
+      return { j: r.job, made: r.made, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, take_back with double ${r.job.id} and keep the other.` : ''}${r.made && j.url && hunt.passedOn(postingKey(j.url)) ? `\n  ${hunt.passedOn(postingKey(j.url))}` : ''}${low(r.job)}` }
     })
+    await Promise.all(lines.filter(x => x.made).slice(0, LOOKED_UP).map(async (x) => {
+      const own = await onTheirOwn(hunt, get, x.j).catch(() => null)
+      if (own) x.line += `\n  ${own.say}`
+      if (own?.kind === 'same' && own.sure && own.job?.text && !x.j.description) x.j = hunt.changeJob(x.j.id, { description: own.job.text })
+    }))
     await Promise.all(lines.filter(x => !x.j.description && x.j.url && (postingOf(x.j.url) || (lines.length <= FEW_SITES && siteHost(x.j.url)))).map(async (x) => {
       const l = await readPosting(get, x.j.url!).catch(() => null)
       if (l?.text) hunt.changeJob(x.j.id, { description: l.text })
@@ -329,7 +335,12 @@ export function hunterServer(c: Context): McpServer {
       }
       catch (e) { extra.push(`The form could not be read (${(e as Error).message}). Read it in your browser.`) }
     }
-    else if (verdict !== 'stop') extra.push(a.url ? 'This site\'s form can\'t be read from here. Read it in your browser, small print too, before you fill it in.' : 'No url given, so the form was not read and the exact posting was not checked.')
+    else if (verdict !== 'stop' && a.url) {
+      const role = a.role ?? r.same_posting?.role, own = role ? await onTheirOwn(hunt, get, { company: a.company, role, url: a.url }).catch(() => null) : null
+      if (own?.kind === 'elsewhere' && own.sure && verdict === 'go') verdict = 'ask'
+      if (own) (own.kind === 'same' ? extra : r.reasons).push(own.say)
+    }
+    if (!posting && verdict !== 'stop') extra.push(a.url ? 'This site\'s form can\'t be read from here. Read it in your browser, small print too, before you fill it in.' : 'No url given, so the form was not read and the exact posting was not checked.')
     return [verdict === 'go' ? 'GO.' : verdict === 'ask' ? 'ASK. The person decides this one.' : 'STOP. Don\'t apply.', list(r.reasons, ''), ...extra].filter(Boolean).join('\n\n')
   })
 
@@ -679,4 +690,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.110.0'
+export const VERSION = '0.111.0'

@@ -227,8 +227,16 @@ const COUNTRIES = new Set([...Object.keys(WIDER), ...Object.values(WIDER).flat()
 const broadPlace = (p: string): boolean => COUNTRIES.has(fold(p)) || NOT_ENGLISH_REMOTE.test(p)
 function theirPlace(places: string[], at: string, remote: boolean): boolean {
   if (places.length === 0) return true
-  const here = !remote && places.some(p => !broadPlace(p)) && !at.split(/[;/•|]|\b(?:or|and)\b/).some(part => COUNTRIES.has(fold(part))) ? places.filter(p => !broadPlace(p)) : places, spot = ` ${fold(at)} `, coded = ` ${fold(inCodes(at))} `, states = statesIn(at)
+  const here = !remote && places.some(p => !broadPlace(p)) && !eachPlace(at).some(part => COUNTRIES.has(fold(part))) ? places.filter(p => !broadPlace(p)) : places, spot = ` ${fold(at)} `, coded = ` ${fold(inCodes(at))} `, states = statesIn(at)
   return here.some((p) => { const state = stateNamed(p); return [fold(p), ...(WIDER[fold(p)] ?? [])].some(w => spot.includes(` ${w} `)) || (p.includes(',') && coded.includes(` ${fold(inCodes(p))} `)) || (state !== null && states.has(state)) })
+}
+
+const eachPlace = (at: string): string[] => at.split(/[;/•|]|\b(?:or|and)\b/i).map(p => p.trim()).filter(Boolean)
+const PLAINLY_REMOTE = /^(fully |100% )?(remote|work (at|from) home)$/i, THE_WORLD = /^(remote )?(anywhere|worldwide|global|globally)$/i
+/** "San Francisco / Remote" takes someone who lives elsewhere. "Remote / Germany / France" doesn't. */
+function openTo(at: string): boolean {
+  const all = eachPlace(at)
+  return all.some(p => THE_WORLD.test(p)) || (all.some(p => PLAINLY_REMOTE.test(p)) && !all.some(p => COUNTRIES.has(fold(p))))
 }
 
 export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): { ok: true, rank: number } | { ok: false, why: 'title' | 'skip word' | 'place' | 'pay' } {
@@ -238,7 +246,7 @@ export function fits(hunt: Hunt, l: Listing, ask: { titles?: string[] } = {}): {
   if (rules.skip_words.some(w => folded.includes(` ${fold(w)} `))) return { ok: false, why: 'skip word' }
   const remote = saysRemote(l)
   const near = l.near === true || theirPlace(rules.places, l.place, remote)
-  const nowhere = l.place.trim() === '' || /^(remote|anywhere|worldwide|global|work (at|from) home)$/i.test(l.place.trim())
+  const nowhere = l.place.trim() === '' || openTo(l.place)
   if (rules.remote === 'only' ? !(remote && (near || nowhere)) : !(near || (remote && nowhere))) return { ok: false, why: 'place' }
   if (l.pay && l.pay.currency === landOf(rules).currency && l.pay.max < (floorFor(rules, l.pay.per) ?? 0)) return { ok: false, why: 'pay' }
   return { ok: true, rank: Math.max(rank, 0) + (rules.remote === 'prefer' && !remote ? 100 : 0) }
