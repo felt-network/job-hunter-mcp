@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { openDb } from '../src/db.ts'
-import { Hunt } from '../src/hunt.ts'
+import { Hunt, needsOf } from '../src/hunt.ts'
 import { callerOf } from './caller.ts'
 import { aHunt, anOldFile } from './helpers.ts'
 
@@ -108,12 +108,30 @@ test('one wrong sentence is put right in every set of notes ahead, and the perso
   hunt.noteJob(gone, WRONG, 'agent'); hunt.log({ job_id: gone, kind: 'rejected', text: 'No', who: 'agent' })
   hunt.noteJob(near, '- Ten years, at Acme and Bolt, full stack.', 'agent')
   const book = await callerOf(hunt, 'book'), said = await book({ fix: { wrong: WRONG, right: RIGHT } })
-  assert.match(said, /^Put right in 2 sets of notes:\n- meeting #\d+, Call\n- task #\d+, Record the video interview, /)
+  assert.match(said, /^Put right in 2 places:\n- meeting #\d+, Call\n- task #\d+, Record the video interview, /)
   assert.match(said, /LEFT ALONE[^]*- #\d+ Own words/); assert.match(said, /SOMETHING CLOSE[^]*Near: Ten years, at Acme and Bolt, full stack\./)
   assert.equal(hunt.openTasks().find(t => t.id === task)!.notes, `Say:\n- "${RIGHT}"\n- Pay?`); assert.equal(hunt.meeting(m.id).prep, `- ${RIGHT} React too.`)
   assert.equal(hunt.job(gone).notes, WRONG); assert.match(hunt.job(own).notes!, /Bolt\.$/)
-  assert.match(await book({ fix: { wrong: WRONG, right: RIGHT } }), /^No notes still ahead/)
+  assert.match(await book({ fix: { wrong: WRONG, right: RIGHT } }), /^Nothing still ahead/)
   assert.throws(() => hunt.fixNotes('Pay?', 'Salary?', 'agent'), /whole sentence/)
+})
+test('a line about the person is put right in why each open job fits them too', () => {
+  const { hunt } = waiting(), OLD = 'the bakery that she runs', NEW = 'the bakery that she ran until May'
+  const save = (company: string) => hunt.saveJob({ company, role: 'Baker', fit: 'good', fit_why: `You know ovens from ${OLD}.`, needs: [{ ask: 'Ovens', have: `Two deck ovens and a proofer, at ${OLD}`, must: true }, { ask: 'Cakes', have: null, must: false }] }, 'agent').job.id
+  const ids = ['North', 'South'].map(save), gone = save('Gone'); hunt.log({ job_id: gone, kind: 'rejected', text: 'No', who: 'agent' })
+  assert.deepEqual(hunt.fixNotes(OLD, NEW, 'agent').fixed, ids.map((id, i) => `why it fits, #${id} ${['North', 'South'][i]}`))
+  for (const id of ids) { assert.equal(hunt.job(id).fit_why, `You know ovens from ${NEW}.`); assert.deepEqual(needsOf(hunt.job(id)).map(n => n.have), [`Two deck ovens and a proofer, at ${NEW}`, null]) }
+  assert.match(hunt.job(gone).fit_why!, /she runs\.$/)
+  assert.deepEqual(hunt.fixNotes('You know the ovens from the bakery she ran until May', 'x', 'agent').close.filter(c => c.line.startsWith('You know')).map(c => c.on), [`why it fits, #${ids[0]} North and 1 more`])
+})
+test('a saved answer or a resume that says the wrong thing too is named, never changed', async () => {
+  const { hunt, job } = waiting(), OLD = 'The bakery is open every day.', book = await callerOf(hunt, 'book'), fix = { fix: { wrong: OLD, right: 'The bakery closed in May.' } }
+  hunt.noteJob(job.id, OLD, 'agent')
+  assert.doesNotMatch(await book({ fix: { wrong: 'The shop is open every day.', right: 'x' } }), /SAY IT TOO|SAYS IT TOO/)
+  hunt.saveAnswer({ question: 'What do you do now?', answer: `I bake. ${OLD}`, said_by: 'you' }); hunt.saveResume(`Ana Ruiz\nBaker, 2019 to now. ${OLD}\nMixed, shaped and baked bread for forty cafes across the valley.`, 'you')
+  const said = await book(fix)
+  assert.match(said, /SAVED ANSWERS SAY IT TOO[^]*- "What do you do now\?"/); assert.match(said, /RESUME SAYS IT TOO/)
+  assert.match(hunt.answers()[0]!.answer, /open every day/); assert.equal(hunt.job(job.id).notes, 'The bakery closed in May.')
 })
 test('what the person writes in the notes outlives the agent\'s next draft', () => {
   const { hunt, job } = waiting(), t = hunt.addTask({ job_id: job.id, what: 'Record the video interview' })

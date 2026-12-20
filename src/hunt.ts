@@ -831,16 +831,25 @@ export class Hunt {
       ...this.allJobs().filter(j => isOpen(j.stage)).map(j => ({ on: `#${j.id} ${j.company}`, text: j.notes, save: (notes: string, who: string) => this.noteJob(j.id, notes, who) })),
     ].flatMap(n => n.text === null ? [] : [{ ...n, text: n.text }])
   }
-  /** Puts one sentence right in every set of notes that has it. A line the person wrote is theirs and stays. */
-  fixNotes(wrong: string, right: string, who: string): { fixed: string[], theirs: string[], close: { on: string, line: string }[] } {
+  /** What was saved about the person beside each open job: why it fits them, and what they have for each thing asked. */
+  private fitsAhead(): ReturnType<Hunt['notesAhead']> {
+    return this.allJobs().filter(j => isOpen(j.stage)).flatMap((j) => {
+      const on = `why it fits, #${j.id} ${j.company}`, have = (i: number, text: string): unknown => this.run('update jobs set needs = ? where id = ?', JSON.stringify(needsOf(this.job(j.id)).map((n, k) => (k === i ? { ...n, have: text.trim() || null } : n))), j.id)
+      return [...(j.fit_why ? [{ on, text: j.fit_why, save: (text: string) => this.run('update jobs set fit_why = ? where id = ?', text.trim() || null, j.id) }] : []), ...needsOf(j).flatMap((n, i) => (n.have ? [{ on, text: n.have, save: (text: string) => have(i, text) }] : []))]
+    })
+  }
+  /** Puts one sentence right everywhere it was written about the person: notes still ahead, and why a job fits. A line the person wrote is theirs and stays. */
+  fixNotes(wrong: string, right: string, who: string): { fixed: string[], theirs: string[], close: { on: string, line: string }[], answers: string[], resume: boolean } {
     const bad = wrong.trim(), good = right.trim(), fixed: string[] = [], theirs: string[] = []
     if (bad.length < 12 || bad.includes('\n')) throw new Refusal('Give the whole sentence that is wrong, on one line, copied from the notes.')
     if (bad === good) throw new Refusal('The right words are the same as the wrong ones.')
-    for (const n of this.notesAhead().filter(x => x.text.includes(bad))) {
+    const everywhere = () => [...this.notesAhead(), ...this.fitsAhead()]
+    for (const n of everywhere().filter(x => x.text.includes(bad))) {
       try { n.save(n.text.split(bad).join(good), who); fixed.push(n.on) } catch (e) { if (!(e instanceof Refusal)) throw e; theirs.push(n.on) }
     }
-    const close = this.notesAhead().flatMap(n => n.text.split('\n').map(l => l.replace(/^\s*[-*•]\s+/, '').trim()).filter(l => !l.includes(bad) && !(good && l.includes(good)) && likeness(l, bad) >= 0.6).map(line => ({ on: n.on, line })))
-    return { fixed, theirs, close }
+    const close = everywhere().flatMap(n => n.text.split('\n').map(l => l.replace(/^\s*[-*•]\s+/, '').trim()).filter(l => !l.includes(bad) && !(good && l.includes(good)) && likeness(l, bad) >= 0.6).map(line => ({ on: n.on, line })))
+    const places = (line: string): string[] => [...new Set(close.filter(c => c.line === line).map(c => c.on))]
+    return { fixed: [...new Set(fixed)], theirs, close: [...new Set(close.map(c => c.line))].map(line => ({ line, at: places(line) })).map(({ line, at }) => ({ on: at.length === 1 ? at[0]! : `${at[0]} and ${at.length - 1} more`, line })), answers: this.answers().filter(x => x.answer.includes(bad)).map(x => `"${x.question}"`), resume: this.resume()?.text.includes(bad) ?? false }
   }
   private notesBack(m: Meeting): void {
     if (m.job_id !== null && m.prep !== null && this.job(m.job_id).notes === null) this.run('update jobs set notes = ?, own = ? where id = ?', m.prep, m.own, m.job_id)
