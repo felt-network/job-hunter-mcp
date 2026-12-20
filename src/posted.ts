@@ -27,7 +27,7 @@ export function unseen(hunt: Hunt): { name: string, sent: number }[] {
   const known = new Set([...kept(hunt).map(p => fold(p.name)), ...none(hunt)]), sent = hunt.appliedThrough()
   return KEEPERS.filter(k => !known.has(fold(k.name))).map(k => ({ name: k.name, sent: sent.filter(j => {
     const host = j.url && URL.canParse(j.url) ? new URL(j.url).hostname : ''
-    return host === k.host || host.endsWith(`.${k.host}`) || k.says.includes(fold(j.source ?? '')) || (k.firm === true && k.says.includes(fold(j.company)))
+    return host === k.host || host.endsWith(`.${k.host}`) || k.says.includes(fold(j.source ?? '')) || (k.firm === true && host === '' && k.says.includes(fold(j.company)))
   }).length })).filter(x => x.sent > 0).sort((a, b) => b.sent - a.sent)
 }
 export const behind = (hunt: Hunt): Posted[] => posted(hunt).filter(p => p.behind)

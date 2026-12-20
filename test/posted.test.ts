@@ -56,8 +56,8 @@ test('a site they applied through that keeps a profile is named until somebody s
   broughtUpToDate(hunt, [{ name: 'Insight Global' }]); assert.deepEqual(posted(hunt).map(p => p.name), ['Dice', 'Insight Global'])
 })
 
-test('a company that shares a name with a site is not taken for the site', () => {
+test('a company that shares a name with a site, or a staffing firm hiring for itself, is not taken for the site', () => {
   const { hunt } = aHunt()
-  for (const [company, url] of [['Braintrust', 'https://job-boards.greenhouse.io/braintrust/jobs/2'], ['Arc', 'https://jobs.ashbyhq.com/arc/3'], ['Monster', 'https://www.monsterenergy.com/careers/4']] as const) hunt.log({ job_id: hunt.saveJob({ company, role: 'Engineer', url }, 'agent').job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
+  for (const [company, url] of [['Braintrust', 'https://job-boards.greenhouse.io/braintrust/jobs/2'], ['Arc', 'https://jobs.ashbyhq.com/arc/3'], ['Monster', 'https://www.monsterenergy.com/careers/4'], ['Aya Healthcare', 'https://job-boards.greenhouse.io/ayahealthcare/jobs/5']] as const) hunt.log({ job_id: hunt.saveJob({ company, role: 'Engineer', url }, 'agent').job.id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' })
   assert.deepEqual(unseen(hunt), [])
 })
