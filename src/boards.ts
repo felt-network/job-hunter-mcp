@@ -8,7 +8,7 @@ import { landOf, US } from './land.ts'
 import { inCodes, shutsOut, stateNamed, statesIn } from './states.ts'
 import { type Hunt, Refusal } from './hunt.ts'
 import { floorFor } from './rules.ts'
-import { frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
+import { boardsNamedOn, frontDoor, movedTo, pageAt, readSite, siteByName, siteHost, trySite } from './site.ts'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { aboutThem, ageOf, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, words } from './text.ts'
 
@@ -102,7 +102,25 @@ const hostName = (url: string): string => tidy(new URL(url).hostname.split('.').
 const read = new Map<string, string>()
 export const textRead = (key: string): string | undefined => read.get(key)
 
-export async function readPosting(get: Fetch, url: string, now: Date = new Date()): Promise<Listing | null> {
+const LEADS = /^(www\d?|careers?|jobs?|apply|work|join|about|company|boards?)$/i
+export const ownPage = (url: string | null): string | null => (url === null || postingOf(url) || !URL.canParse(url) ? null : /^\d{5,}$/.exec(new URL(url).searchParams.get('gh_jid') ?? '')?.[0] ?? null)
+export async function onBoard(get: Fetch, url: string, company = ''): Promise<string> {
+  const job = ownPage(url)
+  if (job === null) return url
+  const host = new URL(url).hostname.split('.').slice(0, -1).filter(x => !LEADS.test(x)), name = fold(company), tried = new Set<string>()
+  const first = async (names: string[]): Promise<string | null> => {
+    for (const b of names) {
+      if (b === '' || tried.has(b)) continue
+      tried.add(b)
+      if (await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(b)}/jobs/${job}`).catch(() => null)) return b
+    }
+    return null
+  }
+  const board = await first([...host.slice(-1), name.replace(/ /g, ''), name.split(' ')[0]!]) ?? await first(await boardsNamedOn(get, url).catch(() => []))
+  return board === null ? url : `https://job-boards.greenhouse.io/${board}/jobs/${job}`
+}
+export async function readPosting(get: Fetch, asked: string, now: Date = new Date()): Promise<Listing | null> {
+  const url = await onBoard(get, asked)
   const p = postingOf(url), l = p ? (await readBoard(get, p.ats, p.board))?.find(x => x.key === `${p.ats}:${p.id}`) : await pageAt(get, url, now).catch(() => null)
   if (l?.text) read.set(l.key, l.text)
   return l ?? null

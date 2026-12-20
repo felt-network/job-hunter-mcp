@@ -1,4 +1,4 @@
-import { type Fetch, type Listing, readBoard, readPosting } from './boards.ts'
+import { type Fetch, type Listing, onBoard, ownPage, readBoard, readPosting } from './boards.ts'
 import { type Hunt, type Job, Refusal } from './hunt.ts'
 import { catches, fold, likeness, postingOf } from './text.ts'
 
@@ -15,8 +15,10 @@ const towns = (place: string): string[] => fold(place).replace(WIDE, ' ').split(
 export const movedFrom = (saved: string, now: string): boolean => (ANYWHERE.test(saved) ? !ANYWHERE.test(now) && towns(now).length > 0 : towns(saved).length > 0 && towns(now).length > 0 && !ANYWHERE.test(now) && !towns(now).some(t => towns(saved).includes(t)))
 
 export async function lookAgain(hunt: Hunt, get: Fetch = fetch): Promise<void> {
-  const all = looks(hunt), now = hunt.now(), ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString(), jobs = waiting(hunt), boards = new Map<string, Promise<Listing[] | null>>()
-  const due = jobs.filter(j => j.url !== null && postingOf(j.url) !== null && (all[j.id]?.at ?? '') < ago(HOURS)).slice(0, AT_ONCE)
+  const all = looks(hunt), now = hunt.now(), ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString(), stale = (j: Job) => (all[j.id]?.at ?? '') < ago(HOURS)
+  await Promise.all(waiting(hunt).filter(j => ownPage(j.url) && stale(j)).slice(0, AT_ONCE).map(async (j) => { const url = await onBoard(get, j.url!, j.company); if (url !== j.url) hunt.changeJob(j.id, { url }) }))
+  const jobs = waiting(hunt), boards = new Map<string, Promise<Listing[] | null>>()
+  const due = jobs.filter(j => j.url !== null && postingOf(j.url) !== null && stale(j)).slice(0, AT_ONCE)
   if (due.length === 0) return
   const on = (ats: Parameters<typeof readBoard>[1], board: string) => { const k = `${ats}/${board}`; if (!boards.has(k)) boards.set(k, readBoard(get, ats, board).catch(() => null)); return boards.get(k)! }
   const read = await Promise.all(due.map(async (j) => { const p = postingOf(j.url!)!, board = await on(p.ats, p.board); return { j, board, l: board?.find(x => x.key === `${p.ats}:${p.id}`) } }))

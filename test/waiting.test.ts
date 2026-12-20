@@ -9,7 +9,8 @@ import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { catches } from '../src/text.ts'
 import { hunterServer, todayText } from '../src/tools.ts'
 import { changed, lookAgain, movedFrom, sayChanged, stillFits, takenOff } from '../src/waiting.ts'
-import { aHunt } from './helpers.ts'
+import { onBoard } from '../src/boards.ts'
+import { aHunt, ASHBY } from './helpers.ts'
 
 const BOARD = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true', URL_ = 'https://job-boards.greenhouse.io/acme/jobs/7'
 const ABOUT = `${'We build tools that help small shops keep their books. '.repeat(40)}You have 6+ years building web products.`, MOVED = 'For this position, the successful applicant will need to be based in San Francisco, CA.'
@@ -86,4 +87,24 @@ test('it asks a job list once in a day, however many of its jobs are waiting', a
   const second = hunt.saveJob({ company: 'Acme', role: 'Designer', url: URL_.replace('/7', '/8') }, 'agent').job; hunt.handOver(second.id, 'Human check.', [])
   const counting = ((u: string) => { n++; return board([{ text: ABOUT }])(u) }) as typeof fetch
   await lookAgain(hunt, counting); await lookAgain(hunt, counting); assert.equal(n, 1)
+})
+
+test('a job linked from the employer\'s own site is found on the board behind it, and checked like the rest', async () => {
+  const { hunt, clock } = aHunt(), own = 'https://www.bigco.com/careers/post?gh_jid=62805', asked: string[] = []
+  const get = (async (u: string | URL | Request) => {
+    const at = String(u); asked.push(at)
+    if (at === 'https://www.bigco.com/robots.txt') return new Response('User-agent: *\nAllow: /')
+    if (at === own) return new Response('<script src="https://boards.greenhouse.io/embed/job_board/js?for=Stage"></script>')
+    if (at === 'https://boards-api.greenhouse.io/v1/boards/stage/jobs/62805') return Response.json({ id: 62805 })
+    if (at === 'https://boards-api.greenhouse.io/v1/boards/stage/jobs?content=true') return Response.json({ jobs: [{ id: 62805, title: 'Engineer', absolute_url: own, location: { name: 'Remote' }, content: ABOUT }] })
+    return new Response('', { status: 404 })
+  }) as typeof fetch
+  const job = hunt.saveJob({ company: 'Big Co', role: 'Engineer', url: own, place: 'Remote', description: ABOUT }, 'agent').job; hunt.handOver(job.id, 'Human check.', [])
+  await lookAgain(hunt, get); assert.equal(hunt.job(job.id).url, 'https://job-boards.greenhouse.io/stage/jobs/62805'); assert.deepEqual(changed(hunt), [])
+  clock.now = '2026-03-06T16:00:00.000Z'; asked.length = 0; await lookAgain(hunt, get); assert.deepEqual(asked, ['https://boards-api.greenhouse.io/v1/boards/stage/jobs?content=true'], 'their site is asked once')
+})
+test('a board named after the company is tried before their site is read, and one that is not found changes nothing', async () => {
+  const asked: string[] = [], get = (async (u: string | URL | Request) => { asked.push(String(u)); return String(u) === 'https://boards-api.greenhouse.io/v1/boards/toast/jobs/85021' ? Response.json({ id: 85021 }) : new Response('', { status: 404 }) }) as typeof fetch
+  assert.equal(await onBoard(get, 'https://careers.toasttab.com/jobs?gh_jid=85021', 'Toast, Inc.'), 'https://job-boards.greenhouse.io/toast/jobs/85021'); assert.ok(asked.every(a => a.startsWith('https://boards-api.greenhouse.io/')))
+  for (const u of ['https://nobody.example.com/jobs?gh_jid=99999', 'https://example.com/jobs/7', ASHBY]) assert.equal(await onBoard(get, u, 'Nobody'), u)
 })

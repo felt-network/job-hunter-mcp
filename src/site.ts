@@ -148,6 +148,13 @@ export async function pageAt(get: Fetch, url: string, now: Date): Promise<Listin
   return fromPage(text, url, now)
 }
 
+const EMBEDS = /greenhouse\.io\/(?:embed\/job_(?:board|app)(?:\/js)?\?(?:[^"'\s]*?&(?:amp;)?)?for=|v1\/boards\/|(?=[a-z0-9_-]+\/jobs\/))([a-z0-9_-]+)/gi
+export async function boardsNamedOn(get: Fetch, url: string): Promise<string[]> {
+  const host = siteHost(url)
+  if (!host || !(await robotsOf(get, host)).may(url)) return []
+  return [...new Set([...(await words(get, url)).text.replace(/\\\//g, '/').replace(/%3D/gi, '=').matchAll(EMBEDS)].map(m => m[1]!.toLowerCase()))].filter(b => b !== 'embed').slice(0, 3)
+}
+
 const CAREERS = /\b(careers?|jobs?|employment|join (us|our team)|work (with|for|at) (us|\w+)|we('|’)?re hiring)\b/i, CAREERS_PATH = /\/(careers?|jobs?|employment|join-us|work-(with|for|at)-us)\b/i, CAREERS_HOST = /^(careers?|jobs?|hr)\d?\./i
 const OPENINGS = /\b(open(ings| positions| roles)|current (openings|jobs|opportunities)|(view|see|search|browse|find|all) .{0,20}(jobs|openings|positions|opportunities)|job (search|openings|listings|board)|apply)\b/i
 const NOT_FOR_THEM = /internal|alumni|student|subscribe|log-?in|sign-?(in|up)|exploration|volunteer|retiree/i, PLAINLY = /^(our )?(careers?|jobs?|employment|join (us|our team)|work (with|for|at) us|job openings|current openings|careers? (at|with) .{2,40})$/i
