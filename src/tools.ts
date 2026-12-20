@@ -73,8 +73,8 @@ const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These
 
 const AT_A_TIME = 4
 const toOpen = (hunt: Hunt): string[] => {
-  const due = cornersDue(hunt).slice(0, AT_A_TIME), zone = hunt.rules().time_zone, said = (mine: boolean) => list(due.filter(c => c.agents === mine).map(c => `${c.site}, for ${c.why}: ${c.url} ${c.opened_at === null ? 'NEVER OPENED' : `last opened ${sayDay(c.opened_at, zone)}`}`), ''), mine = said(true), theirs = said(false)
-  return due.length ? [`JOB SITES FOR WHAT THEY DO. Small ones, for one skill or one kind of work. scan_boards can't read them.${mine ? ` Open these yourself, if you have a browser: a page or two of the newest jobs on each, once a week, as a person would. If one asks whether you're human, leave it to them.\n${mine}` : ''}${theirs ? `\nThese are for the person to open, not you: the site hasn't said an agent may. Give them the link. It's on their dashboard too.\n${theirs}` : ''}\nSave what fits with save_jobs, with the site's name as the source. Then call scan_boards with looked and the site's name.`] : []
+  const due = cornersDue(hunt).slice(0, AT_A_TIME), zone = hunt.rules().time_zone
+  return due.length ? [`JOB SITES FOR WHAT THEY DO. Small ones, for one skill or one kind of work. scan_boards can't read them. If you have a browser, open each once a week and read a page or two of its newest jobs, at the pace a person would; if one asks whether you're human, leave it to them. Without a browser, give them the links. They're on the dashboard too. Save what fits with save_jobs, with the site's name as the source. Then call scan_boards with looked and the site's name.\n${list(due.map(c => `${c.site}, for ${c.why}: ${c.url} ${c.opened_at === null ? 'NEVER OPENED' : `last opened ${sayDay(c.opened_at, zone)}`}`), '')}`] : []
 }
 const toSearch = (hunt: Hunt): string[] => { const all = searches(hunt); return all.length ? [`SEARCHES. Companies finds employers near them, in any trade, whose jobs scan_boards can read. Give one posting link from there to scan_boards, add, and it follows everything that employer posts. If you can search the web, do that one yourself now: the title, the city and the word greenhouse. If you can't, ask them to open it and paste you the links. LinkedIn and Indeed don't allow programs, so leave those to the person, even if you have a browser, and ask them to paste anything that looks right. All of these are on the dashboard too:\n${list(all.flatMap(q => q.links.map(l => `${q.title}${q.place ? `, ${q.place}` : ''}, ${l.site}, this week: ${l.url}`)), '')}`] : [] }
 
@@ -637,4 +637,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.101.1'
+export const VERSION = '0.101.2'
