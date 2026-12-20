@@ -174,7 +174,7 @@ test('a posting with no hidden data is kept as the page shows it, from its title
 })
 
 test('the next jobs on the page are not part of this one', () => {
-  for (const next of ['Similar Jobs', 'Other open roles', 'More jobs', 'All open positions'])
+  for (const next of ['Similar Jobs', 'Other open roles', 'More jobs', 'All open positions', 'SIMILAR <span>JOB RESULTS</span>', 'Related job openings', 'Still looking?'])
     assert.doesNotMatch(asWritten(shown('Morning Baker', `<h2>${next}</h2><p>Night Baker, requirements: experience</p>`), 'Morning Baker')!, /Night Baker/, next)
 })
 

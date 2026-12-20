@@ -141,7 +141,7 @@ export function fromPage(html: string, url: string, now: Date): Listing | null {
   return null
 }
 
-const AFTER = /^((similar|related|other|more|recommended|latest|featured|recent|all|our) ((open|current|available) )?(jobs|roles|openings|positions|opportunities|careers|vacancies)|(jobs|roles) you (may|might)|you (may|might) also|(how to )?apply\b|submit (your|an)? ?(application|resume|cv)|share (this|job)|job alerts?|create (a )?job alert|follow us|contact us|sign up|subscribe)/
+const AFTER = /^((similar|related|other|more|recommended|latest|featured|recent|all|our) ((open|current|available) )?(jobs|roles|openings|positions|opportunities|careers|vacancies|(job|role|position|vacancy) (results|listings|postings|ads|matches|openings|opportunities))|(still|keep) looking|(jobs|roles) you (may|might)|you (may|might) also|(how to )?apply\b|submit (your|an)? ?(application|resume|cv)|share (this|job)|job alerts?|create (a )?job alert|follow us|contact us|sign up|subscribe)/
 const READS_LIKE = [/responsib|duties|what you ll do|you will|you ll/, /requirement|qualif|must have|looking for|what you (bring|need)/, /\bexperience\b|skills/, /benefits|salary|pay|compensation|per hour|insurance/]
 const LEAST = 500, LONGEST = 20_000
 const TAIL = /\n+\s*(?:- )?(?:(?:apply|share|print|save|view (?:all|other)|back to|opens in)\b.{0,40}|©.*)\s*$/i
