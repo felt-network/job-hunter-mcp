@@ -9,6 +9,7 @@ import { Hand } from './match.tsx'
 import { JobSheet, ToDecide } from './jobs.tsx'
 import type { ByText } from '../src/hunt.ts'
 import { offerOf } from '../src/offer.ts'
+import { type Change, claimMoved, wordByWord } from '../src/changes.ts'
 import { Wish, wishing } from './wish.tsx'
 import { OfferCard, Took } from './offer.tsx'
 
@@ -97,10 +98,13 @@ function ZoneDoubt({ place, zone, s }: { place: string, zone: string, s: State }
 }
 
 function NewResume({ n }: { n: NonNullable<State['next_resume']> }) {
-  const { run, busy, problem } = useAct(), say = (use: boolean) => { void run('settle_resume', { use }) }
+  const { run, busy, problem } = useAct(), say = (use: boolean) => { void run('settle_resume', { use }) }, small = n.changes.filter(c => c.was && c.now && !claimMoved(c))
+  const part = (name: string, of: Change[]) => of.length > 0 && <>{name && <h4>{name}</h4>}<ul>{of.map(c => <li>{c.was && c.now ? wordByWord(c.was, c.now).map((p, i) => <>{i > 0 && ' '}{p.how === 'same' ? p.text : p.how === 'out' ? <del>{p.text}</del> : <ins>{p.text}</ins>}</>) : c.now ?? c.was}</li>)}</ul></>
   return (
     <li class="ask"><h3>Your agent changed your {cv()}. Use the new one?</h3><p>{n.why}</p>
-      <details class="notes"><summary>See what changed, {count(n.changes.length, 'line')}</summary><ul class="changes">{n.changes.map(c => <li>{!c.was && <p class="fine"><b>New</b></p>}{c.now ? <p>{c.now}</p> : <p class="fine"><b>Taken out</b></p>}{c.was && <p class="fine">{c.now ? 'It said: ' : ''}<s>{c.was}</s></p>}</li>)}</ul></details>
+      <details class="notes"><summary>See what changed, {count(n.changes.length, 'line')}</summary><div class="changes">
+        {part('Taken out', n.changes.filter(c => !c.now))}{part('Added', n.changes.filter(c => !c.was))}{part('Says it differently', n.changes.filter(claimMoved))}
+        {small.length > 0 && <details><summary>Smaller rewording, {count(small.length, 'line')}</summary>{part('', small)}</details>}</div></details>
       <details class="notes"><summary>Read the whole new one</summary><div class="posting">{n.text}</div></details>
       <div class="row"><button disabled={busy} onClick={() => say(true)}>Use the new one</button><button disabled={busy} onClick={() => say(false)}>Keep mine</button></div><Problem>{problem}</Problem></li>
   )

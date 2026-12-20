@@ -1,4 +1,4 @@
-import type { Change } from '../src/resume.ts'
+import type { Change } from '../src/changes.ts'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Ask, Looking, Wish, Answer, GotTo, No, Resume, Busy, Fit, Hold, HuntEvent, Job, Meeting, Stage, Tab, Task, Gap, Full } from '../src/hunt.ts'
 import type { Page, Search } from '../src/boards.ts'
