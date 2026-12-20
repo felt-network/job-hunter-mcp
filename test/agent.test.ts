@@ -591,6 +591,7 @@ test('a question that is already waiting on the person is left for them, decline
   assert.match(text, /optional: Gender \[.*\] → LEAVE IT BLANK\. "I don't wish to answer" is an answer too/)
   assert.match(text, /optional: Your pronouns \[.*\] → LEAVE IT BLANK\. Question #\d+ is on their dashboard/)
   assert.match(text, /even if this is the only box left/)
+  assert.doesNotMatch(text, /Every required one has/)
   assert.match(text, /Why us\? → NO SAVED ANSWER/)
   assert.equal(text.match(/→ WAIT FOR THEM/g)!.length, 1)
   hunt.answerAsk(a.id, 'Prefer not to say')
