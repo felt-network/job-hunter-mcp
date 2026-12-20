@@ -774,3 +774,16 @@ test('a saved job can be held until a day: the check stops it until then, and to
   await say('save_jobs', { jobs: [{ id: job.id, wait: null }] })
   assert.doesNotMatch((await say('today')).text, /A HOLD HAS ENDED/)
 })
+test('a job from an ad site is matched to a board under the company\'s name only as a lead to compare, never a reason to pass, and never once it has gone out', async () => {
+  const board = { jobs: [{ id: 'a1', title: 'Senior Product Manager', jobUrl: 'https://jobs.ashbyhq.com/leadbank/a1', location: 'United States', workplaceType: 'Remote', isListed: true, descriptionPlain: 'Fishing lures.' }] }
+  const { hunt, say } = await anAgent({ 'job-board/leadbank': board })
+  const ad = 'https://wellfound.com/jobs/3651305-senior-product-manager'
+  const found = (await say('check_before_applying', { company: 'Lead Bank', role: 'Senior Product Manager', url: ad })).text
+  assert.match(found, /^GO/)
+  assert.match(found, /A BOARD UNDER THEIR NAME LISTS IT: "Senior Product Manager", https:\/\/jobs\.ashbyhq\.com\/leadbank\/a1\. If it hasn't gone out on wellfound\.com yet, and that board's page names the same company and product as the ad, apply there instead[\s\S]*If you can't open the page to compare, ask them before switching\./)
+  const other = (await say('check_before_applying', { company: 'Lead Bank', role: 'Staff Designer', url: ad })).text
+  assert.doesNotMatch(other, /BOARD UNDER THEIR NAME|pass on|not on their board/i)
+  const { job } = hunt.saveJob({ company: 'Lead Bank', role: 'Senior Product Manager', url: ad }, 'agent')
+  await say('log_event', { events: [{ job_id: job.id, kind: 'applied', text: 'Sent on Wellfound.' }] })
+  assert.doesNotMatch((await say('check_before_applying', { job_id: job.id })).text, /BOARD UNDER THEIR NAME/)
+})

@@ -10,7 +10,7 @@ import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
 import { changed, isOffPage, isWaiting, keepTexts, lookAgain, markOffPage, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted, unseen } from './posted.ts'
-import { appliedAt, othersAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, PLACES_NAMED, passOn, NO_VISA, SCAN_FOR } from './boards.ts'
+import { appliedAt, othersAt, linkOf, onBoard, theirOwn, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, PLACES_NAMED, passOn, NO_VISA, SCAN_FOR } from './boards.ts'
 import { notOnResume } from './named.ts'
 import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
@@ -377,6 +377,10 @@ export function hunterServer(c: Context): McpServer {
     let r = hunt.check(a)
     const posting = a.url ? postingOf(a.url) : null, door = posting ?? (a.url ? viewedAt(a.url) : null), extra: string[] = []
     let verdict = r.verdict, unseenForm = door === null
+    if (door === null && verdict !== 'stop' && a.role && !saved?.applied_at) {
+      const own = await theirOwn(get, a.company, a.role).catch(() => null), from = a.url && URL.canParse(a.url) ? new URL(a.url).hostname.replace(/^www\./, '') : 'the ad'
+      if (own?.match) r.reasons.push(`A BOARD UNDER THEIR NAME LISTS IT: "${own.match.role}", ${own.match.url}. If it hasn't gone out on ${from} yet, and that board's page names the same company and product as the ad, apply there instead: save that link as this job's url with save_jobs and check again, so the form is read. If you can't open the page to compare, ask them before switching.`)
+    }
     if (door && verdict !== 'stop') {
       try {
         const form = await readForm(door, get)
@@ -818,4 +822,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.146.1'
+export const VERSION = '0.146.2'

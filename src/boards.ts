@@ -125,6 +125,18 @@ export async function onBoard(get: Fetch, url: string, company = ''): Promise<st
   const board = await first([...host.slice(-1), name.replace(/ /g, ''), name.split(' ')[0]!]) ?? await first(await boardsNamedOn(get, url).catch(() => []))
   return board === null ? url : `https://job-boards.greenhouse.io/${board}/jobs/${job}`
 }
+const BOARD_AT: Record<'ashby' | 'greenhouse' | 'lever', (s: string) => string> = { ashby: s => `https://jobs.ashbyhq.com/${s}`, greenhouse: s => `https://job-boards.greenhouse.io/${s}`, lever: s => `https://jobs.lever.co/${s}` }
+export async function theirOwn(get: Fetch, company: string, role: string): Promise<{ board: string, match: Listing } | null> {
+  const slug = fold(company).replace(/ /g, '')
+  if (slug.length < 3) return null
+  for (const ats of ['ashby', 'greenhouse', 'lever'] as const) {
+    const ls = await readBoard(get, ats, slug).catch(() => null)
+    if (!ls?.length) continue
+    const best = ls.map(l => ({ l, s: likeness(l.role, role) })).filter(x => x.s >= 0.6).sort((x, y) => y.s - x.s)[0]
+    if (best) return { board: BOARD_AT[ats](slug), match: best.l }
+  }
+  return null
+}
 export async function readPosting(get: Fetch, asked: string, now: Date = new Date(), role?: string): Promise<Listing | null> {
   const url = await onBoard(get, asked)
   const p = postingOf(url), l = p ? (await readBoard(get, p.ats, p.board))?.find(x => x.key === `${p.ats}:${p.id}`) : await pageAt(get, url, now, role).catch(() => null)
