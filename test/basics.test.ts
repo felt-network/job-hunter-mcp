@@ -1,7 +1,7 @@
 import { APPROVED_DRAFT } from '../src/hunt.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agreedTo, basicAnswer, basicOf, boxFor, missingBasics, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
+import { agreedTo, basicAnswer, basicOf, boxFor, missingBasics, notSaying, toldOf, zoneDoubt, tellsFloor } from '../src/basics.ts'
 import { matchForm } from '../src/boards.ts'
 import { aHunt } from './helpers.ts'
 
@@ -96,4 +96,12 @@ test('an offer to pay for a move is not a question about a visa', () => {
   const ask = (question: string) => matchForm(hunt, [{ question, required: false, kind: 'String', choices: [] }])[0]!
   assert.equal(ask('Are you open to (sponsored) relocation to SF?').answer, null)
   assert.equal(ask('Do you require visa sponsorship?').answer, 'No')
+})
+test('declining to say is worded a hundred ways, and one answer finds the box for it', () => {
+  for (const b of ['Prefer not to say', 'Decline To Self Identify', "I don't wish to answer", 'I do not want to answer', 'Choose not to disclose', "I'd rather not say", 'Prefer Not to Specify']) {
+    assert.ok(notSaying(b), b)
+    assert.equal(boxFor('Prefer not to say', ['She, Her, Hers, Herself', 'He, Him, His, Himself', b, 'Other'], true), b)
+  }
+  for (const b of ['He, Him, His, Himself', 'No', 'Not a veteran', 'I have not worked here', 'Other', 'I am not a protected veteran']) assert.ok(!notSaying(b), b)
+  assert.equal(boxFor('He/him', ['She, Her, Hers, Herself', 'He, Him, His, Himself', 'They, Them, Theirs, Themself', 'Decline To Self Identify'], true), 'He, Him, His, Himself')
 })

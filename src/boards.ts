@@ -1,5 +1,5 @@
 import ready from '../data/starter-boards.json' with { type: 'json' }
-import { agrees, basicAnswer, boxFor, mayTell, mayTick } from './basics.ts'
+import { agrees, basicAnswer, boxFor, mayTell, mayTick, notSaying } from './basics.ts'
 import { type Everyone, type Ask, asks, searchWorkable } from './workable.ts'
 import { closeness } from './closest.ts'
 import { notOnResume } from './named.ts'
@@ -470,7 +470,7 @@ export function asksWhere(question: string): 'work' | 'live' | null {
   if (WHERE.test(question) && (!AWAY.test(question) || /\b(relocat\w*|days? ?(a|per|\/) ?week)\b/i.test(question))) return 'work'
   return LIVES.test(question) ? 'live' : null
 }
-export type Hint = { say: string, theirs: boolean, trap?: true }
+export type Hint = { say: string, theirs: boolean, trap?: true, waiting?: number }
 const ONCE = 'Before the first one, ask them once with ask_person: "May your agent tick the usual boxes for you?", with the choices "Yes" and "Show me each one"'
 const agreeing = (may: boolean | null, what: string): string => (may === false ? `ASK THEM. They want to see each statement before you agree to it, so give them its words: ${what}` : `${what}. Read all of it, agree only if it is true of them, and ask them about anything unusual. ${may === null ? ONCE : 'They said you may tick the usual ones'}. Put its words in told when you log it`)
 const LATEST = /^(what is |who is |please (list|provide|enter|share) )?(your |the name of your )?(most recent|current|last|present|current or most recent|most recent or current|most recent current)( or (most recent|current|last|previous))? (employer|company|job title|title|position|role|job)( name)?( here)?$|^current company name$/
@@ -525,20 +525,33 @@ export function hintFor(q: FormQuestion, company: string | null, resume: string 
   }
   return agrees(q.question) && (boxes.length === 0 || boxes.some(x => /^(yes|i (agree|acknowledge|confirm|consent|accept)|agree|acknowledge|confirm|accept)/.test(x.f))) && q.question.length > 25 && !/\?\s*\*?$/.test(q.question.trim()) ? { theirs: false, say: agreeing(may, 'a statement to agree to') } : null
 }
+/** They are asked in a whole sentence, and the form says "Pronouns". */
+function covers(put: string, q: FormQuestion): boolean {
+  const asked = new Set(words(q.question)), said = new Set(words(put)), within = (a: Set<string>, b: Set<string>) => a.size > 0 && [...a].every(w => b.has(w))
+  return !otherQuestion(q.question, put, q.choices.length > 0) && (likeness(put, q.question) >= 0.6 || within(asked, said) || (said.size > 1 && asked.size <= said.size * 5 && within(said, asked)))
+}
+/** A question already on their dashboard covers this one. Without it an agent picks "Decline" and calls it neutral. */
+export function waitingOn(asks: { id: number, kind: string, question: string }[], q: FormQuestion): Hint | null {
+  const on = asks.find(a => a.kind === 'question' && covers(a.question, q))
+  if (!on) return null
+  const out = q.choices.find(notSaying)
+  if (!q.required) return { theirs: false, waiting: on.id, say: `LEAVE IT BLANK. Question #${on.id} is on their dashboard with no answer yet. Blank is the only choice that isn't theirs to make${out ? `, and "${out.slice(0, 80)}" is an answer` : ''}` }
+  return { theirs: false, waiting: on.id, say: `WAIT FOR THEM. Question #${on.id}, "${on.question}", is on their dashboard with no answer yet. Don't answer this for them${out ? `, and don't pick "${out.slice(0, 80)}" in the meantime: that is an answer too` : ''}` }
+}
 export function matchForm(hunt: Hunt, questions: FormQuestion[], foundOn: string | null = null, company: string | null = null): (FormQuestion & Match & { file: boolean, box: string | null, hint: Hint | null })[] {
-  const saved = hunt.answersFor(company), resume = hunt.resume()?.text ?? null, may = mayTick(saved), tell = mayTell(saved)
+  const saved = hunt.answersFor(company), resume = hunt.resume()?.text ?? null, may = mayTick(saved), tell = mayTell(saved), asks = hunt.openAsks(), put = new Set(hunt.answeredSince('').filter(a => a.kind === 'question').map(a => a.question))
   const ours = (q: FormQuestion, about: string | null) => about !== null || !aboutThem(q.question, company)
   const match = (q: FormQuestion): Match => {
     if (foundOn && HEARD.test(q.question)) return { answer: foundOn, from: 'where this job was found', sure: true }
     const basic = basicAnswer(q.question, saved, landOf(hunt.rules()))
     if (basic !== undefined) return { answer: basic?.answer ?? null, from: basic?.from.question ?? null, sure: (basic?.sure ?? false) && ours(q, basic?.from.about ?? null) }
-    const best = hunt.findAnswers(q.question, 0.5, 1, saved.filter(a => ours(q, a.about) && !otherQuestion(q.question, a.question, q.choices.length > 0)))[0]
+    const best = hunt.findAnswers(q.question, 0.5, 1, saved.filter(a => ours(q, a.about) && !otherQuestion(q.question, a.question, q.choices.length > 0)))[0] ?? saved.find(a => put.has(a.question) && ours(q, a.about) && covers(a.question, q))
     return { answer: best?.answer ?? null, from: best?.question ?? null, sure: best !== undefined && likeness(best.question, q.question) >= 0.8 }
   }
   return questions.filter(q => !/^(latitude|longitude)$/i.test(q.question.trim())).map((q) => {
     const file = q.kind === 'file' || (FILE.test(q.question) && q.question.length < 40), before = file ? null : beforeHint(hunt, q, company), told = before?.say.startsWith('ASK') ? match(q) : null
-    const settled = told !== null && told.sure && saved.some(a => a.question === told.from && a.about !== null), ai = file ? null : aiHint(q, tell) ?? (settled ? null : before), m = file || ai ? { answer: null, from: null, sure: false } : match(q)
-    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : ai ?? hintFor(q, company, resume, may, tell) }
+    const settled = told !== null && told.sure && saved.some(a => a.question === told.from && a.about !== null), ai = file ? null : aiHint(q, tell) ?? (settled ? null : before), found = file || ai ? { answer: null, from: null, sure: false } : match(q), wait = file || ai || found.sure ? null : waitingOn(asks, q), m = wait ? { answer: null, from: null, sure: false } : found
+    return { ...q, ...m, file, box: m.answer !== null && q.choices.length ? boxFor(m.answer, q.choices, m.sure) : null, hint: file || m.answer !== null ? null : ai ?? wait ?? hintFor(q, company, resume, may, tell) }
   })
 }
 

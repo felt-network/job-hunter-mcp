@@ -575,3 +575,26 @@ test('the small print under a question reaches the agent, and a rule in it stops
   const { text } = await say('check_before_applying', { company: 'Acme', role: 'Product Engineer', url: ASHBY })
   assert.match(text, /^ASK/); assert.match(text, /applicant's own words[\s\S]*Write it yourself/); assert.match(text, /Under it: "Write it yourself, in 150 words or fewer\."/)
 })
+test('a question that is already waiting on the person is left for them, decline box included', async () => {
+  const who = { isRequired: true, descriptionHtml: '', field: { title: 'Pronouns', type: 'ValueSelect', selectableValues: ['He/him', 'She/her', 'Decline To Self Identify'].map(label => ({ label })) } }
+  const gender = { ...who, isRequired: false, field: { ...who.field, title: 'Gender', selectableValues: ['Man', 'Woman', "I don't wish to answer"].map(label => ({ label })) } }, also = { ...who, isRequired: false, field: { ...who.field, title: 'Your pronouns' } }
+  const { hunt, say } = await anAgent(form([field('Phone'), field('Name'), field('Why us?'), field('I certify that all of the information I have provided is correct and complete, that my first, middle and last name are as they appear on my identification, and that a false statement may end my employment.'), who, gender, also])), look = async () => (await say('check_before_applying', { company: 'Acme', url: ASHBY })).text
+  hunt.saveAnswer({ question: 'Phone', answer: '555-0100', said_by: 'you' })
+  hunt.saveAnswer({ question: 'Full name', answer: 'Sam Lee', said_by: 'you' })
+  assert.match(await look(), /Pronouns \[.*\] → NO SAVED ANSWER\. "Decline To Self Identify" is an answer too, so it is theirs to pick/)
+  hunt.ask({ question: 'What is your middle name?', why: 'A form asks', jobs: [] })
+  const a = hunt.ask({ question: 'What should your agent pick when a form asks for your pronouns?', why: 'Acme needs it', choices: ['He/him', 'She/her', 'Prefer not to say'], jobs: [] })
+  const text = await look()
+  assert.match(text, /^ASK/)
+  assert.match(text, new RegExp(`WAIT\\. The form needs an answer they haven't given yet: "Pronouns" \\(question #${a.id} on their dashboard\\)`))
+  assert.match(text, /Pronouns \[.*\] → WAIT FOR THEM.*don't pick "Decline To Self Identify" in the meantime/)
+  assert.match(text, /optional: Gender \[.*\] → LEAVE IT BLANK\. "I don't wish to answer" is an answer too/)
+  assert.match(text, /optional: Your pronouns \[.*\] → LEAVE IT BLANK\. Question #\d+ is on their dashboard/)
+  assert.match(text, /even if this is the only box left/)
+  assert.match(text, /Why us\? → NO SAVED ANSWER/)
+  assert.equal(text.match(/→ WAIT FOR THEM/g)!.length, 1)
+  hunt.answerAsk(a.id, 'Prefer not to say')
+  const after = await look()
+  assert.doesNotMatch(after, /WAIT/)
+  assert.match(after, /Pronouns \[.*\] → CLOSE, check it fits "What should your agent pick.*": Decline To Self Identify/)
+})

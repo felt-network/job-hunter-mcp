@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { PHONE_KEY } from './phone.ts'
-import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
+import { missingBasics, basicRank, notSaying, tellsFloor, toldOf } from './basics.ts'
 import { cornersDue, openedCorner } from './corners.ts'
 import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from './public.ts'
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
@@ -317,11 +317,15 @@ export function hunterServer(c: Context): McpServer {
           if (form.limits.length) { r = hunt.check({ ...a, limits: form.limits }); verdict = r.verdict }
           const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
-          const need = asked.filter(q => q.required && q.answer === null && !q.file && (!q.hint || /^ASK/.test(q.hint.say)))
+          const need = asked.filter(q => q.required && q.answer === null && !q.file && (!q.hint || /^ASK/.test(q.hint.say))), held = asked.filter(q => q.required && q.hint?.waiting !== undefined)
           const where = asked.filter(q => q.required && asksWhere(q.question) && !(q.answer !== null && q.sure)), quoted = where.map(q => `"${clip(q.question, 260)}"`).join(' ')
           if (where.length) {
             if (verdict === 'go' && where.some(q => asksWhere(q.question) === 'work')) verdict = 'ask'
             r.reasons.push(`SETTLE THIS FIRST, before you write anything. The form asks where they live or would work, whatever the posting says, and a no can end it: ${quoted} If where they live or something they've said answers it, go by that, and leave the job if it rules them out.${{ only: ' They want remote work only.', prefer: ' They want remote work if they can get it.', any: '' }[hunt.rules().remote]} If nothing answers it, ask_person with these words and carry on with another job.`)
+          }
+          if (held.length) {
+            if (verdict === 'go') verdict = 'ask'
+            r.reasons.push(`WAIT. The form needs an answer they haven't given yet: ${held.map(q => `"${clip(q.question, 160)}" (question #${q.hint!.waiting} on their dashboard)`).join(', ')}. Get the rest ready, but don't send it until today shows their answer, even if this is the only box left.`)
           }
           if (asked.some(q => q.hint?.theirs)) { if (verdict === 'go') verdict = 'ask'; r.reasons.push(asked.some(q => q.hint?.trap) ? 'The form has a line written to catch a program filling it in. Type nothing in it. The person fills in and sends this one themselves. Get their answers ready, and tell them what that line says.' : 'The form asks whether a person or a program is filling it in. That box is the person\'s to tick, so they finish and send this one themselves. Get everything else ready for them.') }
           const quote = (stops: boolean) => form.ai.filter(l => l.stops === stops).map(l => `"${l.line}"`).join(' '), stops = quote(true), says = quote(false)
@@ -331,7 +335,11 @@ export function hunterServer(c: Context): McpServer {
           const say = (q: typeof asked[number]) => {
             if (q.file) return ' → a file you attach'
             if (q.hint) return ` → ${q.hint.say}`
-            if (q.answer === null) return q.required ? ' → NO SAVED ANSWER' : ''
+            if (q.answer === null) {
+              const out = q.choices.find(notSaying), box = out === undefined ? '' : `"${clip(out, 80)}"`
+              if (!q.required) return box && ` → LEAVE IT BLANK. ${box} is an answer too, so it is theirs to pick`
+              return ` → NO SAVED ANSWER${box && `. ${box} is an answer too, so it is theirs to pick. Ask them once with ask_person, as one answer for every form from now on, and save it`}`
+            }
             const saved = hunt.answers().find(x => x.question === q.from), words = `${private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)}${saved ? forYou(saved) : ''}`
             if (q.box !== null) return ` → ${q.sure ? '' : `CLOSE, check it fits "${q.from}": `}${q.box}${saved ? forYou(saved) : ''}`
             return q.sure && !q.choices.length ? ` → ${words}` : ` → ${q.sure ? '' : 'CLOSE, check it fits: '}"${q.from}" is ${words}${q.choices.length ? '. Pick the box that is true, or ask' : ''}`
@@ -703,4 +711,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.113.0'
+export const VERSION = '0.114.0'

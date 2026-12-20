@@ -70,6 +70,8 @@ const STATES = new Map('AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA Californi
 const US = /^(the )?(u ?s( ?a)?|united states( of america)?( u ?s( ?a)?)?)$/
 const holds = (long: string, short: string) => ` ${long} `.includes(` ${short} `)
 
+/** "Prefer not to say", "Decline to self identify": every form words it its own way, and it is always an answer. */
+export const notSaying = (s: string): boolean => /\b(not|don t) (wish |want |willing |wishing )?(to )?(say|answer|share|disclose|specify|state|identify|respond|self identify|provide)\b|\brather not\b|^(i )?(decline|choose not)\b/.test(fold(s)) && !/\bif you\b/.test(fold(s))
 export function boxFor(answer: string, boxes: string[], sure: boolean): string | null {
   const a = fold(answer), folded = boxes.map(b => ({ b, f: fold(b) })), only = (of: typeof folded) => (of.length === 1 ? of[0]!.b : null)
   const same = folded.find(x => x.f === a)
@@ -77,6 +79,7 @@ export function boxFor(answer: string, boxes: string[], sure: boolean): string |
   if (same && (sure || !yes)) return same.b
   const rest = a.replace(/^(yes|no) ?/, '')
   if (folded.some(x => /^(yes|no)\b/.test(x.f))) return yes && sure ? only(folded.filter(x => x.f === yes)) ?? only(folded.filter(x => x.f.startsWith(`${yes} `))) : null
+  if (notSaying(answer)) return only(folded.filter(x => notSaying(x.b)))
   if (US.test(a)) return only(folded.filter(x => US.test(x.f)))
   const state = fold(answer.split(',')[1] ?? answer), name = STATES.get(state) ?? state, inStates = folded.filter(x => x.f === name || STATES.get(x.f) === name)
   if (inStates.length === 1 && [...STATES.values()].includes(name)) return inStates[0]!.b
