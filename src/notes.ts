@@ -46,3 +46,4 @@ export function readNotes(text: string): { first: Block[], more: Block[], practi
   const cut = rest.findIndex((l, i) => i > 0 && MORE.test(l.trim()))
   return cut < 0 ? { first: blocks(rest), more: [], practice } : { first: blocks(rest.slice(0, cut)), more: blocks(rest.slice(cut + 1)), practice }
 }
+export const canPractice = (text: string): boolean => readNotes(text).practice.length > 0
