@@ -34,7 +34,7 @@ export const rulesShape = {
   claiming: z.object({
     place: z.string().min(1).describe('The state or country that pays it, like "Utah"'), week_starts: z.enum(DAY_KEYS).describe('The first day of its claim week, from its own site'), files_on: z.enum(DAY_KEYS).describe('The day they file'),
     contacts: z.number().int().min(0).max(50).nullable().describe('How many job contacts a week it asks for, from its own site'), page: z.string().url().nullable().describe('Its page about what counts'),
-  }).nullable().describe('Only when they tell you they\'re collecting unemployment. Ask which state and which day they file, and look the rest up on the state\'s own site, never from memory: a wrong week loses them contacts. null when they stop'),
+  }).nullable().describe('Only when they tell you they\'re collecting unemployment. Ask which state and which day they file, and look the rest up on the state\'s own site, never from memory: a wrong week loses them contacts. Never mention it to an employer or put it on a form. null when they stop'),
   notes: z.array(z.string()).describe('Anything else the person has asked for, in their own words'),
 }
 

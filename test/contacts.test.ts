@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claimToday, claimWeek, contacts, contactsText, easiest } from '../src/contacts.ts'
+import { claimDue, claimWeek, contacts, contactsText, easiest, pickFor } from '../src/contacts.ts'
 import { contactsCsv } from '../src/import.ts'
 import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
@@ -34,7 +34,7 @@ test('a contact with nothing to show for it is listed and says so, and a company
   const rows = contacts(hunt, '2026-03-01', '2026-03-07')
   assert.deepEqual(rows.map(r => [r.company, r.confirmed, r.new_to_them]), [['Acme', true, false], ['Bolt', false, true]])
   const text = contactsText(hunt, '2026-03-01', '2026-03-07')
-  assert.match(text, /Acme[^\n]*not their first time at this company/); assert.match(text, /Bolt[^\n]*nothing shows it arrived/)
+  assert.match(text, /Acme[^\n]*not their first contact with this company/); assert.match(text, /Bolt[^\n]*nothing shows it arrived/)
   assert.match(contactsCsv(rows), /^Date,Employer,Job,What,How,Link,Employer confirmed it\r\n2026-03-03,Acme,Welder,Applied,Online application,https:\/\/acme.test\/2,Yes\r\n2026-03-04,Bolt,Welder,Applied,Application,,No confirmation saved\r\n$/)
 })
 
@@ -61,19 +61,52 @@ test('a first application goes before a company they had tried already, even one
   assert.deepEqual(easiest(contacts(hunt, '2026-03-01', '2026-03-07'), 1).map(c => c.company), ['Bolt'])
 })
 
-test('nothing about a claim shows until they say they are claiming, and then only on the day they file', async () => {
+test('nothing about a claim shows until they say they are claiming, and then from the day they can file until they have', async () => {
   const { hunt, clock } = aHunt('2026-03-08T18:00:00.000Z'), today = await callerOf(hunt, 'today'), numbers = await callerOf(hunt, 'insights'), rules = await callerOf(hunt, 'rules')
   went(hunt, 'Acme', '2026-03-03T18:00:00.000Z', { receipt: true })
-  assert.equal(claimToday(hunt), null); assert.doesNotMatch(await today({}), /UNEMPLOYMENT/)
+  assert.equal(claimDue(hunt), null); assert.doesNotMatch(await today({}), /UNEMPLOYMENT/)
   assert.match(await numbers({ contacts_from: 'claim' }), /no claim week[^]*which state pays it/)
   assert.match(await rules({ claiming: utah }), /claiming: Utah, week starts sun, files on sun, 4 contacts a week/)
-  assert.match(await today({}), /THEY FILE FOR UNEMPLOYMENT TODAY, for 2026-03-01 to 2026-03-07[^]*1 logged/)
+  assert.match(await today({}), /THEY CAN FILE THEIR UNEMPLOYMENT CLAIM for 2026-03-01 to 2026-03-07[^]*1 logged/)
   const said = await numbers({ contacts_from: 'claim' })
-  assert.match(said, /UTAH ASKS FOR 4 A WEEK[^]*Don't tell them it's enough[^]*jobs\.utah\.gov/); assert.match(said, /THE CLAIM IS THEIRS TO FILE AND SIGN/)
-  clock.now = '2026-03-09T18:00:00.000Z'
-  assert.equal(claimToday(hunt), null); assert.doesNotMatch(await today({}), /UNEMPLOYMENT/)
+  assert.match(said, /UTAH ASKS FOR 4 A WEEK\. THEY ARE 3 SHORT[^]*jobs\.utah\.gov[^]*never apply to a job just to make the count/); assert.match(said, /THE CLAIM IS THEIRS TO FILE AND SIGN/)
+  clock.now = '2026-03-11T18:00:00.000Z'
+  assert.match(await today({}), /UNEMPLOYMENT CLAIM for 2026-03-01/, 'missing the day doesn\'t lose the week')
+  assert.match(await rules({ claim_filed: '2026-03-08' }), /isn't the last day of a claim week/)
+  assert.match(await rules({ claim_filed: '2026-03-07' }), /Noted/)
+  assert.equal(claimDue(hunt), null); assert.doesNotMatch(await today({}), /UNEMPLOYMENT/)
+  clock.now = '2026-03-15T18:00:00.000Z'
+  assert.equal(claimDue(hunt)?.from, '2026-03-08')
 })
 
 test('a week with nothing in it is never filled in', () => {
-  assert.match(contactsText(aHunt().hunt, '2026-03-01', '2026-03-07'), /NOTHING IS LOGGED[^]*Never write down a contact that didn't happen/)
+  assert.match(contactsText(aHunt().hunt, '2026-03-01', '2026-03-07'), /NOTHING IS LOGGED[^]*Never add a contact that isn't in this list/)
+})
+
+test('two jobs at one company in a week are one new employer', () => {
+  const { hunt } = aHunt('2026-03-08T18:00:00.000Z')
+  went(hunt, 'Acme', '2026-03-03T18:00:00.000Z'); went(hunt, 'Acme', '2026-03-05T18:00:00.000Z', { url: 'https://acme.test/2' })
+  assert.deepEqual(contacts(hunt, '2026-03-01', '2026-03-07').map(c => [c.date, c.new_to_them]), [['2026-03-03', true], ['2026-03-05', false]])
+})
+
+test('the page and the agent are given the same contacts, the number the state asks for and two spare', () => {
+  const { hunt } = aHunt('2026-03-08T18:00:00.000Z')
+  for (let i = 0; i < 20; i++) went(hunt, `Firm ${i}`, `2026-03-0${1 + (i % 7)}T18:00:00.000Z`, { receipt: true, url: `https://f${i}.test/1` })
+  assert.equal(pickFor(hunt, contacts(hunt, '2026-03-01', '2026-03-07')).length, 12)
+  hunt.setRules({ claiming: utah })
+  const pick = pickFor(hunt, contacts(hunt, '2026-03-01', '2026-03-07')), text = contactsText(hunt, '2026-03-01', '2026-03-07')
+  assert.equal(pick.length, 6); for (const p of pick) assert.ok(text.includes(`${p.company}, Welder`))
+  assert.match(text, /Give them that many to copy and two spare[^]*keep every bracket[^]*Don't tell them it's enough/); assert.doesNotMatch(text, /SHORT/)
+})
+
+test('an offer they turned down that week is put in front of them, not answered for them', () => {
+  const { hunt } = aHunt('2026-03-08T18:00:00.000Z'), id = went(hunt, 'Acme', '2026-02-10T18:00:00.000Z')
+  hunt.log({ job_id: id, kind: 'offer', text: 'They offered', at: '2026-03-03T18:00:00.000Z', who: 'agent' }); hunt.log({ job_id: id, kind: 'withdrawn', text: 'Said no', at: '2026-03-04T18:00:00.000Z', who: 'you' })
+  assert.match(contactsText(hunt, '2026-03-01', '2026-03-07'), /let them answer:\n- 2026-03-03, Acme, Welder: an offer\n- 2026-03-04, Acme, Welder: they pulled out/)
+})
+
+test('a person who sends every application themselves is not told an agent sent them', () => {
+  const { hunt } = aHunt('2026-03-08T18:00:00.000Z'); went(hunt, 'Acme', '2026-03-03T18:00:00.000Z')
+  assert.match(contactsText(hunt, '2026-03-01', '2026-03-07'), /another agent sent any of these/)
+  hunt.setRules({ agent_applies: 'never' }); assert.doesNotMatch(contactsText(hunt, '2026-03-01', '2026-03-07'), /another agent/)
 })

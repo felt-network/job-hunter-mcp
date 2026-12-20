@@ -19,7 +19,7 @@ import { finishSignIn, Google, type GoogleClient, startSignIn } from './calendar
 import { calendarFile } from './calendar/ics.ts'
 import type { CalendarSync, Vault } from './calendar/sync.ts'
 import { EVENT_KINDS, type Hold, type Hunt, Refusal, type Tab, TABS } from './hunt.ts'
-import { claimToday, claimWeek, contacts } from './contacts.ts'
+import { claimDue, claimFiled, claimWeek, contacts, pickFor } from './contacts.ts'
 import { contactsCsv, exportCsv, exportJson, importText } from './import.ts'
 import { type Insights, insights, quietBefore } from './insights.ts'
 import { changeSchema } from './rules.ts'
@@ -91,6 +91,7 @@ export function webServer(o: WebOptions): Server {
 
   const actions: Record<string, (body: unknown) => unknown> = {
     rules: b => hunt.setRules(changeSchema.parse(b)),
+    claim_filed: b => claimFiled(hunt, z.object({ to: z.string() }).parse(b).to),
     phone: async (b) => { const { on } = z.object({ on: z.boolean() }).parse(b); if (!o.phone) throw new Refusal('This is switched on and off at the computer.'); await o.phone.turn(on) },
     answer_ask: (b) => { const a = id.extend({ answer: z.string() }).parse(b); return hunt.answerAsk(a.id, a.answer) },
     wish: b => hunt.wishFor(z.object({ text: z.string() }).parse(b).text),
@@ -300,7 +301,7 @@ export function webServer(o: WebOptions): Server {
       }
       if (path === '/api/contacts' || path === '/api/contacts.csv') {
         const claiming = hunt.rules().claiming, today = hunt.today(), week = claimWeek(claiming ?? { place: '', week_starts: 'sun', files_on: 'sun', contacts: null, page: null }, today)
-        if (path === '/api/contacts') { const from = q.get('from') ?? week.from, to = q.get('to') ?? addDays(from, 6); send({ claiming, from, to, today: claimToday(hunt) !== null, rows: contacts(hunt, from, to) }); return }
+        if (path === '/api/contacts') { const from = q.get('from') ?? week.from, to = q.get('to') ?? addDays(from, 6); const rows = contacts(hunt, from, to); send({ claiming, from, to, due: claimDue(hunt), pick: pickFor(hunt, rows), rows }); return }
         res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="work-search-log.csv"' }).end(contactsCsv(contacts(hunt, q.get('from') ?? '2000-01-01', q.get('to') ?? today))); return
       }
       if (path === '/api/export.csv') { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="job-hunt.csv"' }).end(exportCsv(hunt)); return }
