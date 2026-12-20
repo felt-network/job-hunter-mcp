@@ -82,6 +82,11 @@ export class Refusal extends Error {
   readonly next: string
   constructor(message: string, next = '') { super(message); this.next = next }
 }
+/** Refuses a word like "tomorrow" in a line that stays on the page until someone reads it. */
+export const keeps = (line: string): void => {
+  const word = /\b(today|tonight|tomorrow|yesterday)\b(?!\.\w| page)|\bthis (morning|afternoon|evening)\b|\bsince \d{1,2}(:\d\d)? ?[ap]\.?m\b(?!\.?,? (on )?(mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i.exec(line.replace(/["“][^"”]*["”]/g, ''))?.[0]
+  if (word) throw new Refusal(`You wrote "${word}". They may read this on another day, when that is wrong.`, 'Give the date instead, like Friday, March 6. If it\'s part of a name, like Tomorrow.io, put the name in double quotes.')
+}
 
 const STAGE_AFTER: Partial<Record<AnyKind, Stage>> = {
   applied: 'applied', reply: 'talking', interviewed: 'interviewing', booked: 'interviewing', offer: 'offer', accepted: 'accepted', rejected: 'rejected', withdrawn: 'withdrawn', closed: 'closed', skipped: 'skipped',
@@ -319,6 +324,7 @@ export class Hunt {
     if (job.applied_at || job.stage !== 'saved') throw new Refusal(`${job.company} is past that: it is marked ${job.stage}.`)
     if (!job.url) throw new Refusal('Save the link to the form first. They need it to send this.')
     if (why.trim() === '') throw new Refusal('Say why they have to send it themselves, in one line they will read.')
+    keeps(why)
     const told = form.map((t): Told => ({ question: t.question.trim(), answer: t.answer.trim(), ...(t.theirs ? { theirs: true } : {}) })).filter(t => t.question && t.answer)
     const digits = text?.to.replace(/\D/g, '') ?? ''
     if (text && (digits.length < 10 || digits.length > 15)) throw new Refusal(`${text.to} isn't a phone number a text can go to.`, 'Give it with its area code, as the ad has it.')
@@ -328,7 +334,7 @@ export class Hunt {
     this.run('update jobs set hand_over = ?, told = ?, by_text = ? where id = ?', why.trim(), told.length ? JSON.stringify(told) : null, sms && JSON.stringify(sms), jobId)
     return this.job(jobId)
   }
-  handedOver(): Job[] { return this.all<Job>("select * from jobs where hand_over is not null and stage = 'saved' and applied_at is null order by case fit when 'strong' then 0 when 'good' then 1 else 2 end, posted desc, id") }
+  handedOver(): Job[] { return this.all<Job>("select * from jobs where hand_over is not null and stage = 'saved' and applied_at is null order by case fit when 'strong' then 0 when 'good' then 1 else 2 end, coalesce(pay_max, pay_min) * case pay_per when 'hour' then 2080 else 1 end desc nulls last, posted desc, id") }
   toRethink(): Job[] { return this.all<Job>("select * from jobs where needs is not null and fit is not null and stage = 'saved' order by id").filter(j => needsOf(j).some(n => n.fresh)) }
   haveIt(jobId: number, ask: string, have: string | null): Job {
     if (!needsOf(this.job(jobId)).some(n => n.ask === ask)) throw new Refusal('That isn\'t one of the things they ask for any more.')
@@ -632,6 +638,7 @@ export class Hunt {
     const first = a.first ? a.first.cost.trim() : null, by = a.first?.by ?? null, today = this.today()
     if (by !== null && (!/^\d{4}-\d\d-\d\d$/.test(by) || by < today || by > addDays(today, SOON_DAYS))) throw new Refusal(`${by} isn't a day in the next two weeks.`, 'Only a question that costs them something that soon goes to the top. Ask this one without first.')
     if (first !== null && (first === '' || first.length > 140 || /[$€£!]/.test(first))) throw new Refusal('The cost line is one short plain fact, with no amounts and no exclamation marks.', 'Like: The contract starts January 4. Amounts go in why.')
+    if (kind === 'question') keeps(`${a.why} ${first ?? ''}`)
     const top = this.openAsks().filter(o => o.first !== null && o.id !== open?.id)
     if (first && top.length >= AT_THE_TOP) throw new Refusal(`${top.map(o => `#${o.id} "${o.question}"`).join(' and ')} ${top.length === 1 ? 'is' : 'are'} at the top already.`, 'Only two fit there, or none of them stands out. Ask this one without first, or, if one of those has stopped costing them anything, call ask_person with to_the_rest and its number.')
     return inTx(this.db, () => {

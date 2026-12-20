@@ -1,4 +1,4 @@
-import { type Hunt, Refusal, type Resume } from './hunt.ts'
+import { type Hunt, keeps, Refusal, type Resume } from './hunt.ts'
 import { type Change, changes } from './changes.ts'
 
 const KEY = 'resume_next'
@@ -17,6 +17,7 @@ export function proposeResume(hunt: Hunt, text: string, why: string): Change[] {
   const now = hunt.resume(), whole = text.trim()
   if (!now) throw new Refusal('There is no resume here to change. Save the one they gave you first, word for word.')
   if (why.trim() === '') throw new Refusal('Say in why what you changed, in a line or two they will read.')
+  keeps(why)
   if (whole.length < now.text.length / 3) throw new Refusal('That is only part of a resume. Give the whole text, with your changes in it.')
   const diff = changes(now.text, whole)
   if (diff.length === 0) throw new Refusal('That says the same as the one they have.')
