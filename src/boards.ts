@@ -372,7 +372,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
   const home = hunt.homeState(), away = (l: Listing): boolean => { const no = home !== null && l.text !== null && shutsOut(l.text, home) !== null; if (no) out.left_out[`not hiring in ${home}`] = (out.left_out[`not hiring in ${home}`] ?? 0) + 1; const refused = !no && visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'no'; if (refused) out.left_out[NO_VISA] = (out.left_out[NO_VISA] ?? 0) + 1; return no || refused }
   const been = new Set(q.new_employers ? firstTouch(hunt).keys() : []), metBefore = (l: Listing): boolean => { const yes = been.has(companyKey(l.company)); if (yes) out.left_out[BEEN] = (out.left_out[BEEN] ?? 0) + 1; return yes }
   const take = (l: Listing, rank: number, wider: boolean) => {
-    const shut = hunt.shut(l.company, l.role, l.text)
+    const shut = hunt.shut(l.company, l.role, l.text, l.url)
     if (q.since && l.posted && l.posted < q.since) out.left_out['older'] = (out.left_out['older'] ?? 0) + 1
     else if (!q.again && isSeen.get(l.key)) out.seen_before++
     else if (shut !== null) out.left_out[shut] = (out.left_out[shut] ?? 0) + 1
@@ -392,7 +392,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
         if (same && skipped) done.set(same, (done.get(same) ?? new Set()).add(fold(l.place)))
       }
       const no = q.again ? undefined : undecided.get(l.key)
-      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else { rememberPosted(hunt, l); out.still.push({ ...l, no }) } continue }
+      if (no !== undefined) { if (hunt.shut(l.company, l.role, l.text, l.url) || away(l)) settle.run(no); else if (!fits(hunt, l, { titles: [] }).ok) forget.run(no); else { rememberPosted(hunt, l); out.still.push({ ...l, no }) } continue }
       const fit = fits(hunt, l, { titles })
       if (!fit.ok) {
         const loose = fit.why === 'title' ? fits(hunt, l, { titles: [] }) : fit

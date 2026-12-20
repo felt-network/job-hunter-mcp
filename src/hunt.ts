@@ -7,7 +7,7 @@ import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
-import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, goThere } from './text.ts'
+import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, goThere } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -70,7 +70,7 @@ export type Tab = typeof TABS[number]
 
 export type NewJob = {
   company: string, role: string, url?: string, source?: string, place?: string, remote?: boolean, pay_min?: number, pay_max?: number, pay_currency?: string, pay_per?: 'year' | 'hour',
-  fit?: Fit, fit_why?: string, description?: string, posted?: string, needs?: Need[],
+  fit?: Fit, fit_why?: string, description?: string, posted?: string, needs?: Need[], other_site?: string,
 }
 export type Check = { verdict: 'go' | 'ask' | 'stop', reasons: string[], same_posting: Job | null, at_company: Job[] }
 
@@ -270,6 +270,7 @@ export class Hunt {
       const twin = this.all<Job>('select * from jobs where company_key = ? and posting_key is null', companyKey(n.company)).find(j => likeness(j.role, n.role) === 1 && (OPEN_STAGES as readonly string[]).includes(j.stage))
       if (twin) return { job: twin, made: false }
     }
+    const apart = this.toldApart(n.company, n.other_site)
     const posted = n.posted ? asMoment(n.posted) : key ? this.one<{ posted: string | null }>('select posted from seen where posting_key = ?', key)?.posted : null
     return inTx(this.db, () => {
       const id = this.run(`insert into jobs (company, company_key, role, url, posting_key, source, place, remote, pay_min, pay_max, pay_currency, pay_per, stage, fit, fit_why, description, added_at, last_at, posted)
@@ -278,12 +279,26 @@ export class Hunt {
       n.pay_min ?? null, n.pay_max ?? null, n.pay_currency ?? null, n.pay_per ?? null, n.fit ?? null, n.fit_why ?? null, n.description ?? null, at, at, posted ?? null)
       if (n.needs?.length) this.run('update jobs set needs = ? where id = ?', JSON.stringify(n.needs), id)
       this.addEvent({ job_id: id, at, kind: 'saved', text: n.fit_why ?? 'Saved', who })
+      if (apart) this.addEvent({ job_id: id, at, kind: 'note', text: apart, who })
       return { job: this.job(id), made: true }
     })
   }
 
-  changeJob(id: number, change: Partial<NewJob>): Job {
-    const before = this.job(id)
+  /** Null when nothing needs telling apart. Throws unless both websites are given and they differ. */
+  private toldApart(company: string, other: string | undefined): string | null {
+    const site = siteInName(company)
+    if (!site || this.one('select 1 x from jobs where company_key = ?', companyKey(company))) return null
+    const name = company.replace(/\s*\([^()]*\)\s*$/, ''), sent = this.all<Job>('select * from jobs where company_key = ? and applied_at is not null order by applied_at desc', companyKey(name))[0]
+    if (!sent) return null
+    const how = `Look at the saved link of job #${sent.id}, or the address its emails came from. If you can't find it, ask_person which ${name} they applied to.`
+    if (!other?.trim()) throw new Refusal(`They already applied to a company called ${name}. Nothing was saved.`, `To save this as a different one, give the other company's website too, in other_site. ${how}`)
+    const hired = [site, other].find(notTheirs)
+    if (hired) throw new Refusal(`${hired.trim()} belongs to a company that runs job forms or email, not to an employer. Nothing was saved.`, how)
+    if (sameSite(site, other)) throw new Refusal(`${site} and ${other.trim()} are the same website, so this is the same company. Nothing was saved.`, `Save it as ${name}. What they sent there counts.`)
+    return `Saved as a different company from the ${name} applied to on ${sayDay(sent.applied_at!, this.rules().time_zone)}: this one is ${site}, that one is ${other.trim()}.`
+  }
+  changeJob(id: number, { other_site, ...change }: Partial<NewJob>): Job {
+    const before = this.job(id), apart = change.company && companyKey(change.company) !== before.company_key ? this.toldApart(change.company, other_site) : null
     if (change.fit && !(change.fit_why ?? before.fit_why)?.trim()) throw new Refusal(NO_WHY)
     if (change.fit || change.needs) holdsUp(change.fit ?? before.fit, change.needs ?? needsOf(before))
     this.notDenied(change.needs ?? [])
@@ -300,6 +315,7 @@ export class Hunt {
     }
     const names = Object.keys(cols)
     if (names.length) this.run(`update jobs set ${names.map(c => `${c} = ?`).join(', ')} where id = ?`, ...names.map(c => cols[c]!), id)
+    if (apart) this.addEvent({ job_id: id, at: this.stamp(), kind: 'note', text: apart, who: 'agent' })
     return this.job(id)
   }
 
@@ -443,8 +459,8 @@ export class Hunt {
     return this.all<Job>(`select * from jobs where stage = 'saved' and company_key in (select company_key from jobs where applied_at is not null) order by added_at`)
       .filter((j) => { const limits = limitsIn(j.description ?? ''), now = this.room(j.company, limits); return now !== null && !now.full && this.room(j.company, limits, new Date(j.added_at))?.full === true })
   }
-  shut(company: string, role: string, text: string | null = null): 'already applied to' | 'company at its limit' | 'never-apply list' | null {
-    const rules = this.rules(), sent = this.sentTo(company)
+  shut(company: string, role: string, text: string | null = null, url: string | null = null): 'already applied to' | 'company at its limit' | 'never-apply list' | null {
+    const rules = this.rules(), other = new Set(this.elsewhere(company, url)?.jobs.map(j => j.id)), sent = this.sentTo(company).filter(j => !other.has(j.id))
     return rules.never.some(c => companyKey(c) === companyKey(company)) ? 'never-apply list'
       : sent.some(j => likeness(j.role, role) === 1) ? 'already applied to'
         : sent.filter(j => j.applied_at !== null).length >= rules.per_company ? 'company at its limit' : sent.length > 0 && this.room(company, limitsIn(text ?? ''))?.full ? 'company at its limit' : null
@@ -486,6 +502,19 @@ export class Hunt {
     const zone = this.rules().time_zone, jobs = this.all<Job>('select * from jobs where company_key = ? and applied_at is not null order by applied_at desc', companyKey(company))
     return jobs.length ? `${jobs.slice(0, 4).map(j => `${j.role} (sent ${localDate(new Date(j.applied_at!), zone)}, ${stands(j)})`).join('; ')}${jobs.length > 4 ? `; and ${jobs.length - 4} more` : ''}` : null
   }
+  /** Applications sent to this name through another careers page than this posting's: two companies can share a name. */
+  elsewhere(company: string, url: string | null | undefined): { here: string, there: string, jobs: Job[] } | null {
+    const p = url ? postingOf(url) : null
+    if (!p) return null
+    const site = (ats: string, board: string | null) => `${ats[0]!.toUpperCase()}${ats.slice(1)}${board ? ` (${board})` : ''}`, jobs: Job[] = [], there = new Set<string>()
+    for (const j of this.all<Job>('select * from jobs where company_key = ? and applied_at is not null', companyKey(company))) {
+      const q = j.url ? postingOf(j.url) : null, ats = q?.ats ?? (j.url ? undefined : /^(ashby|greenhouse|lever|workable)$/i.exec(j.source?.trim() ?? '')?.[1]?.toLowerCase())
+      if (ats === undefined) continue
+      if (ats === p.ats && (!q || q.board.toLowerCase() === p.board.toLowerCase())) return null
+      jobs.push(j); there.add(site(ats, q?.board ?? null))
+    }
+    return jobs.length ? { here: site(p.ats, p.board), there: [...there].join(' and '), jobs } : null
+  }
   passedOn(key: string): string | null {
     const p = this.one<{ why: string, passed_at: string }>('select why, passed_at from seen where posting_key = ? and open = 0 and why is not null', key)
     return p ? `You passed on this posting on ${sayDay(p.passed_at, this.rules().time_zone)}: "${p.why}".` : null
@@ -506,12 +535,14 @@ export class Hunt {
     const no = key && !same ? this.passedOn(key) : null
     if (no) worse('stop', `${no} If that has changed, save the job first: that takes the pass back.`)
     if (rules.never.some(c => companyKey(c) === ck)) worse('stop', `${n.company} is on the never-apply list.`)
+    const apart = this.elsewhere(n.company, n.url), full = apart ? 'ask' : 'stop'
     const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)
-    if (recent.length >= rules.per_company) worse('stop', `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
+    if (recent.length >= rules.per_company) worse(full, `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
     else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}.`)
     const theirs = this.room(n.company, n.limits ?? limitsIn(same?.description ?? ''))
-    if (theirs && !same?.applied_at) { if (theirs.full) worse('stop', this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
+    if (theirs && !same?.applied_at) { if (theirs.full) worse(full, this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
+    if (apart) reasons.unshift(`FIRST, IS IT THE SAME COMPANY? This posting is on ${apart.here}. What went to ${n.company} before went through ${apart.there}. Two companies can share a name, and one company can have two careers pages. Compare each one's website address: the posting's own company link, and for the earlier one its saved link, or the address its receipt or reply email came from. The same address means the same company, however different the pages look. Only if the two addresses differ, save this posting with the company name and its address, like "${n.company} (theirs.com)", with the other one's address in other_site, and run this again. If you can't find an address for the earlier one, ask_person which ${n.company} they applied to. Never rename to get past a stop on a guess.`)
     const alike = atCompany.length ? [] : this.whoIsHere([n.company])[0]!.close.filter(j => j.applied_at !== null && ` ${fold(j.company)} ${fold(n.company)} `.split(' ')[1] === fold(n.company).split(' ')[0])
     if (alike.length) reasons.push(`This may be a company they already applied to under another name: ${alike.slice(-4).map(j => `${j.company}, ${j.role} (job #${j.id}, sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}. Look before you send. If it is, save this one under that name.`)
     const undated = atCompany.filter(j => j.stage === 'applied' && j.applied_at === null && j.id !== same?.id)

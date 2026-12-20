@@ -73,3 +73,43 @@ test('one employer under two names is one employer when the job board is the sam
   assert.equal(hunt.knownAs('Staffing Partner', url(5)), 'Staffing Partner')
   assert.match(hunt.check({ company: 'Mercy', role: 'School Nurse', url: 'https://mercy.example/jobs/1' }).reasons.join(), /under another name: Mercy Health, Float Nurse/)
 })
+
+test('two companies with one name are told apart, and one company on one careers page is left alone', async () => {
+  const gh = (b: string, n: number) => `https://job-boards.greenhouse.io/${b}/jobs/${n}`, ask = (url: string) => hunt.check({ company: 'Harbor', role: 'Product Engineer', url })
+  const { hunt } = aHunt(), sent = (url: string | undefined, role: string, source?: string) => {
+    const { id } = hunt.saveJob({ company: 'Harbor', role, ...(url && { url }), ...(source && { source }) }, 'agent').job
+    hunt.log({ job_id: id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  }
+  hunt.setRules({ per_company: 1 }); sent(undefined, 'Support Engineer', 'Workable')
+  const first = ask(gh('harborgov', 1))
+  assert.equal(first.verdict, 'ask'); assert.match(first.reasons[0]!, /^FIRST, IS IT THE SAME COMPANY\? This posting is on Greenhouse \(harborgov\)\. What went to Harbor before went through Workable\./)
+  assert.equal(hunt.shut('Harbor', 'Product Engineer', null, gh('harborgov', 1)), null)
+  assert.equal(hunt.shut('Harbor', 'Product Engineer'), 'company at its limit')
+  const save = (company: string, other_site?: string) => hunt.saveJob({ company, role: 'Product Engineer', url: gh('harborgov', 1), ...(other_site && { other_site }) }, 'agent')
+  assert.throws(() => save('Harbor (harbor.gov)'), /already applied to a company called Harbor/)
+  assert.throws(() => save('Harbor (harbor.gov)', 'https://www.harbor.gov/jobs'), /the same website, so this is the same company/)
+  assert.throws(() => save('Harbor (harbor.gov)', 'people@mail.harbor.gov'), /the same website/)
+  for (const form of ['noreply@candidates.workablemail.com', 'https://apply.workable.com/harbor', 'us.greenhouse-mail.io']) assert.throws(() => save('Harbor (harbor.gov)', form), /runs job forms or email/)
+  assert.equal(ask(gh('harborgov', 1)).verdict, 'ask')
+  const { job } = save('Harbor (harbor.gov)', 'harborcalendars.com')
+  assert.match(hunt.jobEvents(job.id).map(e => e.text).join(), /Saved as a different company from the Harbor applied to on .*: this one is harbor\.gov, that one is harborcalendars\.com\./)
+  for (const n of [1, 2]) assert.deepEqual([ask(gh('harborgov', n)).verdict, ask(gh('harborgov', n)).reasons], ['go', []])
+  assert.equal(hunt.saveJob({ company: 'Harbor', role: 'Data Engineer', url: gh('harborgov', 3) }, 'agent').job.company, 'Harbor (harbor.gov)')
+  assert.equal(hunt.check({ company: 'Harbor', role: 'Product Engineer' }).verdict, 'stop')
+})
+test('a job already saved can be told apart later, and only with both websites', () => {
+  const { hunt } = aHunt(), one = hunt.saveJob({ company: 'Relay', role: 'Support Engineer', source: 'Ashby' }, 'agent').job, two = hunt.saveJob({ company: 'Relay', role: 'Product Engineer', url: 'https://job-boards.greenhouse.io/relay9/jobs/9' }, 'agent').job
+  hunt.log({ job_id: one.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  assert.throws(() => hunt.changeJob(two.id, { company: 'Relay (relay.example)' }), /already applied to a company called Relay/)
+  assert.equal(hunt.changeJob(two.id, { company: 'Relay (relay.example)', other_site: 'relaybank.example' }).company, 'Relay (relay.example)')
+  assert.equal(hunt.elsewhere('Relay (relay.example)', two.url), null)
+})
+test('a company is the same one when anything went through this careers page, or nobody wrote down where it went', () => {
+  const { hunt } = aHunt(), url = (b: string, n: number) => `https://job-boards.greenhouse.io/${b}/jobs/${n}`
+  for (const [company, where, source] of [['Same', url('same', 5), null], ['Moved', url('moved', 6), null], ['Unsaid', null, 'Wellfound'], ['Named', null, 'Greenhouse']] as const) {
+    const { id } = hunt.saveJob({ company, role: 'Support Engineer', ...(where && { url: where }), ...(source && { source }) }, 'agent').job
+    hunt.log({ job_id: id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  }
+  assert.deepEqual([hunt.elsewhere('Same', url('same', 1)), hunt.elsewhere('Unsaid', url('unsaid', 1)), hunt.elsewhere('Named', url('named', 1)), hunt.elsewhere('Nobody', url('nobody', 1))], [null, null, null, null])
+  assert.equal(hunt.elsewhere('Moved', url('moved2', 1))?.there, 'Greenhouse (moved)')
+})

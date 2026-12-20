@@ -2,10 +2,17 @@ const SUFFIX = /\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|
 
 export const fold = (s: string): string => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
+const bareSite = (s: string): string => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/^.*@/, '').replace(/^(www|careers|jobs|mail|email)\./, '')
+const IN_BRACKETS = /\(\s*((?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\/?)\s*\)\s*$/i
+/** "Harbor (harbor.gov)": the website tells two companies with one name apart. */
+export const siteInName = (name: string): string | null => { const m = IN_BRACKETS.exec(name); return m ? bareSite(m[1]!) : null }
+/** A form company's or a mail company's address says nothing about who the employer is. */
+export const notTheirs = (site: string): boolean => /(^|\.)(greenhouse(-mail)?\.io|ashbyhq\.com|ashbymail\.com|lever\.co|workable(mail)?\.com|myworkday(jobs)?\.com|rippling\.com|gem\.com|smartrecruiters\.com|bamboohr\.com|icims\.com|jobvite\.com|breezy\.hr|linkedin\.com|indeed\.com|wellfound\.com|ycombinator\.com|gmail\.com|outlook\.com|yahoo\.com|icloud\.com)$/.test(bareSite(site))
+export const sameSite = (a: string, b: string): boolean => { const x = bareSite(a), y = bareSite(b); return x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`) }
 export const companyKey = (name: string): string => {
-  const base = fold(name.replace(/\(.*?\)/g, ' '))
+  const base = fold(name.replace(/\(.*?\)/g, ' ')), site = siteInName(name)
   const short = base.replace(SUFFIX, ' ').replace(/\s+/g, '')
-  return short === '' ? base.replace(/\s+/g, '') : short
+  return `${short === '' ? base.replace(/\s+/g, '') : short}${site ? `@${site}` : ''}`
 }
 
 const WHY = /\b(why|interest(s|ed)?|excit\w+|motivat\w+|resonat\w+|mission|draws?|drew|attract\w*|appeal\w*|stands? out)\b/i
