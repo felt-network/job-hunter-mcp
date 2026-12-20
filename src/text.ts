@@ -42,6 +42,10 @@ export const otherQuestion = (asked: string, saved: string, boxes: boolean): boo
 }
 export const atLength = (question: string): boolean => WHY.test(question) || question.length > 140 || /\b(describe|tell us|tell me|share an? example|walk us|in your own words|cover letter)\b/i.test(question)
 
+export const ONE_TAP = { question: 170, typed: 110, why: 130, choices: 4, choice: 18, all: 40 }
+export const shortChoices = (c: string[]): boolean => c.length > 0 && c.length <= ONE_TAP.choices && c.every(x => x.length <= ONE_TAP.choice) && c.join('').length <= ONE_TAP.all
+export const oneTap = (question: string, why: string, choices: string[] | null): boolean => why.length <= ONE_TAP.why && (choices === null ? question.length <= ONE_TAP.typed && !atLength(question) : question.length <= ONE_TAP.question && shortChoices(choices))
+
 const STOP = new Set(['a', 'an', 'the', 'of', 'for', 'to', 'in', 'on', 'at', 'and', 'or', 'is', 'are', 'you', 'your', 'do', 'does', 'this', 'that', 'we', 'us', 'our', 'with', 'be', 'will', 'have', 'please', 'if', 'as', 'it', 'by', 'what', 'which', 'any', 'i', 'my', 'from', 'url', 'link', 'profile', 'enter', 'provide'])
 
 const SAME: [RegExp, string][] = [[/\baccounting\b/g, 'accountancy'], [/\b(front|back) end\b/g, '$1end'], [/\bfull stack\b/g, 'fullstack'], [/\bsr\b/g, 'senior'], [/\bjr\b/g, 'junior'], [/\bmgr\b/g, 'manager'], [/\beng\b/g, 'engineer']]

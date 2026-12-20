@@ -118,6 +118,13 @@ export const payText = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'p
   return `${sign}${[...new Set([j.pay_min, j.pay_max].filter(x => x !== null).map(n))].join('–')}${j.pay_per === 'hour' ? ' an hour' : ''}`
 }
 const YEAR = 2080
+type Paid = Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>
+const ofOne = (j: Paid): number => (j.pay_currency && j.pay_currency !== land.currency ? 0 : (j.pay_max ?? j.pay_min ?? 0) * (j.pay_per === 'hour' ? YEAR : 1))
+export const worth = (jobs: Paid[]): number => Math.max(0, ...jobs.map(ofOne))
+export const atStake = (jobs: Paid[]): string | null => {
+  const top = [...jobs].sort((a, b) => ofOne(b) - ofOne(a))[0], best = top && { ...top, pay_currency: top.pay_currency ?? land.currency }
+  return !best || ofOne(best) === 0 ? null : jobs.length === 1 ? payText(best) : `up to ${payText({ ...best, pay_min: null, pay_max: best.pay_max ?? best.pay_min })}`
+}
 export const byYear = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>, r: Rules): string | null => (j.pay_per !== 'hour' || r.pay_floor === null || r.hourly_floor !== null ? null : payText({ pay_min: j.pay_min && j.pay_min * YEAR, pay_max: j.pay_max && j.pay_max * YEAR, pay_currency: j.pay_currency, pay_per: 'year' }))
 export const payFor = (j: Pick<Job, 'pay_min' | 'pay_max' | 'pay_currency' | 'pay_per'>, r: Rules): string | null => { const p = payText(j), y = byYear(j, r); return p && y ? `${p}, about ${y} a year full time` : p }
 export const floorText = (r: Rules): string | null => (r.pay_floor !== null ? payText({ pay_min: null, pay_max: r.pay_floor, pay_currency: land.currency, pay_per: 'year' }) : r.hourly_floor !== null ? payText({ pay_min: null, pay_max: r.hourly_floor, pay_currency: land.currency, pay_per: 'hour' }) : null)

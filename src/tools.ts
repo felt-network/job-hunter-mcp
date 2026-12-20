@@ -25,7 +25,7 @@ import { landOf } from './land.ts'
 import { sponsors } from './sponsor.ts'
 import { MENDED } from './copies.ts'
 import { saidOnResume, sayOnResume } from './gaps.ts'
-import { aboutOffice, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, viewedAt, ownLines, partOf, sayRead, limitsIn, goThere, leaveBy } from './text.ts'
+import { aboutOffice, ONE_TAP, oneTap, shortChoices, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, viewedAt, ownLines, partOf, sayRead, limitsIn, goThere, leaveBy } from './text.ts'
 import { addDays, wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const TODAY = 'job-hunter://today'
@@ -452,7 +452,10 @@ export function hunterServer(c: Context): McpServer {
       if (same.length) throw new Refusal(`They're already being asked about working from an office: ${same.map(o => `#${o.id} "${o.question}"`).join(', ')}. Job by job is the same question over and over.`, 'Ask for their rule once. Take those back with drop, then ask something like "How much time in an office would you do for the right job?", with choices that run from remote only to the most any of these jobs wants, every job it settles in jobs, and in why what each answer would mean for them. When they answer, keep it with rules, add_note, and decide the next ones by it.')
       return hunt.ask({ question: a.question, why: a.why, ...(a.choices ? { choices: a.choices } : {}), ...(a.jobs ? { jobs: a.jobs } : {}), ...(a.stops_applying ? { stops: true } : {}), ...(a.first ? { first: a.first } : {}) })
     })()
-    return `Question #${q.id} is on their dashboard${q.stops ? ', at the top, and NO APPLICATION GOES OUT until it is settled' : q.first ? ', at the top' : ''}. If you are talking with them now, ask it here too. Either way, carry on with ${q.stops ? 'finding jobs, replies and interviews' : 'other jobs'}: today shows the answer when it comes. If they answer here, save it with answers and answers_question ${q.id}.`
+    const picks = q.choices === null ? null : JSON.parse(q.choices) as string[], wide = picks !== null && !shortChoices(picks)
+    const long = q.why.length > ONE_TAP.why, limits = [long ? `why is ${ONE_TAP.why} characters or fewer (it is ${q.why.length})` : '', wide ? `the choices are ${ONE_TAP.choices} at most, ${ONE_TAP.choice} characters each and ${ONE_TAP.all} together` : ''].filter(Boolean).join(' and ')
+    const folded = q.kind === 'question' && !q.stops && !q.first && !oneTap(q.question, q.why, picks) && oneTap(q.question, '', wide ? ['Yes'] : picks) ? `\n\nFOLDED AWAY, so they may not see it soon. It goes in the list they answer with one tap if ${limits}.${long ? ' Shorten why only by cutting words, never a fact they need to answer truly: what exactly is asked, a requirement, a date.' : ''}${wide ? ' Shorten the choices only if each still means what it did. Never merge two, and never drop one, like "Only part-time", to make room.' : ''} If it fits then, ask again with the question word for word as before. If it doesn't fit, leave it as it is and tell them yourself that it's waiting. If a late answer costs them something on a known date, ask again with first.` : ''
+    return `Question #${q.id} is on their dashboard${q.stops ? ', at the top, and NO APPLICATION GOES OUT until it is settled' : q.first ? ', at the top' : ''}. If you are talking with them now, ask it here too. Either way, carry on with ${q.stops ? 'finding jobs, replies and interviews' : 'other jobs'}: today shows the answer when it comes. If they answer here, save it with answers and answers_question ${q.id}.${folded}`
   })
 
   tool('answers', 'Saved answers', 'What the person has said about themselves, for filling in forms. op find: the saved answers closest to a question. op get: one answer in full, private ones too. op list: all of them. op save: keep something for next time, and say where it came from. op forget: delete one. op resume: their resume, whole, or with answer, save it word for word as they gave it to you. A version you changed goes in with why too, and waits for their yes: until then theirs stays, and theirs is the one to send. op profiles: the sites where that resume is posted, like LinkedIn, Indeed or Wellfound, and which still show an old one. Pass profiles only for ones seen to match, or with old true for ones seen not to. op public: their public work on GitHub, read for them: what they can say with a link beside it, and what they must not. Save only what the person said, what their resume states, or a draft they approved word for word. Never a guess.', {
@@ -763,4 +766,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.134.1'
+export const VERSION = '0.135.0'

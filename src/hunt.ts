@@ -655,6 +655,7 @@ export class Hunt {
     if (first && top.length >= AT_THE_TOP) throw new Refusal(`${top.map(o => `#${o.id} "${o.question}"`).join(' and ')} ${top.length === 1 ? 'is' : 'are'} at the top already.`, 'Only two fit there, or none of them stands out. Ask this one without first, or, if one of those has stopped costing them anything, call ask_person with to_the_rest and its number.')
     return inTx(this.db, () => {
       if (open && (a.stops || first || fold(open.question) === fold(a.question))) this.run('update asks set why = ? where id = ?', a.why.trim(), open.id)
+      if (open && a.choices) this.run('update asks set choices = ? where id = ?', JSON.stringify(a.choices), open.id)
       if (open && a.stops) this.run('update asks set stops = 1 where id = ?', open.id)
       if (open && first) this.run('update asks set first = ?, first_by = ? where id = ?', first, by, open.id)
       const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at, stops, first, first_by) values (?,?,?,?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp(), Number(a.stops ?? false), first, by)

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without, cv } from './lib.ts'
+import { atStake, atTime, byDay, clock, count, dateKey, daysSince, dayWord, go, type Insights, type Job, lower, shortDay, since, type State, timeKnown, useAct, useData, without, worth, cv } from './lib.ts'
 import { atLength, isRecorded } from '../src/text.ts'
 import { anyTime, Doubt, type Kept, KeptFree, MeetingSheet, Notes, Practice, Prep, TheyAsk, Where, Trip } from './meeting.tsx'
 import { Area, Copy, Field, formData, Problem } from './ui.tsx'
@@ -316,6 +316,7 @@ const foldedOnes = (s: State, quick: State['asks']): State['asks'] => {
   return f.length > FOLD_OVER ? f : []
 }
 const FIT = ['strong', 'good', 'stretch'], bestFit = (a: State['asks'][number]): number => Math.min(...a.jobs.map(j => { const at = FIT.indexOf(j.fit ?? ''); return at < 0 ? FIT.length : at }), FIT.length)
+const pays = (a: State['asks'][number]): number => worth(a.jobs.filter(j => j.stage === 'saved'))
 const writing = (a: State['asks'][number]): boolean => a.kind === 'question' && a.choices === null && atLength(a.question)
 const jobsAsking = (s: State, quick = quickOnes(s)): (number | string)[] => [...new Set([...s.tasks.map(t => t.job.id), ...(quick.length ? ['quick'] : []), ...s.asks.filter(a => a.kind !== 'apply' && !quick.includes(a)).map(a => single(a)?.id ?? `a${a.id}`), ...overdue(s).map(o => o.job.id), ...s.unfinished.map(m => m.job_id ?? `m${m.id}`)])]
 const cards = (s: State): number => jobsAsking(s).length + Number(s.hand.length > 0) + Number(s.unsettled.length > 0) + Number(s.unsure.length > 0) + Number(s.zone_doubt !== null) + Number(s.next_resume !== null)
@@ -408,14 +409,13 @@ function Day({ s: all }: { s: State }) {
   const panel = (title: string, list: State['asks']) => list.length > 0 && <li class="ask quicks" key={title}><h2>{title}</h2><ul>{list.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} fold onDone={answered} />)}</ul></li>
   const was = useRef(false), crowded = was.current = was.current || cards(s) > 4, asksOf = (gs: About[][]): State['asks'] => gs.flatMap(g => s.asks.filter(a => g.some(x => x.key === `a${a.id}`))), onlyAsks = (g: About[]): boolean => g.every(x => x.key.startsWith('a'))
   const others = first.filter(g => !timed(g) && !due(g) && !wide.includes(g)), write = [...asksOf(later), ...folded.filter(writing)], before = (a: State['asks'][number]) => s.meetings.find(m => a.jobs.some(j => j.id === m.job_id)), row = (a: State['asks'][number], among: string) => { const m = before(a), who = m && a.jobs.find(j => j.id === m.job_id)!.company; return <AskCard key={`a${a.id}`} a={a} now={s.now} fold among={among} onDone={answered} {...(m ? { note: `Before ${dayWord(m.starts, s.now).replace(/^T(?=oday|omorrow)/, 't')}, when you talk to ${who}` } : {})} /> }
-  const soonest = (a: State['asks'][number], b: State['asks'][number]) => Number(!before(a)) - Number(!before(b)) || (before(a)?.starts ?? '').localeCompare(before(b)?.starts ?? '') || bestFit(a) - bestFit(b)
-  const loose = [...asksOf(wide.slice(1)), ...asksOf(others.filter(onlyAsks)), ...folded.filter(a => !writing(a))].sort(soonest), tapped = [...loose.filter(a => isQuick(a) && !before(a)), ...quick].sort((a, b) => b.jobs.length - a.jobs.length), bigger = loose.filter(a => !tapped.includes(a)), helps = new Set(tapped.flatMap(a => a.jobs.map(j => j.id))).size
+  const soonest = (a: State['asks'][number], b: State['asks'][number]) => Number(!before(a)) - Number(!before(b)) || (before(a)?.starts ?? '').localeCompare(before(b)?.starts ?? '') || bestFit(a) - bestFit(b) || pays(b) - pays(a)
+  const loose = [...asksOf(wide.slice(1)), ...asksOf(others.filter(onlyAsks)), ...folded.filter(a => !writing(a))].sort(soonest), tapped = [...loose.filter(a => isQuick(a) && !before(a)), ...quick].sort((a, b) => pays(b) - pays(a) || b.jobs.length - a.jobs.length), bigger = loose.filter(a => !tapped.includes(a)), more = tapped.slice(1), helps = new Set(more.flatMap(a => a.jobs.map(j => j.id))).size, best = atStake(more.flatMap(a => a.jobs.filter(j => j.stage === 'saved')))
   const left = done.filter(d => !d.reply && !s.asks.some(a => a.id === d.id)).map(d => <Answered key={`d${d.id}`} d={d} onUndo={() => setDone(done.filter(x => x.id !== d.id))} />)
   const short = (
-    <>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{first.filter(g => timed(g) && !due(g)).map(group)}{s.next_resume && <NewResume n={s.next_resume} />}{s.unsettled.length > 0 && <Unsettled s={s} />}{wide.slice(0, 1).map(group)}{others.filter(g => !onlyAsks(g)).map(group)}{left}
+    <>{s.zone_doubt && <ZoneDoubt {...s.zone_doubt} s={s} />}{first.filter(due).map(group)}{tapped[0] && <li class="ask quicks" key="quick"><ul><AskCard key={`a${tapped[0].id}`} a={tapped[0]} now={s.now} quick onDone={answered} />{more.length > 0 && <Row title={count(more.length, 'more quick one')} note={`For ${count(helps, 'job')}${best ? `, ${best}` : ''}`}><ul>{more.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></Row>}</ul></li>}{first.filter(g => timed(g) && !due(g)).map(group)}{s.next_resume && <NewResume n={s.next_resume} />}{s.unsettled.length > 0 && <Unsettled s={s} />}{wide.slice(0, 1).map(group)}{others.filter(g => !onlyAsks(g)).map(group)}{left}
       <li class="ask quicks" key="rest"><h2>The rest, a tap at a time</h2><ul>
         {bigger.filter(before).map(a => row(a, 'rest'))}
-        {tapped.length > 0 && <Row title="Quick ones" note={`${count(tapped.length, 'question')}, for ${count(helps, 'job')}`}><ul>{tapped.map(a => <AskCard key={`a${a.id}`} a={a} now={s.now} quick onDone={answered} />)}</ul></Row>}
         {s.hand.length > 0 && <Row title={s.hand.length === 1 ? 'Ready for you to send' : `${s.hand.length} ready for you to send`} note={s.hand.some(j => j.changed) ? `${list(s.hand.filter(j => j.changed).slice(0, 3).map(j => j.company))} changed ${s.hand.filter(j => j.changed).length === 1 ? 'its posting' : 'their postings'}` : upTo(named(s.hand), AT_A_GLANCE)}><ul>{s.hand.map(j => <li key={j.id}><Hand j={j} name file={s.has_resume} s={s} onSettled={settle} /></li>)}</ul></Row>}
         {bigger.filter(a => !before(a)).map(a => row(a, 'rest'))}
         {s.unsure.length > 0 && <GotRight s={s} row />}
