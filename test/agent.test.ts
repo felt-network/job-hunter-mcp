@@ -693,3 +693,26 @@ test('a question comes with a link that opens just that one, and says where it o
   assert.match(out, /https:\/\/hunt\.example\/#\/\?ask=1 To open several/); assert.doesNotMatch(out + listOut, /only opens on/)
   assert.doesNotMatch(none + listNone, /ask=/)
 })
+
+test('the questions still waiting come best paid first, each with what its best job pays', async () => {
+  const a = await anAgent({}, aHunt(), 'http://127.0.0.1:4747'), job = (company: string, pay_max: number | null) => a.hunt.saveJob({ company, role: 'Engineer', ...(pay_max ? { pay_max, pay_per: 'year' as const } : {}) }, 'agent').job.id
+  const low = job('Lowly', 120000), high = job('Highly', 276000), none = job('Nopay', null)
+  await a.say('ask_person', { question: 'What is your favorite color?', why: 'A form asks.', jobs: [low] })
+  await a.say('ask_person', { question: 'Are you a pilot?', why: 'A form asks.', choices: ['Yes', 'No'], jobs: [none] })
+  await a.say('ask_person', { question: 'What is your middle name?', why: 'Two forms ask.', jobs: [high, low] })
+  const list = /ALREADY ASKED[^\n]*\n((?:- .*\n?)*)/.exec((await a.say('today')).text)![1]!.trim().split('\n')
+  assert.deepEqual(list.map(l => /"([^"]+)"/.exec(l)![1]), ['What is your middle name?', 'What is your favorite color?', 'Are you a pilot?'])
+  assert.match(list[0]!, /holding 2 jobs, the best paid of them up to 276K$/)
+  assert.doesNotMatch(list[2]!, /best paid/)
+})
+
+test('a question with a date to answer by comes before a better paid one, and hourly pay is weighed by the year', async () => {
+  const a = await anAgent({}, aHunt(), 'http://127.0.0.1:4747'), job = (company: string, pay_max: number, pay_per: 'year' | 'hour') => a.hunt.saveJob({ company, role: 'Engineer', pay_max, pay_per }, 'agent').job.id
+  const year = job('Yearly', 120000, 'year'), hour = job('Hourly', 90, 'hour'), rich = job('Richly', 276000, 'year')
+  await a.say('ask_person', { question: 'What is your middle name?', why: 'A form asks.', jobs: [rich] })
+  await a.say('ask_person', { question: 'Can you start on the fourth?', why: 'They need to know.', jobs: [year], first: { cost: 'The contract starts in early March.', by: '2026-03-10' } })
+  await a.say('ask_person', { question: 'What is your favorite color?', why: 'A form asks.', jobs: [hour] })
+  const list = /ALREADY ASKED[^\n]*\n((?:- .*\n?)*)/.exec((await a.say('today')).text)![1]!.trim().split('\n')
+  assert.deepEqual(list.map(l => /"([^"]+)"/.exec(l)![1]), ['Can you start on the fourth?', 'What is your middle name?', 'What is your favorite color?'])
+  assert.match(list[2]!, /up to 90\b.*hour/)
+})

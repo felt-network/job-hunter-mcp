@@ -143,6 +143,9 @@ const askLink = (c: Context, id: number): string => {
   const at = c.dashboard()
   return at ? ` Telling them it's on the dashboard isn't enough, when many others are there. Give them this link, which opens just this question: ${at}/#/?ask=${id}${onlyHere(at) && `${onlyHere(at)}, never on a phone or another computer. If they're reading you somewhere else, ask the question in your own message.`} To open several you're asking about together, put their numbers in one link, separated by commas.` : ''
 }
+const yearly = (j: Job): number => (j.pay_max ?? j.pay_min ?? 0) * (j.pay_per === 'hour' ? 2080 : 1)
+const topPay = (jobs: Job[]): string | null => { const best = [...jobs].sort((a, b) => yearly(b) - yearly(a))[0]; const p = best && yearly(best) > 0 ? pay({ ...best, pay_min: null }) : null; return p && `the best paid of them up to ${p}` }
+const byWorth = <A extends { jobs: Job[], kind?: string | null, first?: unknown }>(asks: A[]): A[] => [...asks].sort((x, y) => Number(y.kind === 'reply') - Number(x.kind === 'reply') || Number(y.first != null) - Number(x.first != null) || Math.max(0, ...y.jobs.map(yearly)) - Math.max(0, ...x.jobs.map(yearly)))
 export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
@@ -226,7 +229,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   part('THE PERSON ADDED THESE. Read each posting whole (find_jobs with its id has what they pasted), then save_jobs with that id, adding fit, fit_why and whatever is missing. If there is no text and you can\'t open the link, ask them to paste it:', theirsToRead.slice(0, 8).map(j => `${jobLine(j, zone)}${j.description ? ' · they pasted the posting' : j.url ? ` · ${j.url}` : ' · no link or text'}${(w => w ? ` · UNDER THE FLOOR. ${w}` : '')(hunt.underFloor(j.pay_max, j.pay_per, j.pay_currency))}`))
   const lost = hunt.unconfirmed()
   part('THESE MAY NOT HAVE ARRIVED. What the page showed doesn\'t say it got them, and no email has come. Look in the mailbox once more, spam too, then open the posting and see whether the site knows them. If there is no trace, tell the person, and don\'t send it again without asking:', [...lost.slice(0, 5).map(j => `${jobLine(j, zone)} · the page showed: "${clip(j.proof ?? 'nothing', 90)}"`), ...(lost.length > 5 ? [`and ${lost.length - 5} more like these`] : [])])
-  part(`ALREADY ASKED, waiting on the person (don't ask again${at ? `. Bring up only the few that matter now, at most five, and give one link that opens just those: ${at}/#/?ask= and their numbers, separated by commas${onlyHere(at) && `.${onlyHere(at)}`}` : ''}):`, hunt.openAsks().map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}` : ''}${(said => (said.length ? `. SINCE THEN THEY HAVE SAID ${said.map(x => `"${x.question}": ${x.private ? 'saved, private' : x.answer}`).join('; ')}. If that settles it, take the question back with ask_person, drop ${a.id}. If part is still open, drop it and ask only that part` : ''))(hunt.saidSince(a))}`))
+  part(`ALREADY ASKED, waiting on the person (don't ask again${at ? `. Bring up only the few that matter now, at most five, starting from the top: any marked first come before the rest, then the best paid. A job with no pay listed isn't worth less, so look down the list for a strong fit before you choose. Give one link that opens just those: ${at}/#/?ask= and their numbers, separated by commas${onlyHere(at) && `.${onlyHere(at)}`}` : ''}):`, byWorth(hunt.openAsks()).map(a => `question #${a.id} "${a.question}"${a.jobs.length ? `, holding ${a.jobs.length} ${a.jobs.length === 1 ? 'job' : 'jobs'}${(t => (t ? `, ${t}` : ''))(topPay(a.jobs))}` : ''}${(said => (said.length ? `. SINCE THEN THEY HAVE SAID ${said.map(x => `"${x.question}": ${x.private ? 'saved, private' : x.answer}`).join('; ')}. If that settles it, take the question back with ask_person, drop ${a.id}. If part is still open, drop it and ask only that part` : ''))(hunt.saidSince(a))}`))
   const due = pagesDue(hunt)
   if (due.length) out.push(byHand(due))
   out.push(...toSettle(hunt), ...toRefresh(hunt), ...toLookAt(hunt), ...toOpen(hunt), ...toSearch(hunt))
@@ -802,4 +805,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.145.0'
+export const VERSION = '0.145.1'
