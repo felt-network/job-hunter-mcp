@@ -83,6 +83,8 @@ const pageLine = (p: Page): string => `page/${p.id} ${p.company}: ${p.url}`
 const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These sites only open for people. If you have a browser, open each as the person would and search for their titles; if a site asks whether you're human, stop there and leave it to them. Without a browser, give them the links: they're on the dashboard too. Save what fits with save_jobs, then call scan_boards with looked:\n${list(due.map(pageLine), '')}`
 
 const AT_A_TIME = 4
+const A_POSTING = 700
+const ownWords = (j: Job): boolean => (j.description?.length ?? 0) < A_POSTING
 const toSettle = (hunt: Hunt): string[] => { const all = changed(hunt); return all.length ? [`THESE POSTINGS CHANGED WHILE THEY WAITED ON THE PERSON. They may have been told these were ready, so don't call one ready or send it until it's settled. Open each and read it whole, beside what they want and what they've said.\n- Gone: log_event closed.\n- Something they've said rules it out: log_event skipped, quoting the posting.\n- Not sure: ask_person, with the posting's words.\n- Still fits: save_jobs with the id, still_fits, and fit_why if it changed.\nIf you close or skip one, tell the person now, or first thing when you next talk: which job, what changed, and that they don't need to send it.\n${list(all.map(c => `#${c.job.id} ${c.job.company}, ${c.job.role}. ${sayChanged(c)}`), '')}`] : [] }
 const profileLine = (p: Posted, zone: string): string => `${p.name}${p.url ? `: ${p.url}` : ''}, ${p.at === null ? 'checked, and out of date' : `last matched ${sayDay(p.at, zone)}`}${p.behind ? '. STILL SHOWS THE OLD RESUME' : ''}`
 const readIt = (hunt: Hunt): string[] => { const name = unread(hunt); return name ? [`THEIR RESUME LINKS github.com/${name}, and nobody has read it. Call answers with op public, once. It often shows work worth saying that the resume leaves out.`] : [] }
@@ -305,12 +307,12 @@ export function hunterServer(c: Context): McpServer {
     await Promise.all(lines.filter(x => x.made).slice(0, LOOKED_UP).map(async (x) => {
       const own = await onTheirOwn(hunt, get, x.j).catch(() => null)
       if (own) x.line += `\n  ${own.say}`
-      if (own?.kind === 'same' && own.sure && own.job?.text && !x.j.description) x.j = hunt.changeJob(x.j.id, { description: own.job.text })
+      if (own?.kind === 'same' && own.sure && own.job?.text && ownWords(x.j)) x.j = hunt.changeJob(x.j.id, { description: own.job.text })
     }))
-    await Promise.all(lines.filter(x => !x.j.description && x.j.url && (postingOf(x.j.url) || (lines.length <= FEW_SITES && siteHost(x.j.url)))).map(async (x) => {
+    await Promise.all(lines.filter(x => ownWords(x.j) && x.j.url && (postingOf(x.j.url) || (lines.length <= FEW_SITES && siteHost(x.j.url)))).map(async (x) => {
       const l = await readPosting(get, x.j.url!).catch(() => null)
       if (l?.text) hunt.changeJob(x.j.id, { description: l.text })
-      else x.line += '\n  The posting\'s text couldn\'t be read, so none is kept. If you have it, save it as description.'
+      else if (!x.j.description) x.line += '\n  The posting\'s text couldn\'t be read, so none is kept. If you have it, save it as description.'
     }))
     return list(lines.map(x => x.line), '')
   })
@@ -731,4 +733,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.121.0'
+export const VERSION = '0.122.0'

@@ -45,6 +45,19 @@ test('a posting that still says the same is never mentioned', async () => {
   for (const d of [4, 5, 6]) { next(d); await lookAgain(hunt, board([{ text: ABOUT }])); assert.deepEqual(changed(hunt), []) }
   assert.doesNotMatch(told(hunt), /CHANGED WHILE/)
 })
+test('a summary an agent typed gives way to the posting, so the posting is not called changed', async () => {
+  const { hunt } = aHunt(), text = `${ABOUT} ${MOVED}`, say = await aCaller(hunt, (async (u: string | URL | Request) => (String(u) === BOARD ? board([{ text }])(u) : Response.json({ id: 7, title: 'Product Engineer', absolute_url: URL_, location: { name: 'Remote, US' }, content: `<p>${text}</p>` }))) as typeof fetch)
+  await say('save_jobs', { jobs: [{ company: 'Acme', role: 'Product Engineer', url: URL_, place: 'Remote, US', description: 'Builds tools for shops. Remote.' }] })
+  const id = hunt.allJobs()[0]!.id
+  assert.equal(hunt.job(id).description, text)
+  hunt.handOver(id, 'They want your own words.', []); await lookAgain(hunt, board([{ text }]))
+  assert.deepEqual(changed(hunt), [])
+})
+test('a summary is kept when the posting can\'t be read', async () => {
+  const { hunt } = aHunt(), say = await aCaller(hunt, (async () => new Response('no', { status: 503 })) as unknown as typeof fetch)
+  assert.doesNotMatch(await say('save_jobs', { jobs: [{ company: 'Acme', role: 'Product Engineer', url: URL_, description: 'Builds tools for shops.' }] }), /none is kept/)
+  assert.equal(hunt.allJobs()[0]!.description, 'Builds tools for shops.')
+})
 test('what was already different before the first look is not missed', async () => {
   const there = held(); there.hunt.changeJob(there.job.id, { place: 'Remote, US', remote: true })
   await lookAgain(there.hunt, board([{ text: ABOUT, place: 'San Francisco Bay Area, CA' }])); assert.equal(sayChanged(changed(there.hunt)[0]!), 'It gives the place as San Francisco Bay Area, CA. It was Remote, US before.')

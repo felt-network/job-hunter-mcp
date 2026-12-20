@@ -53,7 +53,7 @@ export function Jobs({ s, query, open }: { s: State, query: URLSearchParams, ope
     <li key={j.id}><a class={heldBy(j) || SLIM.has(j.stage) && !next.has(j.id) ? 'slim' : ''} href={`#/jobs/${j.id}${tail}`}>
       <span class="who"><b>{j.company}</b> <span>{j.role}</span></span>
       <span class="facts">{[payFor(j, s.rules), j.place].filter(Boolean).join(', ')}{j.stage === 'saved' && !heldBy(j) && <Age j={j} now={s.now} />}</span>
-      <span class="state">{state(j)}{j.stage !== 'saved' && openAsks(s, j.id).length > 0 && <span class="needs-you">Needs your answer</span>}</span>
+      <span class="state">{state(j)}{j.stage !== 'saved' && openAsks(s, j.id).length > 0 && <span class="needs-you">A question for you</span>}</span>
       {j.stage === 'saved' && j.fit_why && !heldBy(j) && <span class="why">{j.fit_why}</span>}
       {(j.got_to === 'talked' || j.got_to === 'wrote') && j.said && <span class="why">{without(j.said, j.company)}</span>}
     </a>{j.stage === 'saved' && !text && !heldBy(j) && <Decide j={j} s={s} onSkip={() => setSkipped(j)} />}</li>)
