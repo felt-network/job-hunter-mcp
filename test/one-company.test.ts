@@ -61,10 +61,27 @@ test('a limit learned when the form refused holds the next one back, says the da
   const no = hunt.check({ company: 'Headwater', role: 'Product Engineer' })
   assert.equal(no.verdict, 'stop'); assert.match(no.reasons.join(' '), /2 applications from one person in 60 days[\s\S]*Dec 27/)
   assert.equal(hunt.shut('Headwater', 'Designer'), 'company at its limit')
-  assert.deepEqual(hunt.full().map(f => [f.job_id, f.opens.slice(0, 10)]), [[c.id, '2026-12-27']]); assert.deepEqual(hunt.opened(), [])
+  assert.deepEqual(hunt.full().map(f => [f.job_id, f.opens!.slice(0, 10)]), [[c.id, '2026-12-27']]); assert.deepEqual(hunt.opened(), [])
   clock.now = '2026-12-27T12:00:00.000Z'
   assert.deepEqual([hunt.full(), hunt.opened().map(j => j.id), hunt.check({ company: 'Headwater', role: 'Product Engineer' }).verdict], [[], [c.id], 'go'])
   hunt.log({ job_id: c.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' }); assert.deepEqual(hunt.opened(), [])
+})
+test('a form that refuses with how many may be open at once holds the next one until they close one', () => {
+  const { hunt, clock } = aHunt('2026-12-10T20:00:00.000Z'), put = (role: string) => hunt.saveJob({ company: 'Headwater', role, url: `https://example.com/${role.replace(/ /g, '-')}` }, 'agent').job
+  const a = put('Staff Engineer'), b = put('Agent Engineer'); for (const j of [a, b]) hunt.log({ job_id: j.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-12-01T10:00:00Z' })
+  const c = put('Design Engineer'), words = 'You have reached your application limit for this role. We limit one application per role and two active applications at a time to ensure the best possible candidate experience.'
+  assert.deepEqual(limitsIn(words).map(l => [l.most, l.days]), [[2, null]])
+  hunt.log({ job_id: c.id, kind: 'note', text: words, who: 'agent' })
+  const no = hunt.check({ company: 'Headwater', role: 'Design Engineer' })
+  assert.equal(no.verdict, 'stop'); assert.match(no.reasons.join(' '), /2 open applications from one person at a time, and 2 are open[\s\S]*turn one down/)
+  assert.deepEqual([hunt.full().map(f => [f.job_id, f.days, f.opens]), hunt.opened(), hunt.shut('Headwater', 'Writer')], [[[c.id, null, null]], [], 'company at its limit'])
+  clock.now = '2026-12-20T12:00:00.000Z'; hunt.log({ job_id: a.id, kind: 'rejected', text: 'We are moving ahead with others', who: 'agent' })
+  assert.deepEqual([hunt.full(), hunt.opened().map(j => j.id), hunt.check({ company: 'Headwater', role: 'Design Engineer' }).verdict], [[], [c.id], 'go'])
+})
+test('a refusal that says you applied lately is a limit, unless it is only about the same job', () => {
+  assert.deepEqual(limitsIn('I\'m sorry we are limiting applications to give everyone a chance. As you have applied for a position in this domain within the last 90 days, you cannot submit an application for this position.').map(l => [l.most, l.days]), [[1, 90]])
+  assert.deepEqual(limitsIn('You may only apply to one role at a time.').map(l => [l.most, l.days]), [[1, null]])
+  for (const x of ['You applied for this position in the last 90 days, so you cannot submit another application.', 'You can review two applications at a time.', 'Applicants may work on two jobs at a time.', 'We applied for a patent in the last 2 years and cannot discuss the application.']) assert.deepEqual(limitsIn(x), [], x)
 })
 test('a yes never answers a why, and years of one thing are not years of another', () => {
   const { hunt } = aHunt(), none = [null, false]

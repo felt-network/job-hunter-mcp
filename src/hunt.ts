@@ -40,8 +40,8 @@ const NO_WHY = 'A fit needs fit_why beside it: one sentence on why, and the bigg
 
 export const BLANK = /\[([^\]]+)\]/
 const LONGEST_TEXT = 600
-export type Room = Limit & { used: number, opens: string | null }
-export type Full = { job_id: number, most: number, days: number, opens: string }
+export type Room = Limit & { used: number, full: boolean, opens: string | null }
+export type Full = { job_id: number, most: number, days: number | null, opens: string | null }
 export type Job = {
   id: number, company: string, company_key: string, role: string, url: string | null, posting_key: string | null, source: string | null, place: string | null,
   remote: number | null, pay_min: number | null, pay_max: number | null, pay_currency: string | null, pay_per: string | null, stage: Stage, fit: Fit | null,
@@ -426,27 +426,28 @@ export class Hunt {
   }
   homeState(): string | null { if (landOf(this.rules()) !== US) return null; const place = basicAnswer('City and state', this.answers())?.answer; return place ? stateOf(place) : null }
   room(company: string, limits: Limit[] = [], at = this.clock()): Room | null {
-    const key = companyKey(company), sent = this.all<{ applied_at: string }>('select applied_at from jobs where company_key = ? and applied_at <= ? order by applied_at desc', key, at.toISOString()).map(j => j.applied_at)
+    const key = companyKey(company), sent = this.all<{ applied_at: string, ended: string | null }>(`select applied_at, (select min(e.at) from events e where e.job_id = jobs.id and e.kind in (${DONE_STAGES.map(s => `'${s}'`).join(', ')}) and e.at >= jobs.applied_at and jobs.stage in (${DONE_STAGES.map(s => `'${s}'`).join(', ')})) as ended from jobs where company_key = ? and applied_at <= ? order by applied_at desc`, key, at.toISOString())
     if (sent.length === 0) return null
     const said = limits.length ? limits : this.all<{ text: string }>(`select e.text from events e join jobs j on j.id = e.job_id where j.company_key = ? and e.kind in ('note', 'receipt', 'reply', 'rejected') and e.text like '%appl%' union all select description from jobs where company_key = ? and description like '%appl%'`, key, key).flatMap(r => limitsIn(r.text))
     return said.map((l): Room => {
-      const since = new Date(at.getTime() - l.days * 86_400_000).toISOString(), used = sent.filter(a => a > since)
-      return { ...l, used: used.length, opens: used.length < l.most ? null : new Date(Date.parse(used[l.most - 1]!) + l.days * 86_400_000).toISOString() }
-    }).sort((x, y) => (y.opens ?? '').localeCompare(x.opens ?? '') || (x.most - x.used) - (y.most - y.used))[0] ?? null
+      if (l.days === null) { const open = sent.filter(j => j.ended === null || j.ended > at.toISOString()).length; return { ...l, used: open, full: open >= l.most, opens: null } }
+      const since = new Date(at.getTime() - l.days * 86_400_000).toISOString(), used = sent.filter(j => j.applied_at > since), full = used.length >= l.most
+      return { ...l, used: used.length, full, opens: full ? new Date(Date.parse(used[l.most - 1]!.applied_at) + l.days * 86_400_000).toISOString() : null }
+    }).sort((x, y) => Number(y.full) - Number(x.full) || (y.opens ?? '').localeCompare(x.opens ?? '') || (x.most - x.used) - (y.most - y.used))[0] ?? null
   }
   full(): Full[] {
     const saved = this.all<Job>(`select * from jobs where stage = 'saved' and company_key in (select company_key from jobs where applied_at is not null)`)
-    return saved.flatMap((j) => { const r = this.room(j.company, limitsIn(j.description ?? '')); return r?.opens ? [{ job_id: j.id, most: r.most, days: r.days, opens: r.opens }] : [] })
+    return saved.flatMap((j) => { const r = this.room(j.company, limitsIn(j.description ?? '')); return r?.full ? [{ job_id: j.id, most: r.most, days: r.days, opens: r.opens }] : [] })
   }
   opened(): Job[] {
     return this.all<Job>(`select * from jobs where stage = 'saved' and company_key in (select company_key from jobs where applied_at is not null) order by added_at`)
-      .filter((j) => { const limits = limitsIn(j.description ?? ''), now = this.room(j.company, limits); return now !== null && now.opens === null && this.room(j.company, limits, new Date(j.added_at))?.opens != null })
+      .filter((j) => { const limits = limitsIn(j.description ?? ''), now = this.room(j.company, limits); return now !== null && !now.full && this.room(j.company, limits, new Date(j.added_at))?.full === true })
   }
   shut(company: string, role: string, text: string | null = null): 'already applied to' | 'company at its limit' | 'never-apply list' | null {
     const rules = this.rules(), sent = this.sentTo(company)
     return rules.never.some(c => companyKey(c) === companyKey(company)) ? 'never-apply list'
       : sent.some(j => likeness(j.role, role) === 1) ? 'already applied to'
-        : sent.filter(j => j.applied_at !== null).length >= rules.per_company ? 'company at its limit' : sent.length > 0 && this.room(company, limitsIn(text ?? ''))?.opens ? 'company at its limit' : null
+        : sent.filter(j => j.applied_at !== null).length >= rules.per_company ? 'company at its limit' : sent.length > 0 && this.room(company, limitsIn(text ?? ''))?.full ? 'company at its limit' : null
   }
   twin(company: string, role: string): string | null {
     const j = this.sentTo(company).find(j => likeness(j.role, role) >= 0.8)
@@ -461,6 +462,8 @@ export class Hunt {
   }
   sayRoom(company: string, r: Room): string {
     const zone = this.rules().time_zone, said = r.line.replace(/"/g, '\'')
+    if (r.days === null) return r.full ? `${company} takes ${r.most} open ${r.most === 1 ? 'application' : 'applications'} from one person at a time, and ${r.used === 1 ? 'one is' : `${r.used} are`} open: "${said}" The next can go once they turn one down. Save this one now if it fits, and log every no they send: today brings it up then.`
+      : `${company} takes ${r.most} open applications from one person at a time, and this would be number ${r.used + 1}: "${said}"${r.used + 1 === r.most ? ' It is the last one, so be sure it is the best job there.' : ''}`
     return r.opens ? `${company} takes ${r.most} ${r.most === 1 ? 'application' : 'applications'} from one person in ${r.days} days, for all its jobs together, and ${r.used === 1 ? 'one has' : `${r.used} have`} gone out: "${said}" The next can go on ${sayDay(r.opens, zone)}. Save this one now if it fits. today brings it up that day.`
       : `${company} takes ${r.most} applications from one person in ${r.days} days, and this would be number ${r.used + 1}: "${said}"${r.used + 1 === r.most ? ' It is the last one, so be sure it is the best job there.' : ''}`
   }
@@ -508,7 +511,7 @@ export class Hunt {
     if (recent.length >= rules.per_company) worse('stop', `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
     else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}.`)
     const theirs = this.room(n.company, n.limits ?? limitsIn(same?.description ?? ''))
-    if (theirs && !same?.applied_at) { if (theirs.opens) worse('stop', this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
+    if (theirs && !same?.applied_at) { if (theirs.full) worse('stop', this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
     const alike = atCompany.length ? [] : this.whoIsHere([n.company])[0]!.close.filter(j => j.applied_at !== null && ` ${fold(j.company)} ${fold(n.company)} `.split(' ')[1] === fold(n.company).split(' ')[0])
     if (alike.length) reasons.push(`This may be a company they already applied to under another name: ${alike.slice(-4).map(j => `${j.company}, ${j.role} (job #${j.id}, sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}. Look before you send. If it is, save this one under that name.`)
     const undated = atCompany.filter(j => j.stage === 'applied' && j.applied_at === null && j.id !== same?.id)

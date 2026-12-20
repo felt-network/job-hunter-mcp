@@ -17,6 +17,10 @@ test('pay is read the ways postings write it', () => {
   assert.deepEqual(readPay('The hourly rate is $39.00–$61.75'), { min: 39, max: 61.75, currency: 'USD', per: 'hour' })
   assert.deepEqual(readPay('USD 28.10 - 34.75 Hourly'), { min: 28.1, max: 34.75, currency: 'USD', per: 'hour' })
   assert.equal(readPay('40 hours a week, $500 sign-on bonus'), null)
+  const tiers = 'Tier 1 (Includes states such as California and New York)\n$113,210 - $130,000 USD\nTier 2 - (Includes mid-cost markets across the U.S.)\n$90,300 - $101,000 USD\nTier 3 - (All other U.S. locations)\n$80,000 - $89,085 USD'
+  assert.deepEqual(readPay(tiers), { min: 80_000, max: 130_000, currency: 'USD', per: 'year' }, 'the first tier is the dearest place, not where they live')
+  assert.deepEqual(readPay('Zone A: $150,000 - $180,000. Zone B: $130,000 - $160,000.'), { min: 130_000, max: 180_000, currency: 'USD', per: 'year' })
+  assert.deepEqual(readPay('Pay is $140,000 - $160,000. You will support Tier 1 customers with $30,000 budgets.'), { min: 140_000, max: 160_000, currency: 'USD', per: 'year' })
   assert.equal(readPay('We raised $40 million and have a $500 stipend'), null)
 })
 test('a role goes with the closest title, whichever order they are in', () => {
