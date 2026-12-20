@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -65,6 +65,11 @@ test('hosted behind a sign-in, every link it writes is the public one, and only 
 test('a public address is a whole https site, or it is refused', () => {
   assert.deepEqual([publicUrl(undefined), publicUrl(''), publicUrl('https://jobs.example.com/')], [null, null, 'https://jobs.example.com'])
   for (const bad of ['http://jobs.example.com', 'jobs.example.com', 'https://example.com/jobs', 'https://example.com/?a=1', 'https://me:pw@example.com']) assert.throws(() => publicUrl(bad), /JOB_HUNTER_PUBLIC_URL should be/, bad)
+})
+test('the bundle names the port, key and address settings that the program reads', () => {
+  const named = [...readFileSync('scripts/desktop.mjs', 'utf8').matchAll(/(page_\w+_env): '(\w+)'/g)].map(m => [m[1]!, m[2]!] as const), main = readFileSync('src/main.ts', 'utf8')
+  assert.deepEqual(named, [['page_port_env', 'JOB_HUNTER_PORT'], ['page_token_env', 'JOB_HUNTER_TOKEN'], ['page_url_env', 'JOB_HUNTER_PUBLIC_URL']])
+  for (const [, name] of named) assert.match(main, new RegExp(`process\\.env\\.${name}\\b`), name)
 })
 test('the calendar link only opens with its own long key', async () => {
   const { ask, hunt } = await door(null)

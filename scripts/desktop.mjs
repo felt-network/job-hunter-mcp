@@ -21,5 +21,5 @@ writeFileSync('desktop/manifest.json', JSON.stringify({
   user_config: { data_folder: { type: 'directory', title: 'Where your hunt is kept', description: 'The folder for everything it saves. Leave it alone unless you already have one.', required: false, default: '${HOME}/.job-hunter' } },
   tools_generated: true, prompts_generated: true,
   compatibility: { platforms: ['darwin', 'win32', 'linux'], runtimes: { node: p.engines.node } },
-  _meta: { 'network.felt.loom': { page_port_env: 'JOB_HUNTER_PORT' } },
+  _meta: { 'network.felt.loom': { page_port_env: 'JOB_HUNTER_PORT', page_token_env: 'JOB_HUNTER_TOKEN', page_url_env: 'JOB_HUNTER_PUBLIC_URL' } },
 }, null, 2))
