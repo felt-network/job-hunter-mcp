@@ -95,6 +95,11 @@ const byHand = (due: Page[]): string => `CAREERS PAGES TO LOOK AT BY HAND. These
 
 const AT_A_TIME = 4
 const A_POSTING = 700
+const SHORT = 150
+const keptFromPage = (t: string): string => {
+  const one = t.replace(/\s+/g, ' ').trim(), n = one.split(' ').length
+  return `${n < SHORT ? 'THIS MAY BE CUT SHORT. ' : ''}Kept the posting as their page shows it under its title, ${n.toLocaleString('en-US')} words, from "${clip(one, 70)}" to "${one.slice(-70).replace(/^\S*\s/, '')}"${/[.!?]$/.test(one) ? '' : '.'} Check both ends: the start should be about this job or the company, and the end should finish a sentence about this job, not a footer, a form or another job. If either is wrong${n < SHORT ? ', or part is missing' : ''}, open the page and save the posting's own words, copied whole, as description. Never a summary or text you wrote.`
+}
 const ownWords = (j: Job): boolean => (j.description?.length ?? 0) < A_POSTING
 const toSettle = (hunt: Hunt): string[] => { const all = changed(hunt); return all.length ? [`THESE POSTINGS CHANGED WHILE THEY WAITED ON THE PERSON. They may have been told these were ready, so don't call one ready or send it until it's settled. Open each and read it whole, beside what they want and what they've said.\n- Gone: log_event closed.\n- Something they've said rules it out: log_event skipped, quoting the posting.\n- Not sure: ask_person, with the posting's words.\n- Still fits: save_jobs with the id, still_fits, and fit_why if it changed.\nIf you close or skip one, tell the person now, or first thing when you next talk: which job, what changed, and that they don't need to send it.\n${list(all.map(c => `#${c.job.id} ${c.job.company}, ${c.job.role}. ${sayChanged(c)}`), '')}`] : [] }
 const profileLine = (p: Posted, zone: string): string => `${p.name}${p.url ? `: ${p.url}` : ''}, ${p.at === null ? 'checked, and out of date' : `last matched ${sayDay(p.at, zone)}`}${p.behind ? '. STILL SHOWS THE OLD RESUME' : ''}`
@@ -331,8 +336,8 @@ export function hunterServer(c: Context): McpServer {
       if (own?.kind === 'same' && own.sure && own.job?.text && ownWords(x.j)) x.j = hunt.changeJob(x.j.id, { description: own.job.text })
     }))
     await Promise.all(lines.filter(x => ownWords(x.j) && x.j.url && (postingOf(x.j.url) || (lines.length <= FEW_SITES && siteHost(x.j.url)))).map(async (x) => {
-      const l = await readPosting(get, x.j.url!).catch(() => null)
-      if (l?.text) hunt.changeJob(x.j.id, { description: l.text })
+      const l = await readPosting(get, x.j.url!, hunt.now(), x.j.description ? undefined : x.j.role).catch(() => null)
+      if (l?.text) { hunt.changeJob(x.j.id, { description: l.text }); if (l.shown) x.line += `\n  ${keptFromPage(l.text)}` }
       else if (!x.j.description) x.line += '\n  The posting\'s text couldn\'t be read, so none is kept. If you have it, save it as description.'
     }))
     const cv = hunt.resume(), found = cv ? saidOnResume(a.jobs.flatMap(j => j.needs ?? []), cv.text) : []
@@ -576,8 +581,8 @@ const unkept = (prep: string): string => {
     let job = m.job_id === null ? null : hunt.job(m.job_id), titled: string | null = null
     const z0 = zone()
     if (job?.url && !job.description) {
-      const l = await readPosting(get, job.url).catch(() => null)
-      if (l?.text) { rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
+      const l = await readPosting(get, job.url, hunt.now(), job.role).catch(() => null)
+      if (l?.text) { if (!l.shown) rememberPosted(hunt, l); job = hunt.changeJob(job.id, { description: l.text }); if (fold(l.role) !== fold(job.role)) titled = l.role }
     }
     return [`WRITE THE NOTES FOR ${m.line} from this, then save them with book, ${m.save}, prep. They read them ten minutes before.${m.with_whom ? '' : ' Nobody has said who it is with: find out, because it changes what will be asked.'}`,
       m.prep ? `The notes so far:\n${m.prep}` : null, ownLines(m.own).length ? `THE PERSON WROTE THESE LINES THEMSELVES. Keep them word for word:\n${list(ownLines(m.own), '')}` : null, askedBefore(m), toldBefore(),
@@ -777,4 +782,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.139.1'
+export const VERSION = '0.140.0'

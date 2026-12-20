@@ -151,7 +151,7 @@ export const boardOf = (text: string): { ats: Ats, board: string } | null => {
   return { ats, board: decodeURIComponent(m[5]!) }
 }
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', ndash: '–', mdash: '—', bull: '•', hellip: '…' }
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', ndash: '–', mdash: '—', bull: '•', hellip: '…', middot: '·', copy: '©', reg: '®', trade: '™', raquo: '»', laquo: '«', rarr: '→', larr: '←', pound: '£', euro: '€', deg: '°', times: '×', eacute: 'é', shy: '' }
 const unescape = (s: string): string => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, e: string) => {
   if (e[0] === '#') return String.fromCodePoint(e[1]!.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10))
   return ENTITIES[e.toLowerCase()] ?? whole

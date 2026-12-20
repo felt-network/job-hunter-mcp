@@ -15,7 +15,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { firstTouch } from './contacts.ts'
 import { aboutThem, ageOf, beenHere, OLD_AFTER, SEARCHED, type AiRule, aiRules, type Ats, type Limit, limitsIn, boardOf, companyKey, fold, likeness, named, plain, broader, type Pay, type Posting, postingOf, readPay, nearTitles, otherQuestion, plainTitle, postingKey, titleAt, viewedAt, words } from './text.ts'
 
-export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean, form?: FormNeeds, says?: string[], also?: { place: string, url: string }[], unnamed?: boolean }
+export type Listing = { key: string, company: string, role: string, url: string, place: string, remote: boolean | null, posted: string | null, pay: Pay | null, text: string | null, lacks?: string[], near?: boolean, aged?: boolean, form?: FormNeeds, says?: string[], also?: { place: string, url: string }[], unnamed?: boolean, shown?: true }
 export type FormQuestion = { question: string, required: boolean, kind: string, choices: string[], note?: string | null }
 const under = (html: unknown): string | null => plain(String(html ?? '')).trim() || null
 export type Form = { title: string, questions: FormQuestion[], ai: AiRule[], limits: Limit[], open: true } | { open: false }
@@ -125,9 +125,9 @@ export async function onBoard(get: Fetch, url: string, company = ''): Promise<st
   const board = await first([...host.slice(-1), name.replace(/ /g, ''), name.split(' ')[0]!]) ?? await first(await boardsNamedOn(get, url).catch(() => []))
   return board === null ? url : `https://job-boards.greenhouse.io/${board}/jobs/${job}`
 }
-export async function readPosting(get: Fetch, asked: string, now: Date = new Date()): Promise<Listing | null> {
+export async function readPosting(get: Fetch, asked: string, now: Date = new Date(), role?: string): Promise<Listing | null> {
   const url = await onBoard(get, asked)
-  const p = postingOf(url), l = p ? (await readBoard(get, p.ats, p.board))?.find(x => x.key === `${p.ats}:${p.id}`) : await pageAt(get, url, now).catch(() => null)
+  const p = postingOf(url), l = p ? (await readBoard(get, p.ats, p.board))?.find(x => x.key === `${p.ats}:${p.id}`) : await pageAt(get, url, now, role).catch(() => null)
   if (l?.text) read.set(l.key, l.text)
   return l ?? null
 }

@@ -193,6 +193,18 @@ test('a posting saved by its link alone has its text kept, and an unreadable one
   assert.match(said, /couldn't be read, so none is kept/)
   assert.equal(said.match(/couldn't be read/g)!.length, 1)
 })
+test('a posting on an ordinary web page is kept, the agent hears what was kept, and its own words are not replaced', async () => {
+  const body = `<h1>Morning Baker</h1><p>Provo</p><h3>What you will do</h3><ul>${'<li>Bake bread before the doors open at six</li>'.repeat(20)}</ul><h3>Requirements</h3><p>Two years of experience.</p><h3>Pay</h3><p>$21 an hour, and free bread on Fridays.</p>`
+  const { hunt, say } = await anAgent({ 'bakery.com/jobs/7': new Response(body) as never, 'bakery.com/jobs/8': new Response(body) as never, 'bakery.com/jobs/9': new Response(body.replace(/(<li>.*?<\/li>){9}/, '')) as never })
+  const said = (await say('save_jobs', { jobs: [{ company: 'Corner Bakery', role: 'Morning Baker', url: 'https://bakery.com/jobs/7' }] })).text
+  assert.match(hunt.jobs({ text: 'Corner' }).rows[0]!.description!, /Two years of experience/)
+  assert.match(said, /Kept the posting as their page shows it under its title, \d+ words, from "Provo What you will do/)
+  assert.match(said, /free bread on Fridays\."/)
+  assert.doesNotMatch(said, /CUT SHORT/)
+  await say('save_jobs', { jobs: [{ company: 'Second Bakery', role: 'Morning Baker', url: 'https://bakery.com/jobs/8', description: 'Nights only.' }] })
+  assert.equal(hunt.jobs({ text: 'Second' }).rows[0]!.description, 'Nights only.')
+  assert.match((await say('save_jobs', { jobs: [{ company: 'Third Bakery', role: 'Morning Baker', url: 'https://bakery.com/jobs/9' }] })).text, /THIS MAY BE CUT SHORT\. Kept the posting/)
+})
 test('a form is read back with the box to tick, and an unsure one is left to be chosen', async () => {
   const q = (label: string, ...values: string[]) => ({ label, required: true, fields: [{ name: 'x', type: 'multi_value_single_select', values: values.map(v => ({ label: v })) }] })
   const { hunt, say } = await anAgent({ 'boards/acme/jobs/1': { id: 1, title: 'Welder', content: '', questions: [q('Are you authorized to work in the United States?', 'Yes', 'No'), q('Will you require sponsorship to work in Canada?', 'Yes', 'No'), { label: 'Resume/CV', required: true, fields: [{ name: 'resume', type: 'input_file' }] }] } })

@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { addBoards, boards, dropMoved, pages, readPosting, scan } from '../src/boards.ts'
 import { openDb } from '../src/db.ts'
 import { Hunt } from '../src/hunt.ts'
-import { fromPage, namesThem, readRobots, siteHost, siteLinks } from '../src/site.ts'
+import { asWritten, fromPage, namesThem, readRobots, siteHost, siteLinks } from '../src/site.ts'
 
 const NOW = new Date('2026-03-02T12:00:00Z')
 const markup = (title: string, city: string, more: object = {}) => `<html><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title, description: '<p>Run the floor.</p><ul><li>3 years as a manager</li></ul>', datePosted: '2026-02-20', hiringOrganization: { '@type': 'Organization', name: 'BIGDINER INC' }, jobLocation: { '@type': 'Place', address: { addressLocality: city, addressRegion: 'FL', addressCountry: 'US' } }, ...more })}</script></html>`
@@ -160,4 +160,42 @@ test('an address that now belongs to somebody else is left out, and a company th
 test('a short name has to stand on its own: UPS is not in "groups", and Gap is not in "big app"', () => {
   for (const [page, company] of [['Spin and win. Join our groups today', 'UPS'], ['The big app for slots', 'Gap']] as const) assert.equal(namesThem(page, company), false, company)
   for (const [page, company] of [['Careers at UPS', 'UPS'], ['Work at Gap Inc.', 'Gap'], ['Formerly Relaxation Dental Specialties.', 'Relaxationdentalspecialties'], ['The Home Depot careers', 'HomeDepot'], ['Jobs at AT&amp;T', 'AT&T'], ['Wendy’s is hiring', "Wendy's"]] as const) assert.equal(namesThem(page, company), true, company)
+})
+
+const duties = Array.from({ length: 12 }, (_, i) => `<li>Bake loaf number ${i + 1} before the doors open at six</li>`).join('')
+const shown = (title: string, more = '') => `<html><head><title>Corner Bakery</title></head><body><nav><h3>Morning Baker</h3>Home About</nav><h1>Careers</h1><h2>${title}</h2><p>Provo, Utah &middot; $19 to $23 an hour</p><h3>What you&#39;ll do</h3><ul>${duties}</ul><h3>Requirements</h3><p>Two years of experience with sourdough.</p><h3>Benefits</h3><p>Health insurance after 60 days.</p>${more}</body></html>`
+
+test('a posting with no hidden data is kept as the page shows it, from its title to the form', () => {
+  const t = asWritten(shown('Morning Baker', '<p>Apply now</p><form><label>First name</label>Upload a resume</form><p>Cookies help us.</p>'), 'Morning Baker')!
+  assert.match(t, /^Provo, Utah · \$19 to \$23 an hour\n/)
+  assert.match(t, /- Bake loaf number 12 before/)
+  assert.match(t, /Health insurance after 60 days\.$/)
+  assert.doesNotMatch(t, /First name|Cookies|Home About|Apply now/)
+})
+
+test('the next jobs on the page are not part of this one', () => {
+  for (const next of ['Similar Jobs', 'Other open roles', 'More jobs', 'All open positions'])
+    assert.doesNotMatch(asWritten(shown('Morning Baker', `<h2>${next}</h2><p>Night Baker, requirements: experience</p>`), 'Morning Baker')!, /Night Baker/, next)
+})
+
+test('a page that is not this job is left alone: another title, a list of jobs, a closed ad, or no words to read', () => {
+  assert.equal(asWritten(shown('Pastry Chef'), 'Morning Baker'), null)
+  assert.equal(asWritten('<h1>Open jobs</h1><h3>Morning Baker</h3><p>Provo</p><h3>Night Baker</h3><p>Orem</p>', 'Morning Baker'), null)
+  assert.equal(asWritten('<h1>Morning Baker</h1><p>This job is no longer open.</p>', 'Morning Baker'), null)
+  assert.equal(asWritten('<html><title>Morning Baker</title><body><div id="root"></div><script>var a=1</script></body></html>', 'Morning Baker'), null)
+  assert.equal(asWritten(shown('Morning Baker'), ''), null)
+})
+
+test('a page whose only mention of the job is its tab title is read from the top', () => {
+  const page = shown('Come bake with us').replace('Corner Bakery', 'Morning Baker at Corner Bakery')
+  assert.match(asWritten(page, 'Morning Baker')!, /Bake loaf number 12/)
+})
+
+test('hidden data still wins, and a closed job with hidden data is not read off the page instead', async () => {
+  const url = `${AT}/job/1`, open = shown('Cook', markup('Cook', 'Tampa')), closed = shown('Cook', markup('Cook', 'Tampa', { validThrough: '2026-02-28' }))
+  assert.equal((await readPosting(site({ [url]: open }).get, url, NOW, 'Cook'))!.shown, undefined)
+  assert.equal(await readPosting(site({ [url]: closed }).get, url, NOW, 'Cook'), null)
+  assert.equal((await readPosting(site({ [url]: shown('Cook') }).get, url, NOW, 'Cook'))!.shown, true)
+  assert.equal(await readPosting(site({ [url]: shown('Cook') }).get, url, NOW), null)
+  assert.equal(await readPosting(site({ [url]: shown('Cook'), [`${AT}/robots.txt`]: 'User-agent: *\nDisallow: /job/' }).get, url, NOW, 'Cook'), null)
 })
