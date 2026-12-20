@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { cornersDue, openedCorner } from './corners.ts'
 import { changed, sawTakenOff, sayChanged, takenOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, posted } from './posted.ts'
-import { appliedAt, addBoards, boards, dropBoard, dropPage, follow, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches } from './boards.ts'
+import { appliedAt, addBoards, boards, dropPage, follow, grown, lookedAt, READY, pages, pagesDue, readPosting, rememberPosted, searches, unfollow } from './boards.ts'
 import { backup, lookInside, restore } from './backup.ts'
 import { copies, copyToday, keepCopy, MENDED, readCopy } from './copies.ts'
 import { CalDav, ICLOUD } from './calendar/caldav.ts'
@@ -80,7 +80,7 @@ export function webServer(o: WebOptions): Server {
   const named = (of: Hold[]) => of.map(h => ({ ...h, company: h.job_id ? hunt.job(h.job_id).company : null, notes: h.job_id !== null && hunt.job(h.job_id).notes !== null }))
   const setup = () => {
     const base = here, s = vault.read()
-    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, hosted: o.public_url ? new URL(o.public_url).host : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name), copies: o.home && !o.demo && !o.on_phone ? copies(o.home) : [] }
+    return { on_phone: o.on_phone ?? false, phone: o.phone ? { on: o.phone.on(), links: o.phone.links() } : null, hosted: o.public_url ? new URL(o.public_url).host : null, url: base, mcp: `${base}/mcp`, feed: `${base}/feed/${feedToken()}.ics`, calendar: sync.status(), google_ready: googleClient() !== null, google_redirect: `${base}/oauth/google`, boards: boards(hunt), pages: pages(hunt), ready: READY, grown: grown(hunt), applied: appliedAt(hunt).length, home: o.demo ? null : hunt.setting('home'), feeds: (s.read_only ?? []).map(r => r.name), copies: o.home && !o.demo && !o.on_phone ? copies(o.home) : [] }
   }
   const googleClient = (): GoogleClient | null => {
     const env = process.env.JOB_HUNTER_GOOGLE_CLIENT_ID, secret = process.env.JOB_HUNTER_GOOGLE_CLIENT_SECRET
@@ -156,7 +156,7 @@ export function webServer(o: WebOptions): Server {
     opened_corner: b => openedCorner(hunt, z.object({ site: z.string().max(80) }).parse(b).site) !== null,
     drop_page: b => dropPage(hunt, id.parse(b).id),
     starter_boards: b => ({ added: follow(hunt, z.object({ which: z.enum(['tech', 'everyday', 'applied']) }).parse(b).which) }),
-    drop_board: (b) => { const x = z.object({ ats: z.string(), board: z.string() }).parse(b); return dropBoard(hunt, x.ats, x.board) },
+    drop_board: (b) => { const x = z.object({ ats: z.string(), board: z.string() }).parse(b); return unfollow(hunt, x.ats, x.board) },
     import: (b) => { const { text, ...how } = z.object({ text: z.string(), look: z.boolean().optional(), day_first: z.boolean().optional() }).parse(b); return importText(hunt, text, how) },
   }
   const serverAt = (l: { apple: boolean, server?: string | undefined }): string => {

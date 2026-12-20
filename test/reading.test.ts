@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { matchForm, opened, boards, type Fetch, appliedAt, addBoards, fits, follow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
+import { matchForm, opened, boards, type Fetch, appliedAt, addBoards, fits, follow, grown, unfollow, hintFor, READY, lookedAt, pages, pagesDue, readBoard, readForm, readPosting, scan, searches, openPostings, passOn } from '../src/boards.ts'
 import { exportJson, importData, importText, parseCsv, readTable, readWhen, stageOf } from '../src/import.ts'
 import { outcomes, replyCurve } from '../src/insights.ts'
 import { readNotes } from '../web/notes.ts'
@@ -398,7 +398,16 @@ test('the lists that come with it hold employers once each, and following one tw
   const { hunt } = aHunt(), n = follow(hunt, 'everyday')
   assert.ok(n === READY.everyday && n >= 60)
   assert.equal(follow(hunt, 'everyday'), 0)
-  assert.equal(follow(hunt, 'tech'), READY.tech)
+  assert.equal(follow(hunt, 'tech'), READY.tech); assert.deepEqual(grown(hunt), [])
+})
+test('a list that has grown says so to who started with it, and one they took off stays off', () => {
+  const { hunt } = aHunt(), old = hunt.db.prepare('insert into boards (ats, board, company, added_at) values (?,?,?,?)')
+  assert.deepEqual(grown(hunt), [], 'nobody who never took the list is told')
+  follow(hunt, 'tech'); const all = boards(hunt), first = all.slice(0, 60); hunt.db.prepare('delete from boards').run()
+  for (const b of first) old.run(b.ats, b.board, b.company, hunt.now().toISOString())
+  assert.deepEqual(grown(hunt), [{ which: 'tech', more: READY.tech - 60 }])
+  unfollow(hunt, all[0]!.ats, all[0]!.board); unfollow(hunt, all[0]!.ats, all[0]!.board)
+  assert.equal(follow(hunt, 'tech'), READY.tech - 60); assert.equal(boards(hunt).some(b => b.board === all[0]!.board && b.ats === all[0]!.ats), false); assert.deepEqual(grown(hunt), [])
 })
 test('a form question nobody should be asked gets a hint instead, and the ones that are theirs stay theirs', () => {
   const resume = 'Dana Reyes. Charge nurse at Mercy, 2019 to now. Uses Epic.', q = (question: string, ...choices: string[]) => hintFor({ question, required: true, kind: 'x', choices }, 'Samsara', resume)

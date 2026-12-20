@@ -194,8 +194,19 @@ export function appliedAt(hunt: Hunt): [Ats, string, string][] {
   }
   return out
 }
+const keyOf = (ats: string, board: string): string => `${ats}/${board}`.toLowerCase(), off = (hunt: Hunt): string[] => JSON.parse(hunt.setting('boards_off') ?? '[]') as string[]
+const unfollowed = (hunt: Hunt, which: Ready): string[][] => { const not = new Set([...gone(hunt), ...off(hunt), ...boards(hunt).map(b => keyOf(b.ats, b.board))]); return ready[which].filter(([ats, board]) => !not.has(keyOf(ats!, board!))) }
+const ON_IT = 40
+export function grown(hunt: Hunt): { which: Ready, more: number }[] {
+  return (['tech', 'everyday'] as const).flatMap((which) => { const list = new Set(ready[which].map(([ats, board]) => keyOf(ats!, board!))), on = boards(hunt).filter(b => list.has(keyOf(b.ats, b.board))).length, more = unfollowed(hunt, which).length; return on >= ON_IT && more > 20 ? [{ which, more }] : [] })
+}
+export function unfollow(hunt: Hunt, ats: string, board: string): boolean {
+  const was = dropBoard(hunt, ats, board)
+  if (was) hunt.set('boards_off', JSON.stringify([...new Set([...off(hunt), keyOf(ats, board)])]))
+  return was
+}
 export function follow(hunt: Hunt, which: Ready | 'applied'): number {
-  const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)'), all: string[][] = which === 'applied' ? appliedAt(hunt) : ready[which]
+  const put = hunt.db.prepare('insert or ignore into boards (ats, board, company, added_at) values (?,?,?,?)'), all: string[][] = which === 'applied' ? appliedAt(hunt) : unfollowed(hunt, which)
   return all.reduce((n, [ats, board, company]) => n + Number(put.run(ats!, board!, company!, hunt.now().toISOString()).changes), 0)
 }
 export const boards = (hunt: Hunt): Board[] => hunt.db.prepare('select ats, board, company, read_at, jobs_seen, error from boards order by company collate nocase').all() as Board[]

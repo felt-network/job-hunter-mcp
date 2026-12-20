@@ -7,7 +7,7 @@ import { missingBasics, basicRank, tellsFloor, toldOf } from './basics.ts'
 import { cornersDue, openedCorner } from './corners.ts'
 import { changed, isWaiting, lookAgain, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted } from './posted.ts'
-import { appliedAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropBoard, dropMoved, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
+import { appliedAt, linkOf, onBoard, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, passOn, NO_VISA } from './boards.ts'
 import { notOnResume } from './named.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
@@ -576,7 +576,7 @@ const unkept = (prep: string): string => {
     const out: string[] = [], rules = hunt.rules()
     if (a.add?.length) { const r = await addBoards(hunt, a.add, get); out.push(`${r.added.length || !r.by_hand.length ? `Following:\n${list(r.added, 'none added')}` : ''}${r.by_hand.length ? `\nTo look at by hand:\n${list(r.by_hand, '')}\nIf you wrote a link from memory, say so and have it checked. Adding the same name with another link replaces it.` : ''}${r.missing.length ? `\nNot added:\n${list(r.missing, '')}` : ''}`) }
     if (a.ready) out.push(`Following ${follow(hunt, a.ready)} more employers.`)
-    if (a.remove?.length) out.push(list(a.remove.map((r) => { const [ats, ...b] = r.split('/'); return (ats === 'page' ? dropPage(hunt, Number(b[0])) : dropBoard(hunt, ats!, b.join('/'))) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
+    if (a.remove?.length) out.push(list(a.remove.map((r) => { const [ats, ...b] = r.split('/'); return (ats === 'page' ? dropPage(hunt, Number(b[0])) : unfollow(hunt, ats!, b.join('/'))) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
     if (a.looked?.length) out.push(list(a.looked.map((n) => { if (typeof n === 'number') return lookedAt(hunt, n) ? `page/${n} looked at. It comes back in three days` : `there is no page/${n}`; const site = openedCorner(hunt, n); return site ? `${site} opened. It comes back in a week` : `there is no job site called ${n} here` }), ''))
     if (a.pass?.length || a.pass_rest) {
       const n = (a.pass ?? []).reduce((t, p) => t + passOn(hunt, p.postings.map(asPosting), p.why), 0) + (a.pass_rest ? passOn(hunt, 'rest', a.pass_rest) : 0), left = openPostings(hunt).length
@@ -603,6 +603,7 @@ const unkept = (prep: string): string => {
     const seen = r.found.length + r.still.length
     if (seen > 9 && r.tried / seen > 0.7) out.push(`${r.tried === seen ? 'ALL' : r.tried} OF THESE ${seen} ARE AT COMPANIES THEY'VE ALREADY APPLIED TO. Employers they haven't tried would help more than another try at these: scan_boards with add takes up to 200 names at once, and ready: tech or everyday follows lists that come with this. Think of who else does this kind of work, and who these companies compete with.`)
     if (more > 2) out.push(`THEY'VE APPLIED TO ${more} EMPLOYERS WHOSE JOB LISTS CAN BE READ AND AREN'T FOLLOWED. They were worth applying to once, and they'll post again. scan_boards with ready: applied follows them all.`)
+    for (const g of grown(hunt)) out.push(`THE ${g.which === 'tech' ? 'SOFTWARE' : 'EVERYDAY'} LIST HAS ${g.more.toLocaleString('en-US')} EMPLOYERS THAT AREN'T FOLLOWED YET. scan_boards with ready: ${g.which} adds them. Any they took off stay off.`)
     if (r.later.length) out.push(`MORE TO READ. These employers have more jobs that could fit than one scan opens. Scan again for the next: ${r.later.map(l => `${l.jobs.toLocaleString('en-US')} at ${l.company}`).join(', ')}.${r.later.some(l => l.jobs > 100) ? ' With more than a hundred, search that employer\'s own site by place in your browser instead, or scan with a narrower title.' : ''}`)
     if (r.held.length) out.push(`AT MOST ${rules.per_company} AT A TIME FROM ONE COMPANY, the limit they set on applications. Save or pass on the ones here and the next come. Held back: ${r.held.slice(0, 8).map(h => `${h.jobs} at ${h.company}`).join(', ')}${r.held.length > 8 ? ` and more at ${r.held.length - 8} others` : ''}.`)
     if (r.found.length && r.still.length) out.push('NEW:')
@@ -655,4 +656,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.104.0'
+export const VERSION = '0.105.0'
