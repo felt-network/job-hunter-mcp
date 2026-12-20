@@ -10,7 +10,7 @@ const looks = (hunt: Hunt): Record<string, Look> => JSON.parse(hunt.setting(KEY)
 const waiting = (hunt: Hunt): Job[] => [...new Map([...hunt.handedOver(), ...hunt.openAsks().flatMap(a => a.jobs.map(j => hunt.job(j.id)))].filter(j => j.stage === 'saved' && j.applied_at === null).map(j => [j.id, j])).values()]
 const news = (now: string[], knew: string[]): string[] => now.filter(l => !knew.some(k => fold(k) === fold(l) || likeness(k, l) >= 0.8))
 const ANYWHERE = /\b(remote|anywhere|work from home)\b/i, WIDE = /\b(remote|anywhere|work from home|united states|usa?|u s|north america|americas?|time ?zones?|only|hours|or|and)\b/g
-const TAGGED = /#LI-remote\b/i
+const SAYS_REMOTE = /#LI-remote\b|\bremote[- ]first\b|\b(?:fully|100%|completely) remote\b|\bthis (?:is a|role is|position is|job is)(?: \w+)? remote\b/i
 const towns = (place: string): string[] => fold(place).replace(WIDE, ' ').split(' ').filter(Boolean)
 export const movedFrom = (saved: string, now: string): boolean => (ANYWHERE.test(saved) ? !ANYWHERE.test(now) && towns(now).length > 0 : towns(saved).length > 0 && towns(now).length > 0 && !ANYWHERE.test(now) && !towns(now).some(t => towns(saved).includes(t)))
 
@@ -26,7 +26,7 @@ export async function lookAgain(hunt: Hunt, get: Fetch = fetch): Promise<void> {
     const before: Look = all[j.id] ?? { at: '', seen: false, gone: false, place: '', was: '', lines: [], knew: null }
     if (board === null) { all[j.id] = { ...before, at: ago(HOURS - RETRY) }; continue }
     if (!l) { all[j.id] = { ...before, at: now.toISOString(), gone: true }; continue }
-    const lines = catches(l.text ?? ''), saved = j.place ?? (j.remote ? 'Remote' : l.place), first = { was: movedFrom(saved, TAGGED.test(l.text ?? '') ? `${l.place}, Remote` : l.place) ? saved : l.place, knew: (j.description?.length ?? 0) >= WHOLE ? catches(j.description!) : null }
+    const lines = catches(l.text ?? ''), saved = j.place ?? (j.remote ? 'Remote' : l.place), first = { was: movedFrom(saved, SAYS_REMOTE.test(l.text ?? '') || ANYWHERE.test(l.role) ? `${l.place}, Remote` : l.place) ? saved : l.place, knew: (j.description?.length ?? 0) >= WHOLE ? catches(j.description!) : null }
     all[j.id] = { ...(before.seen ? before : { ...before, ...first }), at: now.toISOString(), seen: true, gone: false, place: l.place, lines }
   }
   const still = new Set(jobs.map(j => String(j.id)))

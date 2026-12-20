@@ -48,8 +48,10 @@ test('a posting that still says the same is never mentioned', async () => {
 test('what was already different before the first look is not missed', async () => {
   const there = held(); there.hunt.changeJob(there.job.id, { place: 'Remote, US', remote: true })
   await lookAgain(there.hunt, board([{ text: ABOUT, place: 'San Francisco Bay Area, CA' }])); assert.equal(sayChanged(changed(there.hunt)[0]!), 'It gives the place as San Francisco Bay Area, CA. It was Remote, US before.')
-  const tagged = held(); tagged.hunt.changeJob(tagged.job.id, { place: 'Remote', remote: true })
-  await lookAgain(tagged.hunt, board([{ text: `${ABOUT} #LI-REMOTE`, place: 'New York, NY' }])); assert.deepEqual(changed(tagged.hunt), [], 'an office in the place field, and remote in the tag')
+  for (const says of ['#LI-REMOTE', 'This is a remote-first role with the flexibility to work from an office.', 'This role is fully remote.']) {
+    const h = held(); h.hunt.changeJob(h.job.id, { place: 'Remote', remote: true })
+    await lookAgain(h.hunt, board([{ text: `${ABOUT} ${says}`, place: 'New York, NY' }])); assert.deepEqual(changed(h.hunt), [], says)
+  }
   const bare = held('Short note.')
   await lookAgain(bare.hunt, board([{ text: `${ABOUT} ${MOVED}` }])); assert.match(sayChanged(changed(bare.hunt)[0]!), /^It says: .*San Francisco/)
 })
