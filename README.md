@@ -145,7 +145,7 @@ No resume? Say **"write my resume with me"**, and your agent asks about your wor
 | Tool | |
 |---|---|
 | `today` | What to do next, most urgent first |
-| `scan_boards` | New postings that fit |
+| `scan_boards` | New postings that fit, by title or by what the posting says |
 | `check_before_applying` | Go, ask or stop |
 | `find_jobs` `save_jobs` `log_event` `take_back` | The history of every job |
 | `ask_person` `answers` | Questions for you, and what you've said |
