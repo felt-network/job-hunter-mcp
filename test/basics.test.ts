@@ -114,3 +114,12 @@ test('an address some forms refuse for its long ending is said when it is saved,
   await save('Email', 'dana@hollis.photography'); await save('Email for forms that refuse the first one', 'dana@hollis.com')
   assert.equal(basicAnswer('Email address', hunt.answers())?.answer, 'dana@hollis.photography')
 })
+test('a form that asks which state they live in now is answered from their city and state, however it says it', () => {
+  const at = [{ question: 'City and state', answer: 'Columbus, OH' }], said = (q: string) => { const a = basicAnswer(q, at); return a ? [a.answer, a.sure] : null }
+  for (const q of ['Which state are you currently a resident in?', 'Which U.S. State or Canadian Province do you reside in?', 'What state are you located in?', 'State/Province of residence.', 'Please select the state in which you currently reside', 'Please enter the state you reside in:', 'In which state do you currently reside?', 'What is your current state of residency?', 'State (If you do not live in any of the states listed, please select Other.)']) assert.deepEqual(said(q), ['OH', true], q)
+  for (const q of ['What state do you plan to move to?', 'Which state would you prefer to work in?', 'In what state was your license issued?', 'Which states have you lived in during the last seven years?', 'In which state did you attend high school?', 'What state will you be based in at the start of your employment?', 'Are you legally authorized to work in the state where this job is located?']) assert.notEqual(said(q)?.[1], true, q)
+})
+test('the box for their state is found however the form writes it', () => {
+  for (const [box, other] of [['Ohio (OH)', 'Oklahoma (OK)'], ['OH - Ohio', 'OK - Oklahoma'], ['Ohio', 'Oklahoma'], ['OH', 'OK']] as const) assert.equal(boxFor('OH', [other, box, 'Other'], true), box)
+  assert.equal(boxFor('OH', ['Oklahoma (OK)', 'Other'], true), null)
+})

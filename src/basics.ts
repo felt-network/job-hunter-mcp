@@ -24,7 +24,10 @@ const BASICS: Basic[] = [
 const HERE = /^(the|this|your|that|any) (country|location|state|role|position|job)/
 const abroad = (q: string, land: Land): boolean => [...q.matchAll(/\b(?:in|within|for) (?=((?:the |this |your )?\w+(?: \w+)?))/g)].some(m => /\b(work|sponsorship|status|authorization|employment)( \w+)? $/.test(q.slice(0, m.index)) && /^(in|within)/.test(m[0]) && !HERE.test(m[1]!) && !land.home.test(m[1]!))
 const FIRST = /^(your )?(legal |preferred )?(first|given)( or preferred| preferred)? name$/, LAST = /^(your )?(legal |preferred )?(last|family)( legal)? name$|^surname$/
-const CITY = /^(current |home )?city( of residence| town)?$/, STATE = /^(current |home )?(state|state province|province state|province|state region|state of residence|current state of residence)$/
+const CITY = /^(current |home )?city( of residence| town)?$/
+const A_STATE = '(?:(?:current|home|u ?s) )*(?:state|province)(?: (?:or )?(?:canadian )?(?:state|province|region|territory))?'
+/** Asked about where they live now. Where they'd move, work, study or hold a licence is another question. */
+const STATE = new RegExp(`^${A_STATE}$|^(?:(?:what|which) is )?(?:your )?${A_STATE} of residen(?:ce|cy)$|^(?:please (?:select|enter|choose|indicate|provide) )?(?:in )?(?:(?:which|what|the) )?${A_STATE}(?: (?:in which|where))? (?:(?:do|are) )?you (?:(?:currently|presently|now) )?(?:live|reside|living|residing|located|based|a resident)(?: (?:currently|now))?(?: in| of)?$`)
 
 type Saved = { question: string, answer: string }
 /** Whether they said an agent may agree to ordinary statements for them. null until they've been asked. */
@@ -57,7 +60,7 @@ export const missingBasics = (saved: Saved[], land: Land = USA): { question: str
 /** "Do you live in the United States?", which the town they gave already answers. Nothing wider, and nothing about moving or working there. */
 const IN_US = /^(do you (currently |presently )?(live|reside)|are you (currently |presently )?(based|located|living|residing)|is your (current |primary )?residence) (with)?in (the )?(us|u s|usa|u s a|united states)( of america)?$/
 export function basicAnswer<A extends Saved>(question: string, saved: A[], land: Land = USA): { answer: string, from: A, sure: boolean } | null | undefined {
-  const q = fold(question), of = (key: string) => saved.find(a => { const b = basicOf(a.question); return b?.key === key && b.sure }) ?? saved.find(a => basicOf(a.question)?.key === key), own = saved.find(a => fold(a.question) === q)
+  const q = fold(question.replace(/\(if you[^)]*\)/gi, ' ')), of = (key: string) => saved.find(a => { const b = basicOf(a.question); return b?.key === key && b.sure }) ?? saved.find(a => basicOf(a.question)?.key === key), own = saved.find(a => fold(a.question) === fold(question))
   if (own) return { answer: own.answer, from: own, sure: true }
   const name = FIRST.test(q) || LAST.test(q) ? of('name') : undefined
   if (name) { const w = name.answer.trim().split(/\s+/); return w.length < 2 ? null : { answer: FIRST.test(q) ? w[0]! : w.slice(1).join(' '), from: name, sure: w.length === 2 } }
@@ -87,7 +90,7 @@ export function boxFor(answer: string, boxes: string[], sure: boolean): string |
   if (folded.some(x => /^(yes|no)\b/.test(x.f))) return yes && sure ? only(folded.filter(x => x.f === yes)) ?? only(folded.filter(x => x.f.startsWith(`${yes} `))) : null
   if (notSaying(answer)) return only(folded.filter(x => notSaying(x.b)))
   if (US.test(a)) return only(folded.filter(x => US.test(x.f)))
-  const state = fold(answer.split(',')[1] ?? answer), name = STATES.get(state) ?? state, inStates = folded.filter(x => x.f === name || STATES.get(x.f) === name)
+  const state = fold(answer.split(',')[1] ?? answer), name = STATES.get(state) ?? state, code = [...STATES].find(([, n]) => n === name)?.[0], inStates = folded.filter(x => x.f === name || x.f === code || x.f === `${name} ${code}` || x.f === `${code} ${name}`)
   if (inStates.length === 1 && [...STATES.values()].includes(name)) return inStates[0]!.b
   return rest.length < 3 ? null : only(folded.filter(x => x.f.length > 2 && (holds(x.f, rest) || holds(rest, x.f))))
 }
