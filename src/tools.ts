@@ -107,6 +107,12 @@ const betweenRounds = (hunt: Hunt): Job[] => {
   })
 }
 
+const LOOSER = 'THEIR RULES LET MORE IN THAN BEFORE, and some job lists haven\'t been read since. Call scan_boards with no options, again until it no longer says NOT READ YET, when nothing more pressing is waiting. Earlier scans left out every job the old rules ruled out, and never said so. A job the new rules let in is judged like any other: fit, pay and title included. What changed:'
+const looserLines = (hunt: Hunt): string[] => {
+  const { what, pay } = hunt.looserNow()
+  return [...what, ...pay.slice(0, 8).map(p => `passed on earlier, for a reason that mentions pay: "${p.why}" ${p.url}. Read the posting again. If pay was the only reason and it fits now, save_jobs it, which replaces the pass. If it wasn't, leave it`), ...(pay.length > 8 ? [`and ${pay.length - 8} more passed on with pay in the reason`] : [])]
+}
+
 export function todayText(c: Context): string {
   const { hunt } = c, rules = hunt.rules(), zone = rules.time_zone, now = hunt.now(), out: string[] = [`${sayWhen(now, zone)}.${rules.name ? ` This is ${rules.name}'s hunt.` : ''}`]
   const at = c.dashboard()
@@ -172,6 +178,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
   const cal = c.sync.status()
   if (cal.kind === 'agent') part('PUT ON THEIR CALENDAR with your calendar tool, then tell the calendar tool here with op done:', calendarTodo(hunt))
   if (cal.error) part('CALENDAR PROBLEM:', [cal.error])
+  part(LOOSER, looserLines(hunt))
   part('A PLACE HAS OPENED. These employers limit how many applications one person sends, and one more can go now. Check that the job is still open, then go on with it:', hunt.opened().map(j => jobLine(j, zone)))
   if (rules.agent_applies !== 'never') {
     const yes = hunt.approvedNotSent(), again = yes.filter(j => hunt.ear.mayHaveGone('apply', j.id))
@@ -711,7 +718,8 @@ const unkept = (prep: string): string => {
     const r = Object.keys(change).length ? hunt.setRules(change) : now
     if (Object.keys(change).length) hunt.readWish()
     if (claim_filed) { claimFiled(hunt, claim_filed); return `Noted. The week to ${claim_filed} is filed, and it's off their page until the next one.` }
-    return `${Object.keys(change).length ? 'Saved.\n' : ''}${Object.entries({ ...r, claiming: r.claiming && `${r.claiming.place}, week starts ${r.claiming.week_starts}, files on ${r.claiming.files_on}, ${r.claiming.contacts ?? 'unknown'} contacts a week${r.claiming.page ? `, ${r.claiming.page}` : ''}`, hours: `${sayHours(r)}${hunt.hoursUnsaid() ? `. PARTLY A GUESS. Nobody has said ${hunt.hoursUnsaid()}. Ask. Nothing can be offered on those days until you save it` : ''}` }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
+    const looser = Object.keys(change).length ? looserLines(hunt) : []
+    return `${Object.keys(change).length ? 'Saved.\n' : ''}${looser.length ? `${LOOSER}\n${looser.map(l => `- ${l}`).join('\n')}\nIf any change here isn't something they told you, put that rule back now.\n\n` : ''}${Object.entries({ ...r, claiming: r.claiming && `${r.claiming.place}, week starts ${r.claiming.week_starts}, files on ${r.claiming.files_on}, ${r.claiming.contacts ?? 'unknown'} contacts a week${r.claiming.page ? `, ${r.claiming.page}` : ''}`, hours: `${sayHours(r)}${hunt.hoursUnsaid() ? `. PARTLY A GUESS. Nobody has said ${hunt.hoursUnsaid()}. Ask. Nothing can be offered on those days until you save it` : ''}` }).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.length ? v.join(' | ') : 'none') : v === null ? 'none' : v === '' ? 'not given' : v}`).join('\n')}`
   })
 
   const prompt = (name: string, title: string, description: string, words: string) => server.registerPrompt(name, { title, description }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: words } }] }))
@@ -740,4 +748,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.128.0'
+export const VERSION = '0.129.0'

@@ -2,7 +2,7 @@ import { Ear } from './ear.ts'
 import { randomUUID } from 'node:crypto'
 import { basicAnswer, zoneDoubt, type Told } from './basics.ts'
 import { type Db, inTx } from './db.ts'
-import { firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
+import { looser, firstRules, floorFor, rulesSchema, type Rules, type RulesChange } from './rules.ts'
 import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
@@ -171,6 +171,17 @@ export class Hunt {
     if (this.resume()?.text !== whole) { this.set('resume', JSON.stringify({ text: whole, at, by } satisfies Resume)); this.set('resume_next', null) }
     return this.resume()!
   }
+  /** Remembers the rules a round of scanning used, once every list that answers was read under them. */
+  scanned(): void {
+    const since = this.setting('looser_at') ?? ''
+    if (!this.one('select 1 from boards where error is null and (read_at is null or read_at < ?)', since)) this.set('rules_scanned', JSON.stringify(this.rules()))
+  }
+  /** What the person would take now that earlier scans left out, and what was turned down over pay that they have since lowered. */
+  looserNow(): { what: string[], pay: { why: string, url: string }[] } {
+    const was = this.setting('rules_scanned'), what = was === null ? [] : looser(JSON.parse(was) as Rules, this.rules()), since = this.setting('looser_at') ?? ''
+    const over = what.some(w => /lowest (yearly|hourly) pay/.test(w)) ? this.all<{ why: string, url: string }>('select why, url from seen where open = 0 and why is not null and url is not null and passed_at <= ? and posting_key not in (select posting_key from jobs where posting_key is not null) order by passed_at desc', since) : []
+    return { what, pay: over.filter(p => /\$ ?\d|\b(pay|pays|paid|salary)\b/i.test(p.why)) }
+  }
   agentSeen(): boolean { return this.setting('agent_seen') !== null }
   sawAgent(): void { if (!this.agentSeen()) this.set('agent_seen', this.now().toISOString()) }
   setRules(change: RulesChange): Rules {
@@ -186,6 +197,7 @@ export class Hunt {
     const guessed = [...this.endsGuessed(), ...opened].filter(e => !said.includes(e) && next.hours[e.slice(0, 3) as DayKey])
     const doubt = change.time_zone === now.time_zone ? zoneDoubt(now.time_zone, this.answers(), this.clock()) : null
     if (doubt) this.set('zone_sure', `${now.time_zone} ${doubt.place}`)
+    if (looser(now, next).length) this.set('looser_at', this.stamp())
     this.set('rules', JSON.stringify(next))
     if (next.agent_replies === 'never') for (const r of this.repliesToSend()) { this.reopenAsk(r.id); this.run('update asks set draft = ? where id = ?', r.answer, r.id) }
     this.set('hours_guessed', guessed.length ? JSON.stringify([...new Set(guessed)]) : null)

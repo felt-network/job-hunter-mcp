@@ -52,3 +52,20 @@ export const firstRules = (timeZone: string): Rules => ({
   pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', needs_sponsor: null, never: [],
   agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', claiming: null, notes: [],
 })
+
+const dollars = (n: number): string => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0 })}`
+/** What these rules let in that the older ones kept out, in plain words. Empty when nothing got looser. */
+export function looser(was: Rules, now: Rules): string[] {
+  const added = (a: string[], b: string[]): string[] => (a.length === 0 ? [] : b.filter(x => !a.includes(x))), quoted = (l: string[]): string => l.map(x => `"${x}"`).join(', ')
+  const floor = (a: number | null, b: number | null, per: string): string[] => (a === null || (b !== null && b >= a) ? [] : [b === null ? `there is no lowest ${per} pay any more. It was ${dollars(a)}` : `the lowest ${per} pay went from ${dollars(a)} to ${dollars(b)}`])
+  const some = (l: string[], say: (q: string) => string): string[] => (l.length ? [say(quoted(l))] : [])
+  return [
+    ...floor(was.pay_floor, now.pay_floor, 'yearly'), ...floor(was.hourly_floor, now.hourly_floor, 'hourly'),
+    ...(was.titles.length && !now.titles.length ? ['any title will do now'] : some(added(was.titles, now.titles), q => `new titles to look for: ${q}`)),
+    ...some(was.skip_words.filter(w => !now.skip_words.includes(w)), q => `a title with ${q} in it is fine now`),
+    ...(was.places.length && !now.places.length ? ['anywhere will do now'] : some(added(was.places, now.places), q => `new places: ${q}`)),
+    ...(was.remote === 'only' && now.remote !== 'only' ? ['it no longer has to be remote'] : []),
+    ...(was.needs_sponsor !== null && now.needs_sponsor === null ? ['they don\'t need a visa sponsored any more'] : []),
+    ...some(was.never.filter(w => !now.never.includes(w)), q => `these companies are fine now: ${q}`),
+  ]
+}

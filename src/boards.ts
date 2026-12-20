@@ -322,11 +322,11 @@ export function linkOf(hunt: Hunt, no: number): string {
 }
 export function passOn(hunt: Hunt, which: (number | string)[], why: string): number {
   const all = openPostings(hunt).map(o => o.no), at = hunt.now().toISOString(), put = hunt.db.prepare('update seen set open = 0, why = ?, passed_at = ? where rowid = ?')
-  const byLink = hunt.db.prepare('insert into seen (posting_key, first_seen, open, why, passed_at) values (?, ?, 0, ?, ?) on conflict (posting_key) do update set open = 0, why = excluded.why, passed_at = excluded.passed_at')
+  const byLink = hunt.db.prepare('insert into seen (posting_key, first_seen, open, why, passed_at, url) values (?, ?, 0, ?, ?, ?) on conflict (posting_key) do update set open = 0, why = excluded.why, passed_at = excluded.passed_at, url = coalesce(url, excluded.url)')
   if (why.trim() === '') throw new Refusal('Say why, in a few words. It is shown to whoever looks at that posting next, so nobody decides it twice.')
   const links = which.filter(w => typeof w === 'string'), go = all.filter(n => which.includes(n))
   for (const n of go) put.run(why.trim(), at, n)
-  for (const l of links) byLink.run(postingKey(l), at, why.trim(), at)
+  for (const l of links) byLink.run(postingKey(l), at, why.trim(), at, /^https?:\/\//i.test(l) ? l : null)
   return go.length + links.length
 }
 
@@ -463,6 +463,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], since?: string, a
   out.near = q.undecided ? [] : nearTitles([...passed.values()], titles).filter(n => q.again || !isSeen.get(`title:${n.title}`)).slice(0, 12)
   for (const n of out.near) hunt.db.prepare('insert or ignore into seen (posting_key, first_seen) values (?, ?)').run(`title:${n.title}`, hunt.now().toISOString())
   out.left_out['over the limit, shown next time'] = ranked.length - bring.length
+  if (!q.undecided && !q.titles) hunt.scanned()
   for (const k of Object.keys(out.left_out)) if (out.left_out[k] === 0) delete out.left_out[k]
   return out
 }
