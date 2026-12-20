@@ -135,6 +135,8 @@ It first came out on December 18, 2026, and it changes often. Reading jobs has b
 
 If something doesn't work, write to crane@felt.network or [open an issue](https://github.com/felt-network/job-hunter-mcp/issues), and say what you saw.
 
+Is your GitHub on your resume? Your agent reads it once and finds work you can point to with a link. It asks before it says you wrote something, and it never claims a pull request that didn't go in.
+
 No resume? Say **"write my resume with me"**, and your agent asks about your work and writes a first one. It downloads as a Word file, ready to attach. It doesn't write a new one for every job. [career-ops](https://github.com/career-ops-hq/career-ops) does, the two work side by side, and its `applications.md` can be brought in here.
 
 <details>
