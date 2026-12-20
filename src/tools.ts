@@ -709,7 +709,7 @@ const unkept = (prep: string): string => {
     if (a.add?.length) { const r = await addBoards(hunt, a.add, get, 30_000); out.push(`${r.added.length || !r.by_hand.length ? `Following:\n${list(r.added, 'none added')}` : ''}${r.by_hand.length ? `\nTo look at by hand:\n${list(r.by_hand, '')}\nIf you wrote a link from memory, say so and have it checked. Adding the same name with another link replaces it.` : ''}${r.missing.length ? `\nNot added:\n${list(r.missing, '')}` : ''}`); if (r.left.length) return [...out, `OUT OF TIME. The employers above are done: don't add them again. These haven't been looked up yet, and no job list has been scanned. Call scan_boards again now with only these in add and nothing else, and repeat until this list is gone. The call that adds the last of them then scans every list they follow, so its answer is the scan. Don't call it once more after that.\n${list(r.left, '')}`].join('\n\n') }
     if (a.ready) out.push(`Following ${follow(hunt, a.ready)} more employers.`)
     if (a.remove?.length) out.push(list(a.remove.map((r) => { const site = keepCorner(hunt, r, false); if (site) return `${site} won't come up again`; const [ats, ...b] = r.split('/'); return (ats === 'page' ? dropPage(hunt, Number(b[0])) : unfollow(hunt, ats!, b.join('/'))) ? `stopped following ${r}` : `${r} was not being followed` }), ''))
-    if (a.looked?.length) out.push(list(a.looked.map((n) => { if (typeof n === 'number') return lookedAt(hunt, n) ? `page/${n} looked at. It comes back in three days` : `there is no page/${n}`; const site = openedCorner(hunt, n); return site ? `${site} opened. It comes back in a week` : `there is no job site called ${n} here` }), ''))
+    if (a.looked?.length) out.push(list(a.looked.map(n => (typeof n === 'string' && /^page\/\d+$/.test(n.trim()) ? Number(n.trim().slice(5)) : n)).map((n) => { if (typeof n === 'number') return lookedAt(hunt, n) ? `page/${n} looked at. It comes back in three days` : `there is no page/${n}`; const site = openedCorner(hunt, n); return site ? `${site} opened. It comes back in a week` : `there is no job site called ${n} here` }), ''))
     const only = a.remove?.length || a.looked?.length, asked = a.add?.length || a.ready || a.pass?.length || a.pass_rest || a.read?.length || a.list || a.titles || a.words || a.new_employers || a.days || a.again || a.undecided || a.limit
     if (only && !asked) return out.join('\n\n')
     if (a.pass?.length || a.pass_rest) {
@@ -805,4 +805,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.145.1'
+export const VERSION = '0.145.2'

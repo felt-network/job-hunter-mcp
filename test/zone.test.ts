@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { matchForm } from '../src/boards.ts'
+import { addBoards, matchForm, pages, pagesDue } from '../src/boards.ts'
 import { asksZone, zoneBox, zoneSaid } from '../src/time.ts'
 import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
@@ -27,4 +27,12 @@ test('taking one off the list does only that, and reads no job boards', async ()
   hunt.setRules({ titles: ['Engineer'] })
   assert.equal(await scan({ remove: ['Python Job Board'] }), '- Python Job Board won\'t come up again'); assert.match(await scan({ looked: ['Elixir Jobs'] }), /^- Elixir Jobs opened/)
   assert.deepEqual(asked, [])
+})
+
+test('a careers page can be marked looked at by the page/N its list shows, or by its number', async () => {
+  const { hunt } = aHunt(), scan = await callerOf(hunt, 'scan_boards', (async () => new Response('{}')) as never)
+  await addBoards(hunt, ['Mercy Hospital https://mercy.wd1.myworkdayjobs.com/Careers', 'https://careers.lakeshore.org/search'], (async () => new Response('{}')) as never)
+  const [a, b] = pages(hunt).map(p => p.id)
+  assert.equal(await scan({ looked: [`page/${a}`, b, 'page/999'] }), `- page/${a} looked at. It comes back in three days\n- page/${b} looked at. It comes back in three days\n- there is no page/999`)
+  assert.equal(pagesDue(hunt).length, 0)
 })
