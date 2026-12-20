@@ -578,8 +578,8 @@ async function leverForm(get: Fetch, p: Posting): Promise<Form | null> {
     const label = plain(m[1]!).replace(/✱/g, '').trim()
     return { question: label, required: m[1]!.includes('✱'), kind: FILE.test(label) ? 'file' : 'text', choices: [] }
   })
-  const parsed = [...html.matchAll(/name="cards\[[^\]]+\]\[baseTemplate\]" value="([^"]*)"/g)].map((m) => { try { return JSON.parse(attr(m[1]!)) } catch { return null } })
-  if (parsed.some(c => c === null)) return null
+  const parsed = [...html.matchAll(/<input\b[^>]*\[baseTemplate\][^>]*>/g)].map((m) => { const v = /\bvalue="([^"]*)"/.exec(m[0]); try { return v ? JSON.parse(attr(v[1]!)) : null } catch { return null } })
+  if (parsed.some(c => c === null) || (html.includes('data-qa="additional-cards"') && parsed.length === 0)) return null
   const told = parsed.map((c: any) => String(c.instructions ?? '')).filter(Boolean).map(plain)
   const cards = parsed.flatMap((c: any) => (c.fields ?? []) as any[]).map((f): FormQuestion => ({ question: plain(String(f.text ?? '')), note: f.description ? plain(String(f.description)) : null, required: f.required === true, kind: String(f.type ?? 'text').replace(/-/g, ' '), choices: (f.options ?? []).map((o: any) => String(o.text)) }))
   const text = [d.descriptionPlain ?? '', ...(d.lists ?? []).map((l: any) => `${l.text}\n${plain(l.content ?? '')}`), d.additionalPlain ?? ''].join('\n')

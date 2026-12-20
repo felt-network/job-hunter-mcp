@@ -821,3 +821,10 @@ test('a Lever form is only closed when its page is gone too, a card that can\'t 
   const told = await ask({ [api]: { text: 'Product Manager', descriptionPlain: 'Viget builds products.' }, [apply]: `${label}<div data-qa="additional-cards"><input name="cards[a][baseTemplate]" value="${card}" /></div>` })
   assert.match(told, /^ASK[\s\S]*you don't draft them for them to paste[\s\S]*what was actually used, never that none was/)
 })
+test('a Lever card is read whatever order its attributes come in, as on Viget\'s real page', async () => {
+  const id = '97ce124c-70d8-4678-abcd-fee80309f191'
+  const card = JSON.stringify({ fields: [{ type: 'text', text: 'Please record a 2 to 3 minute video. Share a link to your video here.', required: true }] }).replace(/"/g, '&quot;')
+  const html = `<div class="application-label">LinkedIn URL<span class="required">✱</span></div><div class="section" data-qa="additional-cards"><input type="hidden" value="${card}" name="cards[481dd7a2][baseTemplate]"></div>`
+  const { say } = await anAgent({ [`api.lever.co/v0/postings/viget/${id}`]: { text: 'Product Manager', descriptionPlain: 'x' }, [`jobs.lever.co/viget/${id}/apply`]: html })
+  assert.match((await say('check_before_applying', { company: 'Viget', role: 'Product Manager', url: `https://jobs.lever.co/viget/${id}` })).text, /^ASK[\s\S]*needs a recording of them/)
+})

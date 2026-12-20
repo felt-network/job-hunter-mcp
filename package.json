@@ -1,6 +1,6 @@
 {
   "name": "job-hunter-mcp",
-  "version": "0.147.0",
+  "version": "0.147.1",
   "description": "Let your own AI agent run your job hunt, and watch it work. An MCP server with a dashboard, calendar sync and rules the agent can't skip.",
   "type": "module",
   "license": "Parity-7.0.0",
