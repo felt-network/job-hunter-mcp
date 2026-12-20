@@ -363,6 +363,7 @@ export class Hunt {
     if (e.job_id !== null && THEIR_WORD.has(e.kind) && !this.jobEvents(e.job_id).some(x => x.at > e.at && THEIR_WORD.has(x.kind))) this.run('update jobs set hear_by = null where id = ? and (? <> \'follow_up\' or hear_by < ?)', e.job_id, e.kind, this.today())
     return id
   }
+  appliedThrough(): { company: string, source: string | null, url: string | null }[] { return this.all('select company, source, url from jobs where applied_at is not null') }
   today(): string { return localDate(this.clock(), this.rules().time_zone) }
   setOffer(jobId: number, o: Partial<Offer>): Job {
     for (const k of ['starts', 'answer_by'] as const) if (o[k] && (!DAY_ONLY.test(o[k]) || Number.isNaN(Date.parse(o[k])))) throw new Refusal(`${k} is a day, like 2026-03-06.`, 'Anything looser goes in rest.')
