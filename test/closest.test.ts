@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { catches, placeOf } from '../src/text.ts'
 import { addBoards, linkOf, scan } from '../src/boards.ts'
-import { closeness } from '../src/closest.ts'
+import { closeness, sampled, type Text } from '../src/closest.ts'
 import { aHunt, answerWith } from './helpers.ts'
 
 const NURSE = 'Registered nurse, nine years. ICU at a county hospital: ventilators, continuous renal replacement, post-op hearts. Charge nurse on nights. BLS, ACLS, CCRN.'
@@ -112,4 +112,13 @@ test('a company is the same one when anything went through this careers page, or
   }
   assert.deepEqual([hunt.elsewhere('Same', url('same', 1)), hunt.elsewhere('Unsaid', url('unsaid', 1)), hunt.elsewhere('Named', url('named', 1)), hunt.elsewhere('Nobody', url('nobody', 1))], [null, null, null, null])
   assert.equal(hunt.elsewhere('Moved', url('moved2', 1))?.there, 'Greenhouse (moved)')
+})
+
+test('a scan keeps only the postings closeness reads, and the ranking comes out the same as from every posting', () => {
+  const blurb = (c: string, i: number) => `${c} builds tools. Role ${i} works on ${['agents', 'payments', 'search', 'react', 'kotlin', 'warehouses'][i % 6]} and ${['typescript', 'java', 'go', 'python'][i % 4]}.\nWe value care.`
+  const all: Text[] = ['Acme', 'Bolt', 'Crow'].flatMap(c => Array.from({ length: 30 }, (_, i) => ({ key: `${c}-${i}`, company: c, text: i % 7 === 3 ? null : blurb(c, i) })))
+  const wanted = [all[4]!, all[17]!, all[33]!, all[62]!]
+  const kept = new Map<string, Text[]>(); sampled(kept, all.slice(0, 40)); sampled(kept, all.slice(40))
+  assert.ok([...kept.values()].every(k => k.length <= 12)); assert.ok([...kept.values()].flat().length < all.length / 2)
+  assert.deepEqual(closeness('I build agents in typescript and react.', wanted, [...kept.values()].flat()), closeness('I build agents in typescript and react.', wanted, all))
 })

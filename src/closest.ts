@@ -1,7 +1,7 @@
 import { words } from './text.ts'
 
 export type Text = { key: string, company: string, text: string | null }
-const SAMPLE = 12
+export const SAMPLE = 12
 const strip = (s: string): string => s.split(/(\s+)/).filter(w => w.length < 60 && !w.includes('://') && !w.includes('@')).join('')
 const wordsOf = (s: string): Set<string> => new Set(words(strip(s)).filter(w => w.length > 1 && !/^\d/.test(w)))
 const linesOf = (s: string): string[] => s.split(/\n+|(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean)
@@ -20,3 +20,5 @@ export function closeness(resume: string, wanted: Text[], others: Text[]): Map<s
   const sum = (ws: Iterable<string>) => { let n = 0; for (const w of ws) n += weight(w); return n }
   return new Map(wanted.filter(l => l.text).map((l) => { const b = bags.get(l.key)!; return [l.key, sum([...b].filter(w => have.has(w))) / (sum(b) + 100) ** 0.7] }))
 }
+/** The most of a scan closeness ever reads: per company, the first SAMPLE postings that have text, in the order they came. */
+export const sampled = (into: Map<string, Text[]>, list: Text[]): void => { for (const l of list) { const some = into.get(l.company) ?? []; if (l.text !== null && some.length < SAMPLE) { some.push({ key: l.key, company: l.company, text: l.text }); into.set(l.company, some) } } }

@@ -1,7 +1,7 @@
 import ready from '../data/starter-boards.json' with { type: 'json' }
 import { agrees, basicAnswer, boxFor, mayTell, mayTick, notSaying } from './basics.ts'
 import { type Everyone, type Ask, asks, searchWorkable } from './workable.ts'
-import { closeness } from './closest.ts'
+import { closeness, sampled, type Text } from './closest.ts'
 import { notOnResume } from './named.ts'
 import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
@@ -382,7 +382,8 @@ export const PLACES_NAMED = 10
 const BEEN = 'at an employer they have been in touch with', COPIES = 'the same job posted for another place'
 export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[], since?: string, again?: boolean, undecided?: boolean, new_employers?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
   const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).filter(holding(hunt, q.undecided ?? false)).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
-  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, untold: 0, found: [], still: [], waiting: 0, ready: [], later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), every: Listing[] = []
+  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, untold: 0, found: [], still: [], waiting: 0, ready: [], later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), spot = (l: Listing) => `${companyKey(l.company)}|${fold(l.role)}|${fold(l.place.split(/[,/]/)[0]!)}`, listed = new Set<string>(), sample = new Map<string, Text[]>()
+  const keep = (list: Listing[]) => { for (const l of list) listed.add(spot(l)); sampled(sample, list) }
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], phrases = q.words ?? [], enough = Math.min(2, phrases.length), titles = (q.undecided ? null : q.titles) ?? (phrases.length ? [] : hunt.rules().titles), only = q.undecided ? q.titles ?? null : null
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
   const visa = hunt.rules().needs_sponsor, willing = (l: Listing): boolean => visa !== null && l.text !== null && sponsors(l.text, visa)?.says === 'yes'
@@ -461,14 +462,14 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
     hunt.db.prepare('update boards set read_at = ?, jobs_seen = ?, error = null where ats = ? and board = ?').run(stamp, open, b.ats, b.board)
     list = list.filter(l => !met.has(l.key) && met.add(l.key))
     for (const l of list) { if (b.company) l.company = b.company; l.company = hunt.knownAs(l.company, l.url, names); if (l.remote === null && saysRemote(l)) l.remote = true }
-    every.push(...list)
+    keep(list)
     out.read++; out.open += open
     sift(list)
   })
   if (everyone) {
-    const { list, asked, trouble } = await everyone, spot = (l: Listing) => `${companyKey(l.company)}|${fold(l.role)}|${fold(l.place.split(/[,/]/)[0]!)}`, there = new Set(every.map(spot)), mine = new Set((hunt.db.prepare('select company_key, role from jobs').all() as { company_key: string, role: string }[]).map(j => `${j.company_key}|${fold(j.role)}`))
+    const { list, asked, trouble } = await everyone, there = listed, mine = new Set((hunt.db.prepare('select company_key, role from jobs').all() as { company_key: string, role: string }[]).map(j => `${j.company_key}|${fold(j.role)}`))
     const fresh = list.filter(l => !there.has(spot(l)) && (kept.has(l.key) || !mine.has(`${companyKey(l.company)}|${fold(l.role)}`)) && !met.has(l.key) && met.add(l.key))
-    every.push(...fresh); out.searched = { asked, jobs: list.length, days: within, trouble }
+    keep(fresh); out.searched = { asked, jobs: list.length, days: within, trouble }
     sift(fresh)
   }
   for (const { l, rank } of wide) {
@@ -486,7 +487,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
   const days = (l: Listing): number => (l.posted === null ? (l.aged ? 2 * OLD_AFTER : 0) : ageOf(l.posted, hunt.now()).days), stale = (l: Listing): number => Number(days(l) > 365), fade = (l: Listing): number => 0.5 ** (Math.max(0, days(l) - OLD_AFTER) / 180)
   let of = fade
   if (resume) {
-    const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], every), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
+    const close = closeness(resume.text, [...ranked.map(r => r.l), ...out.still], [...sample.values()].flat()), middle = [...close.values()].sort((a, b) => a - b)[close.size >> 1] ?? 0
     const lacks = new Map([...ranked.map(r => r.l), ...out.still].map(l => [l.key, l.text ? notOnResume(resume.text, l.text) : []]))
     for (const l of [...ranked.map(r => r.l), ...out.still]) l.lacks = lacks.get(l.key)!
     of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l) * fade(l) * (willing(l) ? 1.6 : 1) * 2 ** (l.says?.length ?? 0)
