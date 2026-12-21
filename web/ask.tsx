@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { aboutThem, atLength, oneTap } from '../src/text.ts'
+import { aboutThem, atLength, formWords, oneTap } from '../src/text.ts'
 import { toldOf } from '../src/basics.ts'
 import { atStake, clock, type Job, since, type State, useAct } from './lib.ts'
 import { Answers, Copy, Problem } from './ui.tsx'
@@ -8,6 +8,8 @@ export type Done = { id: number, question: string, answer: string, reply?: { job
 const SLOW_MS = 15 * 60_000, CHECKED_MS = 45 * 60_000
 export const tooSlow = (r: State['to_send'][number], now: string): boolean => Date.parse(now) - Date.parse(r.answered_at!) > (r.unsure ? CHECKED_MS : SLOW_MS)
 export const isQuick = (a: State['asks'][number]): boolean => a.kind === 'question' && a.said.length === 0 && oneTap(a.question, a.why, a.choices === null ? null : JSON.parse(a.choices) as string[])
+function FormWords({ a }: { a: State['asks'][number] }) { const w = formWords(a.on_form); return w === null ? null : <p class="fine">{w}</p> }
+
 export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDone }: { a: State['asks'][number], now: string, here?: boolean, quick?: boolean, fold?: boolean, note?: string, among?: string, onDone: (d: Done) => void }) {
   const { run, busy, problem } = useAct(), [text, setText] = useState(''), [own, setOwn] = useState(false)
   const at = [...new Set(a.jobs.map(j => j.company))], only = a.kind === 'question' && at.length === 1 && aboutThem(a.question, at[0]!) ? at[0]! : null
@@ -18,7 +20,7 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
   const places = at.map((c, i) => <>{i > 0 && (i === at.length - 1 ? ' and ' : ', ')}<a href={`#/jobs/${a.jobs.find(j => j.company === c)!.id}`}>{c}</a></>)
   const line = <form class="row" onSubmit={(e) => { e.preventDefault(); answer(text) }}><input aria-labelledby={`ask${a.id}`} value={text} onInput={e => setText(e.currentTarget.value)} required autocomplete="off" /><button class={quick ? '' : 'ink'} disabled={busy}>{quick ? 'Save' : 'Answer'}</button></form>
   if (quick) return (
-    <li class="quick"><h3 id={`ask${a.id}`}>{a.question}</h3>
+    <li class="quick"><h3 id={`ask${a.id}`}>{a.question}</h3><FormWords a={a} />
       {choices && !own ? <div class="row" role="group" aria-labelledby={`ask${a.id}`}>{choices.map(c => <button disabled={busy} onClick={() => answer(c)}>{c}</button>)}</div> : line}
       <p class="fine">{a.jobs.length > 0 && !a.stops && <>{a.jobs.length > 2 ? places : names}. </>}{a.why}</p><p class="fine ways">{choices && !own && <button class="link" onClick={() => setOwn(true)}>Answer in my words</button>}{!a.stops && drop}</p><Problem>{problem}</Problem></li>
   )
@@ -36,8 +38,8 @@ export function AskCard({ a, now, here, quick, fold, note, among = 'asks', onDon
     </>
   )
   const under = [at.length === 1 && a.question.includes(at[0]!) ? '' : at.length > 2 ? `${at[0]} and ${at.length - 1} more` : at.join(' and '), atStake(a.jobs.filter(j => j.stage === 'saved'))].filter(Boolean).join(', ')
-  if (fold) return <li class="fold"><details name={among}><summary><h3 id={`ask${a.id}`}>{a.question}</h3>{note ? <span class="fine"><b>{note}</b></span> : under !== '' && <span class="fine">{under}</span>}</summary>{body}</details></li>
-  return <li class="ask"><h3 id={`ask${a.id}`}>{a.question}</h3>{body}</li>
+  if (fold) return <li class="fold"><details name={among}><summary><h3 id={`ask${a.id}`}>{a.question}</h3><FormWords a={a} />{note ? <span class="fine"><b>{note}</b></span> : under !== '' && <span class="fine">{under}</span>}</summary>{body}</details></li>
+  return <li class="ask"><h3 id={`ask${a.id}`}>{a.question}</h3><FormWords a={a} />{body}</li>
 }
 
 export function Gone({ d, s, onUndo, quiet }: { d: Done, s: State, onUndo: () => void, quiet?: boolean }) {

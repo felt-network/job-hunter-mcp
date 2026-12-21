@@ -1,3 +1,4 @@
+import { formWords } from '../src/text.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aHunt, answerWith, ASHBY } from './helpers.ts'
@@ -103,4 +104,44 @@ test('an answer given to a question worded for the person fills the form questio
   assert.match(await run(null), /required: Interview Recording Consent \[[^\]]*\] → NO SAVED ANSWER/)
   const { hunt } = aHunt()
   await assert.rejects(async () => { const r = await (await callerOf(hunt, 'ask_person'))({ question: 'Recorded?', why: 'x', choices: ['Yes', 'No'], on_form: { question: 'Interview Recording Consent', boxes: { 'Sure': 'Yes, I consent to be recorded' } } }); if (!/not one of the choices/.test(r)) throw new Error(r) ; throw new Error('refused as expected: ' + r) }, /not one of the choices/)
+})
+const RECORDING = { question: 'Interview Recording Consent', boxes: { 'Recording is fine': 'Yes, I consent to be recorded', 'Opt me out': 'Opt out of recording' } }
+const formFor = async (hunt: ReturnType<typeof aHunt>['hunt'], company: string, fields: object[], n = 1) => {
+  const saved = hunt.saveJob({ company, role: 'Product Engineer II', url: at(n) }, 'agent').job
+  return { saved, check: async () => (await callerOf(hunt, 'check_before_applying', formsOf({}, [job(n, 'Product Engineer II')], { [id(n)]: fields })))({ job_id: saved.id }) }
+}
+const askAbout = async (hunt: ReturnType<typeof aHunt>['hunt'], jobs: number[], onForm: object | undefined, question = 'Is it all right for interviews to be recorded by an AI notetaker?', choices = ['Recording is fine', 'Opt me out']) =>
+  Number(/#(\d+)/.exec(await (await callerOf(hunt, 'ask_person'))({ question, why: 'Their form asks.', choices, jobs, ...onForm ? { on_form: onForm } : {} }))![1])
+test('the person is shown the form\'s own words, and a choice that means no box leaves the box for them', async () => {
+  assert.equal(formWords(JSON.stringify(RECORDING)), 'The form asks: \u201cInterview Recording Consent\u201d, Yes, I consent to be recorded / Opt out of recording')
+  assert.equal(formWords(null), null)
+  const { hunt } = aHunt(); hunt.setRules({ remote: 'only', pay_floor: 100000 })
+  const f = await formFor(hunt, 'Acme', [consent])
+  hunt.answerAsk(await askAbout(hunt, [f.saved.id], { question: 'Interview Recording Consent', boxes: { 'Recording is fine': 'Yes, I consent to be recorded' } }), 'Opt me out')
+  assert.match(await f.check(), /required: Interview Recording Consent \[[^\]]*\] → NO SAVED ANSWER/)
+})
+test('form words added after the person answered don\'t take their old answer with them: they are asked again', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ remote: 'only', pay_floor: 100000 })
+  const f = await formFor(hunt, 'Acme', [consent]), first = await askAbout(hunt, [f.saved.id], undefined)
+  hunt.answerAsk(first, 'Recording is fine')
+  const again = await askAbout(hunt, [f.saved.id], RECORDING)
+  assert.notEqual(again, first)
+  assert.match(await f.check(), /required: Interview Recording Consent \[[^\]]*\] → (NO SAVED ANSWER|.*#\d+)/)
+  assert.doesNotMatch(await f.check(), /Interview Recording Consent \[[^\]]*\] → Yes, I consent/)
+})
+test('a consent given for one company fills only that company\'s form, and can\'t be asked for several at once', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ remote: 'only', pay_floor: 100000 })
+  const acme = await formFor(hunt, 'Acme', [consent], 1), bolt = await formFor(hunt, 'Bolt', [consent], 2)
+  hunt.answerAsk(await askAbout(hunt, [acme.saved.id], RECORDING), 'Recording is fine')
+  assert.match(await acme.check(), /Interview Recording Consent \[[^\]]*\] → Yes, I consent to be recorded/)
+  assert.doesNotMatch(await bolt.check(), /Interview Recording Consent \[[^\]]*\] → Yes, I consent/)
+  assert.match(await (await callerOf(hunt, 'ask_person'))({ question: 'Recorded at both?', why: 'x', choices: ['Recording is fine', 'Opt me out'], jobs: [acme.saved.id, bolt.saved.id], on_form: RECORDING }), /counts for one company only/)
+})
+test('a question about AI is never filled through the form\'s words', async () => {
+  const { hunt } = aHunt(); hunt.setRules({ remote: 'only', pay_floor: 100000 })
+  const used = { isRequired: true, descriptionHtml: '', field: { title: 'Did you use AI to complete this application?', type: 'ValueSelect', selectableValues: [{ label: 'Yes' }, { label: 'No' }] } }
+  const f = await formFor(hunt, 'Acme', [used])
+  hunt.answerAsk(await askAbout(hunt, [f.saved.id], { question: 'Did you use AI to complete this application?', boxes: { 'Not really': 'No' } }, 'Did AI help much with this one?', ['Not really', 'Yes, a lot']), 'Not really')
+  assert.doesNotMatch(await f.check(), /complete this application\? \[Yes \| No\] → No\b/)
+  assert.match(await f.check(), /complete this application\? \[Yes \| No\] → ASK THEM/)
 })

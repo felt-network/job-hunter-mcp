@@ -52,6 +52,7 @@ export type HuntEvent = { id: number, job_id: number | null, at: string, logged_
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
 export type OnForm = { question: string, boxes?: Record<string, string> }
+const SWORN = /\b(consent\w*|certif\w*|acknowledg\w*|attest\w*|agree\w*|authori[sz]\w*)\b/i
 export type Ask = { id: number, kind: AskKind, on_form: string | null, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null, stops: number, first: string | null, first_by: string | null }
 export const AT_THE_TOP = 2
 const SOON_DAYS = 14
@@ -699,6 +700,7 @@ export class Hunt {
     if (at.size > 1 && aboutThem(a.question)) throw new Refusal('That question is about one company, and these jobs are at different ones.', 'Ask it once for each.')
     const bad = a.on_form?.boxes ? Object.keys(a.on_form.boxes).filter(c => !(a.choices ?? []).includes(c)) : []
     if (bad.length) throw new Refusal(`${bad.map(c => `"${c}"`).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not one of the choices you're giving them.`, 'boxes maps each of your choices to the form\'s own box, so its keys are your choices, word for word.')
+    if (a.on_form && SWORN.test(a.on_form.question) && new Set((a.jobs ?? []).map(id => this.job(id).company_key)).size !== 1) throw new Refusal('A consent or something they certify counts for one company only.', 'Ask it with the jobs at that one company, and again for the next one.')
     const kind = a.kind ?? 'question', open = kind === 'question' ? this.openAsks().find(o => o.kind === 'question' && (fold(o.question) === fold(a.question) || !a.choices && o.choices === null && likeness(o.question, a.question) >= 0.85) && (!aboutThem(a.question) || this.askJobs(o.id).every(j => at.has(j.company_key)))) : undefined
     const first = a.first ? a.first.cost.trim() : null, by = a.first?.by ?? null, today = this.today()
     if (by !== null && (!/^\d{4}-\d\d-\d\d$/.test(by) || by < today || by > addDays(today, SOON_DAYS))) throw new Refusal(`${by} isn't a day in the next two weeks.`, 'Only a question that costs them something that soon goes to the top. Ask this one without first.')
@@ -824,11 +826,15 @@ export class Hunt {
       }
       else if (remember && ask.kind === 'question') {
         this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you', about: this.askIsAbout(ask, answer) })
-        const form = ask.on_form ? JSON.parse(ask.on_form) as OnForm : null
-        if (form && fold(form.question) !== fold(ask.question)) this.saveAnswer({ question: form.question, answer: form.boxes?.[answer.trim()] ?? answer.trim(), said_by: 'you', about: this.askIsAbout(ask, answer) })
+        const form = ask.on_form ? JSON.parse(ask.on_form) as OnForm : null, box = form === null ? undefined : form.boxes ? form.boxes[answer.trim()] : answer.trim()
+        if (form && box !== undefined && fold(form.question) !== fold(ask.question)) this.saveAnswer({ question: form.question, answer: box, said_by: 'you', about: SWORN.test(form.question) ? this.askCompany(ask) : this.askIsAbout(ask, answer) })
       }
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
+  }
+  private askCompany(ask: Ask): string | null {
+    const at = [...new Map(this.askJobs(ask.id).map(j => [j.company_key, j.company])).values()]
+    return at.length === 1 ? at[0]! : null
   }
   private askIsAbout(ask: Ask, answer: string): string | null {
     const at = [...new Map(this.askJobs(ask.id).map(j => [j.company_key, j.company])).values()]

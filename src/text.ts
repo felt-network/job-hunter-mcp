@@ -346,3 +346,8 @@ export const whereLine = (m: { link: string | null, travel: number | null }): st
   const at = m.link && `${goThere(m) ? 'Where' : placeOf(m.link).kind === 'link' ? 'Join' : 'How'}: ${m.link}`
   return [at, m.travel === null ? null : `It takes ${m.travel} minutes to get there.`].filter(Boolean).join('\n') || null
 }
+export const formWords = (onForm: string | null): string | null => {
+  if (onForm === null) return null
+  const f = JSON.parse(onForm) as { question: string, boxes?: Record<string, string> }, boxes = [...new Set(Object.values(f.boxes ?? {}))]
+  return `The form asks: “${f.question}”${boxes.length ? `, ${boxes.join(' / ')}` : ''}`
+}
