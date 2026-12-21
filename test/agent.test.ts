@@ -828,3 +828,13 @@ test('a Lever card is read whatever order its attributes come in, as on Viget\'s
   const { say } = await anAgent({ [`api.lever.co/v0/postings/viget/${id}`]: { text: 'Product Manager', descriptionPlain: 'x' }, [`jobs.lever.co/viget/${id}/apply`]: html })
   assert.match((await say('check_before_applying', { company: 'Viget', role: 'Product Manager', url: `https://jobs.lever.co/viget/${id}` })).text, /^ASK[\s\S]*needs a recording of them/)
 })
+test('an entry that names the wrong company for its job number is refused, and nothing is written', async () => {
+  const { hunt, say } = await anAgent()
+  const { job } = hunt.saveJob({ company: 'Depot', role: 'Staff Software Engineer', url: ASHBY }, 'agent')
+  const before = hunt.jobEvents(job.id).length
+  const r = await say('log_event', { events: [{ job_id: job.id, company: 'Weedmaps', kind: 'rejected', text: 'They went with someone else.' }] })
+  assert.match(r.text, /#\d+ is Depot, Staff Software Engineer, not Weedmaps/)
+  assert.equal(hunt.jobEvents(job.id).length, before)
+  assert.notEqual(hunt.job(job.id).stage, 'rejected')
+  assert.match((await say('log_event', { events: [{ job_id: job.id, company: 'depot', kind: 'note', text: 'Checked the board.' }] })).text, /^Logged/)
+})

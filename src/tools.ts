@@ -25,7 +25,7 @@ import { landOf } from './land.ts'
 import { sponsors } from './sponsor.ts'
 import { MENDED } from './copies.ts'
 import { saidOnResume, sayOnResume } from './gaps.ts'
-import { aboutOffice, ONE_TAP, oneTap, shortChoices, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, viewedAt, ownLines, partOf, sayRead, limitsIn, goThere, leaveBy } from './text.ts'
+import { aboutOffice, companyKey, ONE_TAP, oneTap, shortChoices, isRecorded, jobNow, aboutThem, asksFor, fold, ageOf, catches, likeness, postingKey, postingOf, viewedAt, ownLines, partOf, sayRead, limitsIn, goThere, leaveBy } from './text.ts'
 import { addDays, wallToUtc, DAY_KEYS, localTime, parseWhen, sayDay, sayWhen, stretches } from './time.ts'
 
 export const TODAY = 'job-hunter://today'
@@ -454,7 +454,7 @@ export function hunterServer(c: Context): McpServer {
 
   tool('log_event', 'Log what happened', 'Write down what happened to a job, the moment it happens, one entry for each thing. After reading their mailbox, send everything you found in one call with mailbox_read. An email already logged is left alone, so give source_ref. kind decides where the job moves:\napplied: it was sent. text must be the proof, the words the page showed after Submit\nreceipt: an automatic "we got it" email\nreply: a person wrote about it. Always say needs_reply, true or false\nanswered: you or the person wrote back\nfollow_up: you nudged them\ninterviewed: they talked, booked or not. If a call was due and nobody knows whether it happened, use book with its past time instead, and the person is asked. Give asked, and hear_by if they named a day for their answer\noffer, accepted, rejected\nwithdrawn: the person pulled out. closed: the posting is gone. skipped: decided against applying\nnote: anything else worth keeping. If a form turned them down for having applied too often, log its exact words: the app counts from them and says when the next can go', {
     events: z.array(z.strictObject({
-      job_id: z.number().int(), kind: z.enum(EVENT_KINDS), text: z.string().describe('What happened, written to the person, because they read it on their dashboard: "She called you back. You said you\'ve only helped once with chillers." Quote what the employer wrote. No notes to yourself about how you know'), at: z.string().optional().describe('When it happened, if not now: 2026-03-04T15:00 in the person\'s time zone, or just the day. If they only said "last week", give your nearest day, not today, and say in text that it is a guess'), person: z.string().optional().describe('Who wrote or spoke, with their email if you have it'),
+      job_id: z.number().int(), company: z.string().optional().describe('The company this is about, as you know it. If job_id is a different company\'s job, nothing is logged and you are told whose it is'), kind: z.enum(EVENT_KINDS), text: z.string().describe('What happened, written to the person, because they read it on their dashboard: "She called you back. You said you\'ve only helped once with chillers." Quote what the employer wrote. No notes to yourself about how you know'), at: z.string().optional().describe('When it happened, if not now: 2026-03-04T15:00 in the person\'s time zone, or just the day. If they only said "last week", give your nearest day, not today, and say in text that it is a guess'), person: z.string().optional().describe('Who wrote or spoke, with their email if you have it'),
       needs_reply: z.boolean().optional().describe('reply: always say. true if they are waiting for an answer, false if it needs none. note: settles the last message from them that today asks about'), source_ref: z.string().optional().describe('An email id or link, so it can be found again'),
       asked: z.string().optional().describe('interviewed, or note when the interview is already logged: the questions the person was asked, one on each line, and which they found hard. The notes for their next interview are made from these'), hear_by: z.string().optional().describe('The day they said they\'d answer by, like 2026-03-06. Nobody is nudged before it, and today says so if it passes in silence'),
       offer: z.strictObject({ pay: z.string().optional().describe('As they said it: $36 an hour'), starts: z.string().optional().describe('The day: 2026-03-09'), answer_by: z.string().optional().describe('The day they want a yes or no by'), rest: z.string().optional().describe('Anything else they put in it: benefits, hours, travel, whether it is in writing') }).optional().describe('offer: what they offered, only what they said. Their dashboard shows it with buttons to take it or turn it down, so add no to_do for that. If they come back with more, log offer again with what changed'),
@@ -464,7 +464,9 @@ export function hunterServer(c: Context): McpServer {
     mailbox_read: z.boolean().optional().describe('true when you have just gone through their mailbox back to the last time, and events is everything in it that was missing. If nothing was, send events empty'),
   }, {}, ({ events, mailbox_read }) => {
     if (events.length === 0 && !mailbox_read) throw new Refusal('There is nothing here to log.')
-    const one = ({ to_do, to_do_done, ...a }: typeof events[number]): string => {
+    const one = ({ to_do, to_do_done, company, ...a }: typeof events[number]): string => {
+      const mine = hunt.job(a.job_id)
+      if (company !== undefined && companyKey(company) !== companyKey(mine.company)) throw new Refusal(`Job #${mine.id} is ${mine.company}, ${mine.role}, not ${company}. Nothing was logged.`, `find_jobs with companies: ["${company}"] gives its number.`)
       if (a.source_ref && hunt.jobEvents(a.job_id).some(e => e.source_ref === a.source_ref && e.kind === a.kind)) return `Already logged. ${jobLine(hunt.job(a.job_id), zone())}`
       if (a.kind === 'reply' && a.needs_reply === undefined && !to_do) throw new Refusal('Are they waiting for an answer? Log it again with needs_reply true, or false if it needs none.', 'If it asks anything, offers times or invites them to something, it is true.')
       if (a.kind === 'note' && a.needs_reply !== undefined) { const last = hunt.unsettled().find(e => e.job_id === a.job_id); if (last) hunt.settleReply(last.id, a.needs_reply ? 'waiting' : 'nothing', who) }
@@ -835,4 +837,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.149.2'
+export const VERSION = '0.149.3'
