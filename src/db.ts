@@ -139,6 +139,8 @@ alter table jobs add column wait_why text;
 `, `
 alter table jobs add column wait_since text;
 alter table jobs add column wait_count integer not null default 0;
+`, `
+alter table asks add column on_form text;
 `]
 
 export type Db = DatabaseSync

@@ -51,7 +51,8 @@ export type ByText = { to: string, name: string, words: string, seen_open: strin
 export type HuntEvent = { id: number, job_id: number | null, at: string, logged_at: string, kind: AnyKind, text: string, who: string, person: string | null, needs_reply: number, answered_at: string | null, source_ref: string | null }
 export type Task = { id: number, job_id: number, what: string, due: string | null, minutes: number | null, link: string | null, made_at: string, done_at: string | null, dropped_at: string | null, notes: string | null, own: string | null }
 export type AskKind = 'question' | 'apply' | 'reply' | 'sent_unasked' | 'nudge'
-export type Ask = { id: number, kind: AskKind, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null, stops: number, first: string | null, first_by: string | null }
+export type OnForm = { question: string, boxes?: Record<string, string> }
+export type Ask = { id: number, kind: AskKind, on_form: string | null, to_whom: string | null, draft: string | null, question: string, why: string, choices: string | null, asked_at: string, answer: string | null, answered_at: string | null, dropped_at: string | null, stops: number, first: string | null, first_by: string | null }
 export const AT_THE_TOP = 2
 const SOON_DAYS = 14
 export type Resume = { text: string, at: string, by: string }
@@ -693,9 +694,11 @@ export class Hunt {
     })
   }
 
-  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, to_whom?: string, draft?: string, stops?: boolean, first?: { cost: string, by: string } }): Ask {
+  ask(a: { question: string, why: string, choices?: string[], jobs?: number[], kind?: AskKind, on_form?: OnForm, to_whom?: string, draft?: string, stops?: boolean, first?: { cost: string, by: string } }): Ask {
     const at = new Set((a.jobs ?? []).map(id => this.job(id).company_key))
     if (at.size > 1 && aboutThem(a.question)) throw new Refusal('That question is about one company, and these jobs are at different ones.', 'Ask it once for each.')
+    const bad = a.on_form?.boxes ? Object.keys(a.on_form.boxes).filter(c => !(a.choices ?? []).includes(c)) : []
+    if (bad.length) throw new Refusal(`${bad.map(c => `"${c}"`).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not one of the choices you're giving them.`, 'boxes maps each of your choices to the form\'s own box, so its keys are your choices, word for word.')
     const kind = a.kind ?? 'question', open = kind === 'question' ? this.openAsks().find(o => o.kind === 'question' && (fold(o.question) === fold(a.question) || !a.choices && o.choices === null && likeness(o.question, a.question) >= 0.85) && (!aboutThem(a.question) || this.askJobs(o.id).every(j => at.has(j.company_key)))) : undefined
     const first = a.first ? a.first.cost.trim() : null, by = a.first?.by ?? null, today = this.today()
     if (by !== null && (!/^\d{4}-\d\d-\d\d$/.test(by) || by < today || by > addDays(today, SOON_DAYS))) throw new Refusal(`${by} isn't a day in the next two weeks.`, 'Only a question that costs them something that soon goes to the top. Ask this one without first.')
@@ -706,9 +709,11 @@ export class Hunt {
     return inTx(this.db, () => {
       if (open && (a.stops || first || fold(open.question) === fold(a.question))) this.run('update asks set why = ? where id = ?', a.why.trim(), open.id)
       if (open && a.choices) this.run('update asks set choices = ? where id = ?', JSON.stringify(a.choices), open.id)
+      if (open && a.on_form) this.run('update asks set on_form = ? where id = ?', JSON.stringify(a.on_form), open.id)
       if (open && a.stops) this.run('update asks set stops = 1 where id = ?', open.id)
       if (open && first) this.run('update asks set first = ?, first_by = ? where id = ?', first, by, open.id)
       const id = open?.id ?? this.run('insert into asks (kind, question, why, choices, to_whom, draft, asked_at, stops, first, first_by) values (?,?,?,?,?,?,?,?,?,?)', kind, a.question.trim(), a.why.trim(), a.choices ? JSON.stringify(a.choices) : null, a.to_whom ?? null, a.draft ?? null, this.stamp(), Number(a.stops ?? false), first, by)
+      if (!open && a.on_form) this.run('update asks set on_form = ? where id = ?', JSON.stringify(a.on_form), id)
       for (const j of a.jobs ?? []) this.run('insert or ignore into ask_jobs (ask_id, job_id) values (?,?)', id, j)
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
@@ -817,7 +822,11 @@ export class Hunt {
           this.run(`update jobs set stage = 'skipped' where id = ? and applied_at is null`, j.id)
         }
       }
-      else if (remember && ask.kind === 'question') this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you', about: this.askIsAbout(ask, answer) })
+      else if (remember && ask.kind === 'question') {
+        this.saveAnswer({ question: ask.question, answer: answer.trim(), said_by: 'you', about: this.askIsAbout(ask, answer) })
+        const form = ask.on_form ? JSON.parse(ask.on_form) as OnForm : null
+        if (form && fold(form.question) !== fold(ask.question)) this.saveAnswer({ question: form.question, answer: form.boxes?.[answer.trim()] ?? answer.trim(), said_by: 'you', about: this.askIsAbout(ask, answer) })
+      }
       return this.one<Ask>('select * from asks where id = ?', id)!
     })
   }

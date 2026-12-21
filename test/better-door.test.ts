@@ -90,3 +90,17 @@ test('a form with a line to catch a program goes to the person whole, and no que
   assert.match(told, /required: Will you now or in the future require visa sponsorship\? \[Yes \| No\]\n/)
   assert.doesNotMatch(told, /sponsorship\? \[Yes \| No\] →/)
 })
+const consent = { isRequired: true, descriptionHtml: '<p>We use an AI Notetaker to record and transcribe our interviews.</p>', field: { title: 'Interview Recording Consent', type: 'ValueSelect', selectableValues: [{ label: 'Yes, I consent to be recorded' }, { label: 'Opt out of recording' }] } }
+test('an answer given to a question worded for the person fills the form question it was asked for', async () => {
+  const run = async (onForm: object | null) => {
+    const { hunt } = aHunt(); hunt.setRules({ remote: 'only', pay_floor: 100000 })
+    const saved = hunt.saveJob({ company: 'Acme', role: 'Product Engineer II', url: at(1) }, 'agent').job
+    const asked = await (await callerOf(hunt, 'ask_person'))({ question: 'Is it all right for interviews to be recorded by an AI notetaker?', why: 'Their form asks.', choices: ['Recording is fine', 'Opt me out'], jobs: [saved.id], ...onForm ? { on_form: onForm } : {} })
+    hunt.answerAsk(Number(/#(\d+)/.exec(asked)![1]), 'Recording is fine')
+    return (await callerOf(hunt, 'check_before_applying', formsOf({}, [job(1, 'Product Engineer II')], { [id(1)]: [consent] })))({ job_id: saved.id })
+  }
+  assert.match(await run({ question: 'Interview Recording Consent', boxes: { 'Recording is fine': 'Yes, I consent to be recorded', 'Opt me out': 'Opt out of recording' } }), /required: Interview Recording Consent \[Yes, I consent to be recorded \| Opt out of recording\] → Yes, I consent to be recorded/)
+  assert.match(await run(null), /required: Interview Recording Consent \[[^\]]*\] → NO SAVED ANSWER/)
+  const { hunt } = aHunt()
+  await assert.rejects(async () => { const r = await (await callerOf(hunt, 'ask_person'))({ question: 'Recorded?', why: 'x', choices: ['Yes', 'No'], on_form: { question: 'Interview Recording Consent', boxes: { 'Sure': 'Yes, I consent to be recorded' } } }); if (!/not one of the choices/.test(r)) throw new Error(r) ; throw new Error('refused as expected: ' + r) }, /not one of the choices/)
+})
