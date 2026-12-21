@@ -47,3 +47,22 @@ test('a job they applied to before its link was kept is not offered as new', asy
   hunt.log({ job_id: old.id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
   assert.deepEqual(others(await asking([job(1, 'Product Engineer II'), job(2, 'Product Engineer, AI Foundations (Agents)'), job(3, 'Product Engineer, Billing')], on)), ['Product Engineer, Billing'])
 })
+const formsOf = (rules: Record<string, string>, jobs: object[]) => (async (url: string | URL | Request, init?: RequestInit) => {
+  if (!String(url).includes('non-user-graphql')) return answerWith({ 'posting-api/job-board/acme': { jobs } })(url, init)
+  const posting = JSON.parse(String(init?.body)).variables.jobPostingId as string
+  return new Response(JSON.stringify({ data: { jobPosting: { title: 'Product Engineer II', descriptionHtml: rules[posting] ?? '', applicationForm: { sections: [] } } } }))
+}) as typeof fetch
+test('an AI rule on another posting at the same company is named on this one, and the verdict stays', async () => {
+  const jobs = [job(1, 'Product Engineer II'), job(2, 'Product Engineer, Agents')], ask = async (rules: Record<string, string>) => {
+    const { hunt } = aHunt(); hunt.setRules({ remote: 'only', pay_floor: 100000 })
+    return (await callerOf(hunt, 'check_before_applying', formsOf(rules, jobs)))({ company: 'Acme', role: 'Product Engineer II', url: at(1) })
+  }
+  const told = await ask({ [id(2)]: '<p>Please write your own answers to every question on this form.</p>' })
+  assert.match(told, /^GO\./)
+  assert.match(told, /Another posting at Acme has a rule about AI: "Please write your own answers to every question on this form\." \(Product Engineer, Agents\)\. It may apply here too\./)
+  const quiet = await ask({})
+  assert.match(quiet, /^GO\./)
+  assert.doesNotMatch(quiet, /Another posting/)
+  const both = await ask({ [id(1)]: '<p>Please write your own answers to every question on this form.</p>', [id(2)]: '<p>Please write your own answers to every question on this form.</p>' })
+  assert.doesNotMatch(both, /Another posting/)
+})

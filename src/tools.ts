@@ -381,11 +381,13 @@ export function hunterServer(c: Context): McpServer {
       const own = await theirOwn(get, a.company, a.role).catch(() => null), from = a.url && URL.canParse(a.url) ? new URL(a.url).hostname.replace(/^www\./, '') : 'the ad'
       if (own?.match) r.reasons.push(`A BOARD UNDER THEIR NAME LISTS IT: "${own.match.role}", ${own.match.url}. If it hasn't gone out on ${from} yet, and that board's page names the same company and product as the ad, apply there instead: save that link as this job's url with save_jobs and check again, so the form is read. If you can't open the page to compare, ask them before switching.`)
     }
+    let ruled = new Set<string>()
     if (door && verdict !== 'stop') {
       try {
         const form = await readForm(door, get)
         if (form && !form.open) { verdict = 'stop'; r.reasons.push('The posting is closed. Log it as closed if it is saved.') }
         else if (form?.open) {
+          ruled = new Set(form.ai.map(l => l.line))
           if (form.limits.length) { r = hunt.check({ ...a, limits: form.limits }); verdict = r.verdict }
           const asked = matchForm(hunt, form.questions, r.same_posting?.source ?? null, a.company), private_ = new Set(hunt.answers().filter(x => x.private).map(x => x.question))
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
@@ -428,7 +430,11 @@ export function hunterServer(c: Context): McpServer {
     if (posting && verdict !== 'stop') {
       const others = await othersAt(hunt, get, posting, a.company).catch(() => null), yes = r.same_posting !== null && hunt.approval(r.same_posting.id) === 'Apply'
       if (others === null) extra.unshift(`${a.company}'s other openings couldn't be read. Look at their jobs page before you use an application on this one: there may be a better fit. If you can't open it either, go on with this one.`)
-      else if (others.length) extra.unshift(`ALSO OPEN AT ${a.company.toUpperCase()}, and allowed by their rules on title, place and pay: ${others.length}. That makes ${others.length > 1 ? 'them allowed, not good fits. Read each one' : 'it allowed, not a good fit. Read it'} whole before you send anything here, and choose: this one, or ${others.length > 1 ? 'one of these that fits' : 'that one if it fits'} them clearly better. Send one, not several. Each application here counts toward the limit for this company. ${yes ? 'They said yes to this job, so' : 'If they already said yes to this job,'} ask them with ask_person before you send a different one.\n${list(others.slice(0, 5).map(o => `${o.role} · ${[o.pay ? pay({ pay_min: o.pay.min, pay_max: o.pay.max, pay_currency: o.pay.currency, pay_per: o.pay.per }) : null, o.place, o.job ? `saved as #${o.job}` : null].filter(Boolean).join(' · ')} · ${o.url}`), '')}${others.length > 5 ? `\nand ${others.length - 5} more` : ''}`)
+      else if (others.length) {
+        extra.unshift(`ALSO OPEN AT ${a.company.toUpperCase()}, and allowed by their rules on title, place and pay: ${others.length}. That makes ${others.length > 1 ? 'them allowed, not good fits. Read each one' : 'it allowed, not a good fit. Read it'} whole before you send anything here, and choose: this one, or ${others.length > 1 ? 'one of these that fits' : 'that one if it fits'} them clearly better. Send one, not several. Each application here counts toward the limit for this company. ${yes ? 'They said yes to this job, so' : 'If they already said yes to this job,'} ask them with ask_person before you send a different one.\n${list(others.slice(0, 5).map(o => `${o.role} · ${[o.pay ? pay({ pay_min: o.pay.min, pay_max: o.pay.max, pay_currency: o.pay.currency, pay_per: o.pay.per }) : null, o.place, o.job ? `saved as #${o.job}` : null].filter(Boolean).join(' · ')} · ${o.url}`), '')}${others.length > 5 ? `\nand ${others.length - 5} more` : ''}`)
+        const sibling = (await Promise.all(others.slice(0, 5).flatMap(o => { const at = postingOf(o.url); return at ? [{ at, role: o.role }] : [] }).map(o => readForm(o.at, get).then(f => f?.open ? f.ai.filter(l => l.stops && !l.agents && !ruled.has(l.line)).map(l => ({ line: l.line, role: o.role })) : [], () => [])))).flat()[0]
+        if (sibling) extra.splice(1, 0, `Another posting at ${a.company} has a rule about AI: "${sibling.line}" (${sibling.role}). It may apply here too.`)
+      }
     }
     if (!posting && verdict !== 'stop' && a.url) {
       const role = a.role ?? r.same_posting?.role, own = role ? await onTheirOwn(hunt, get, { company: a.company, role, url: a.url }).catch(() => null) : null
@@ -822,4 +828,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.147.1'
+export const VERSION = '0.148.0'
