@@ -59,6 +59,16 @@ test('a port another program has is stepped past', async () => {
   await new Promise<void>((r) => { taken.close(() => r()) })
 })
 
+test('a page that stepped past a silent program comes back to its own port once that port is free', async () => {
+  const taken = createServer(s => s.destroy()); await new Promise<void>((r) => { taken.listen(0, '127.0.0.1', () => r()) })
+  const base = (taken.address() as { port: number }).port, folder = mkdtempSync(join(tmpdir(), 'jh-home-')), first = await copy(folder, base), away = await first.page()
+  assert.notEqual(away, `http://127.0.0.1:${base}`)
+  await first.stop(); await new Promise<void>((r) => { taken.close(() => r()) })
+  const again = await copy(folder, base)
+  assert.equal(await again.page(), `http://127.0.0.1:${base}`)
+  await again.stop()
+})
+
 test('hunts that start at the same moment each get a page', async () => {
   const base = await freePort(), all = await Promise.all(Array.from({ length: 6 }, () => copy(mkdtempSync(join(tmpdir(), 'jh-race-')), base)))
   await Promise.all(all.map((c, i) => c.tool('answers', { op: 'save', question: 'Full name', answer: `Person ${i}`, from: 'person' })))

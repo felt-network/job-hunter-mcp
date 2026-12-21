@@ -40,12 +40,18 @@ const here = dirname(fileURLToPath(import.meta.url))
 const assets = join(here, 'web')
 
 const PORT = 'dashboard_port', STEPS = 60
-async function findPort(o: { first: number, saved: number | null, fixed: boolean, host: string, token: string | null, home: string }): Promise<{ port: number, there: Neighbour }> {
-  const look = async (port: number): Promise<{ port: number, there: Neighbour, free: boolean }> => (port === 0 || !await portTaken(port, o.host) ? { port, there: null, free: true } : { port, there: await askAside(port, o.token, o.home), free: false })
+async function findPort(o: { first: number, saved: number | null, fixed: boolean, host: string, token: string | null, home: string }): Promise<{ port: number, there: Neighbour, pastHunt: boolean }> {
+  let pastHunt = false
+  const look = async (port: number): Promise<{ port: number, there: Neighbour, free: boolean, pastHunt: boolean }> => {
+    const at = port === 0 || !await portTaken(port, o.host) ? { port, there: null, free: true } : { port, there: await askAside(port, o.token, o.home), free: false }
+    if (at.there === 'another hunt') pastHunt = true
+    return { ...at, pastHunt }
+  }
   const ports = o.fixed ? [o.first] : [...new Set([o.saved ?? o.first, ...Array.from({ length: STEPS }, (_, i) => o.first + i).filter(p => p <= 65535)])]
   for (const p of ports) { const at = await look(p); if (at.free || at.there === 'staying' || at.there === 'stepping aside') return at }
   return await look(o.first)
 }
+const savedPort = (v: string | null): number | null => { const m = /^(\d+):hunt$/.exec(v ?? ''); return m ? Number(m[1]) : null }
 
 export async function main(argv: string[]): Promise<void> {
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: 'string' }, home: { type: 'string' }, host: { type: 'string' }, 'from-port': { type: 'string' }, csv: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
@@ -86,8 +92,8 @@ export async function main(argv: string[]): Promise<void> {
   if (!['mcp', 'serve', 'demo'].includes(command)) throw new Error(`There is no "${command}" command.\n\n${HELP}`)
 
   const fixed = chosen !== undefined || first === 0
-  const pick = () => findPort({ first, saved: Number(hunt.setting(PORT)) || null, fixed, host, token, home })
-  let { port, there } = await pick()
+  const pick = () => findPort({ first, saved: savedPort(hunt.setting(PORT)), fixed, host, token, home })
+  let { port, there, pastHunt } = await pick()
 
   type Web = { url: string, close: () => void }
   let running: Web | null = null, quietUntil = 0
@@ -105,8 +111,8 @@ export async function main(argv: string[]): Promise<void> {
   running = await start()
   const sameHunt = async () => (running || there === 'another hunt' ? null : await askAside(port, token, home).then(o => (o === 'another hunt' ? null : o)))
   let other = await sameHunt()
-  for (let i = 0; !fixed && !running && other === null && i < STEPS; i++) { ({ port, there } = await pick()); openTo = phoneOn(); running = await start(); other = await sameHunt() }
-  if (chosen === undefined && (running || other !== null)) hunt.set(PORT, port === first ? null : String(port))
+  for (let i = 0; !fixed && !running && other === null && i < STEPS; i++) { ({ port, there, pastHunt } = await pick()); openTo = phoneOn(); running = await start(); other = await sameHunt() }
+  if (chosen === undefined && (running || other !== null)) hunt.set(PORT, port !== first && pastHunt ? `${port}:hunt` : null)
   for (let i = 0; other === 'stepping aside' && !running && i < 60; i++) { await new Promise(r => setTimeout(r, 50)); running = await start() }
   if (running) await openTo?.check()
   let trying = false
