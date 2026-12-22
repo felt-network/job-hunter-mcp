@@ -660,6 +660,13 @@ test('a job found on Workable\'s own board has its form read too, and a file the
   assert.match(await look('Gone'), /^STOP.*posting is closed/s)
 })
 
+test('reading a posting that is closed says closed, instead of sending the agent to a browser', async () => {
+  const { say } = await anAgent({})
+  const text = (await say('scan_boards', { read: 'https://jobs.workable.com/view/Gone/office-manager' })).text
+  assert.match(text, /closed: it no longer takes applications/)
+  assert.doesNotMatch(text, /Open it in your browser/)
+})
+
 test('the ones still to decide come with what their form needs, in the order they fit, and a closed one is gone', async () => {
   const job = (n: number, title: string) => ({ id: 700 + n, title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${700 + n}`, location: { name: 'Remote' }, content: '' })
   const form = (questions: object[], more: object = {}) => ({ title: 'Product Engineer', content: '', questions, ...more }), email = { label: 'Email', required: true, fields: [{ type: 'input_text', values: [] }] }, why = { label: 'Why do you want to work here?', required: true, fields: [{ type: 'textarea', values: [] }] }
