@@ -28,7 +28,22 @@ async function json(get: Fetch, url: string, init: RequestInit = {}): Promise<an
   const res = await get(url, { ...init, signal: AbortSignal.timeout(20_000), headers: { 'user-agent': 'job-hunter-mcp (+https://github.com/felt-network/job-hunter-mcp)', ...init.headers } })
   if (res.status === 404 || res.status === 410) return null
   if (!res.ok) throw new Error(`answered ${res.status}`)
-  return res.json()
+  return res.body ? JSON.parse(await textBreathing(res.body)) : res.json()
+}
+
+const BREATH_MS = 15, SLICE = 1 << 20
+const breathe = (): Promise<void> => new Promise<void>(r => setTimeout(r, 0))
+async function textBreathing(body: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = body.getReader(), dec = new TextDecoder(), parts: string[] = []
+  let since = performance.now()
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    for (let at = 0; at < chunk.value.length; at += SLICE) {
+      parts.push(dec.decode(chunk.value.subarray(at, at + SLICE), { stream: true }))
+      if (performance.now() - since > BREATH_MS) { await breathe(); since = performance.now() }
+    }
+  }
+  parts.push(dec.decode())
+  return parts.join('')
 }
 
 const enc = encodeURIComponent
@@ -43,13 +58,12 @@ async function leverTurn(): Promise<void> {
 const ashbyPlace = (j: any): string => [j.location, ...(j.secondaryLocations ?? []).map((x: any) => x.location)].filter(Boolean).join(' / ')
 const reallyRemote = (place: string, role: string): boolean => saysRemote({ place, role, remote: null }) || place.split(' / ').some(p => fold(p) in WIDER)
 
-const BREATH_MS = 15
 async function mapBreathing<T, U>(items: T[], each: (item: T) => U): Promise<U[]> {
   const out: U[] = []
   let since = performance.now()
   for (const item of items) {
     out.push(each(item))
-    if (performance.now() - since > BREATH_MS) { await new Promise<void>(r => setTimeout(r, 0)); since = performance.now() }
+    if (performance.now() - since > BREATH_MS) { await breathe(); since = performance.now() }
   }
   return out
 }
