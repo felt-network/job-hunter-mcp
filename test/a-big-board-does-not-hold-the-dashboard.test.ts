@@ -12,6 +12,8 @@ test('reading a big board gives the dashboard turns all through it, not one long
     return new ReadableStream({ pull(c) { if (at >= bytes.length) { c.close(); return } c.enqueue(bytes.subarray(at, at + CHUNK)); at += CHUNK } })
   }
   const get = (async () => new Response(chunked(), { status: 200 })) as typeof fetch
+  const small = board(5)
+  await readBoard((async () => new Response(small, { status: 200 })) as typeof fetch, 'greenhouse', 'acme')
   const parseStart = performance.now()
   JSON.parse(body)
   const parse = performance.now() - parseStart
