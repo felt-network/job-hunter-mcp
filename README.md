@@ -89,6 +89,7 @@ Agents forget, repeat themselves and sound sure. These checks are the program's 
 - **One more than the company itself takes:** some employers take two applications in 60 days, or two open at a time, and often say so only when the form refuses. Your agent logs the refusal, and the next one waits until it can go.
 - **A job that won't sponsor a visa, if you need one:** it's left out before you see it. The ones that say they do come first, and where the posting doesn't say, it tells you to ask.
 - **A meeting outside your hours or on top of something else:** it isn't booked unless you've said yes. A time you've offered one person is held until they pick.
+- **Moving an interview you didn't ask to move:** your agent is refused unless it brings your own words asking for it. A missed call is never rescheduled on its own.
 - **An application with no sign it arrived:** it's marked as doubtful, for you to look at.
 - **A pay answer that gives away the least you'd take:** it isn't saved.
 
@@ -114,6 +115,8 @@ Plenty of sites can't be read, big ones on Workday among them. Those come up eve
 | **Any other** | Its private `.ics` link, to read only |
 
 Interviews go on with the link, your notes and a pop-up. If you have to go there, say how long the trip is: it tells you when to leave, reminds you by then and keeps the trip free. Move one on your phone and the hunt follows within five minutes. It never changes anything on your calendar that it didn't put there.
+
+Missed a call, or need to move one? Press **Reschedule** on it. It finds three open times on three different days inside your hours, never the day of the call itself, holds them for that person, and writes the message: a short apology and the times for a missed call, or a polite ask to move one that's still coming. You see the words and who they go to before your agent sends them, and **Don't send it yet** turns them back into a draft you can change. Set when you can interview under **Your hours** on the calendar page: each weekday on or off, from and until, the minutes kept free around a call, and whether calls start on the hour or the half hour. Your agent reads the same hours, so you never set them twice.
 
 ![The calendar: interviews, held times and your own events in one week](docs/calendar.png)
 
