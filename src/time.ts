@@ -70,9 +70,12 @@ export function parseWhen(text: string, zone: Zone): Date {
   return at
 }
 
-export const sayWhen = (at: Date | string, zone: Zone): string => new Intl.DateTimeFormat('en-US', {
-  timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-}).format(new Date(at)).replace(/\u202f/g, ' ')
+export const sayWhen = (at: Date | string, zone: Zone): string => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }).formatToParts(new Date(at)), part = (type: Intl.DateTimeFormatPartTypes): string => parts.find(p => p.type === type)!.value
+  return `${part('weekday')}, ${part('month')} ${part('day')}, ${part('hour')}:${part('minute')} ${part('dayPeriod')} ${part('timeZoneName')}`
+}
 
 export const sayDay = (at: Date | string, zone: Zone): string => new Intl.DateTimeFormat('en-US', {
   timeZone: zone, weekday: 'short', month: 'short', day: 'numeric',
