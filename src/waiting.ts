@@ -14,6 +14,7 @@ const SAYS_REMOTE = /#LI-remote\b|\bremote[- ]first\b|\b(?:fully|100%|completely
 const towns = (place: string): string[] => fold(place).replace(WIDE, ' ').split(' ').filter(Boolean)
 export const movedFrom = (saved: string, now: string): boolean => (ANYWHERE.test(saved) ? !ANYWHERE.test(now) && towns(now).length > 0 : towns(saved).length > 0 && towns(now).length > 0 && !ANYWHERE.test(now) && !towns(now).some(t => towns(saved).includes(t)))
 
+export const LOOK_PATIENCE = 6_000
 export async function lookAgain(hunt: Hunt, get: Fetch = fetch): Promise<void> {
   const all = looks(hunt), now = hunt.now(), ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString(), stale = (j: Job) => (all[j.id]?.at ?? '') < ago(HOURS)
   await Promise.all(waiting(hunt).filter(j => ownPage(j.url) && stale(j)).slice(0, AT_ONCE).map(async (j) => { const url = await onBoard(get, j.url!, j.company); if (url !== j.url) hunt.changeJob(j.id, { url }) }))
@@ -33,7 +34,7 @@ export async function lookAgain(hunt: Hunt, get: Fetch = fetch): Promise<void> {
   hunt.set(KEY, JSON.stringify(Object.fromEntries(Object.entries(all).filter(([id]) => still.has(id)))))
 }
 const TRIED = 'text_tries', TRIES = 3, TEXTS_AT_ONCE = 12, A_WHOLE_POSTING = 150, PATIENCE = 8_000
-const inTime = async <T>(work: Promise<T>, ms: number): Promise<T | null> => { let t: ReturnType<typeof setTimeout> | undefined; try { return await Promise.race([work, new Promise<null>((r) => { t = setTimeout(() => r(null), ms) })]) } finally { clearTimeout(t) } }
+export const inTime = async <T>(work: Promise<T>, ms: number): Promise<T | null> => { let t: ReturnType<typeof setTimeout> | undefined; try { return await Promise.race([work, new Promise<null>((r) => { t = setTimeout(() => r(null), ms) })]) } finally { clearTimeout(t) } }
 const OFF_PAGE = 'text_off_page'
 const offPages = (hunt: Hunt): number[] => JSON.parse(hunt.setting(OFF_PAGE) ?? '[]') as number[]
 /** Whether the text kept for a job was read off an ordinary page, so it may hold a footer or another job, and nobody has put the right words in since. */

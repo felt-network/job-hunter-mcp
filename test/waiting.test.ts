@@ -8,7 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { CalendarSync, Vault } from '../src/calendar/sync.ts'
 import { catches } from '../src/text.ts'
 import { hunterServer, todayText } from '../src/tools.ts'
-import { changed, lookAgain, movedFrom, sayChanged, stillFits, takenOff } from '../src/waiting.ts'
+import { changed, lookAgain, LOOK_PATIENCE, movedFrom, sayChanged, stillFits, takenOff } from '../src/waiting.ts'
 import { onBoard } from '../src/boards.ts'
 import { aHunt, ASHBY } from './helpers.ts'
 
@@ -132,4 +132,14 @@ test('a board named after the company is tried before their site is read, and on
   const asked: string[] = [], get = (async (u: string | URL | Request) => { asked.push(String(u)); return String(u) === 'https://boards-api.greenhouse.io/v1/boards/toast/jobs/85021' ? Response.json({ id: 85021 }) : new Response('', { status: 404 }) }) as typeof fetch
   assert.equal(await onBoard(get, 'https://careers.toasttab.com/jobs?gh_jid=85021', 'Toast, Inc.'), 'https://job-boards.greenhouse.io/toast/jobs/85021'); assert.ok(asked.every(a => a.startsWith('https://boards-api.greenhouse.io/')))
   for (const u of ['https://nobody.example.com/jobs?gh_jid=99999', 'https://example.com/jobs/7', ASHBY]) assert.equal(await onBoard(get, u, 'Nobody'), u)
+})
+test('today answers on time when a job board never does, and looks again next time', async () => {
+  const { hunt } = held()
+  let asked = 0
+  const silent = (async () => { asked++; return new Promise<Response>(() => {}) }) as typeof fetch
+  const say = await aCaller(hunt, silent), began = Date.now()
+  const text = await say('today', {})
+  assert.ok(Date.now() - began < LOOK_PATIENCE + 2_000, `today took ${Date.now() - began} ms`)
+  assert.ok(asked > 0)
+  assert.match(text, /THE HUNT: 1 saved/)
 })

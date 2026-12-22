@@ -8,7 +8,7 @@ import { longEnding, missingBasics, basicRank, notSaying, tellsFloor, toldOf } f
 import { cornersDue, keepCorner, openedCorner } from './corners.ts'
 import { githubIn, guardPublic, publicWork, readPublic, sayPublic, unread } from './public.ts'
 import { nextResume, proposeResume, turnedDown } from './resume.ts'
-import { changed, isOffPage, isWaiting, keepTexts, lookAgain, markOffPage, sayChanged, stillFits, tookOff } from './waiting.ts'
+import { changed, inTime, isOffPage, isWaiting, keepTexts, LOOK_PATIENCE, lookAgain, markOffPage, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted, unseen } from './posted.ts'
 import { appliedAt, othersAt, linkOf, onBoard, theirOwn, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, PLACES_NAMED, passOn, NO_VISA, SCAN_FOR } from './boards.ts'
 import { notOnResume } from './named.ts'
@@ -281,7 +281,7 @@ export function hunterServer(c: Context): McpServer {
     return after.cal_state === 'synced' ? 'It is on their calendar.' : `It did NOT reach their calendar: ${after.cal_error ?? sync.status().error ?? 'it will be tried again'}`
   }
 
-  tool('today', 'Today', 'Where the hunt stands and what to do next, most urgent first: people waiting for an answer, what the person just decided, interviews coming up, times promised to people, applications that may not have arrived. Call it at the start of every session, after a long gap, and when something was pressed on the page: it says what.', {}, { readOnlyHint: true }, async () => { await lookAgain(hunt, get); const now = todayText(c); hunt.ear.wasRead(); return now })
+  tool('today', 'Today', 'Where the hunt stands and what to do next, most urgent first: people waiting for an answer, what the person just decided, interviews coming up, times promised to people, applications that may not have arrived. Call it at the start of every session, after a long gap, and when something was pressed on the page: it says what.', {}, { readOnlyHint: true }, async () => { await inTime(lookAgain(hunt, get), LOOK_PATIENCE); const now = todayText(c); hunt.ear.wasRead(); return now })
 
   tool('find_jobs', 'Find jobs', 'Look up jobs in the hunt by company, role, or anything written in their history, a person\'s name for example. With id, the whole story of one job: the posting, every event and every meeting. Look here before you answer an email about a job. With companies, it says which of them have no application here, and where the others stand, so a refusal nobody wrote down shows: use it after reading a mailbox or an old list.', {
     companies: z.array(z.string()).max(500).optional().describe('Every employer that wrote to them, or that is on an old list, by name. It answers for all of them at once'),
@@ -837,4 +837,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.149.3'
+export const VERSION = '0.149.4'
