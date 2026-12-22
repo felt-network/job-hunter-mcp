@@ -52,7 +52,7 @@ class Http extends Error {
 }
 
 const id = z.object({ id: z.number().int() })
-const FOR_AGENT = new Set(['answer_ask', 'wish', 'reopen_ask', 'decide', 'nudge', 'add_job'])
+const FOR_AGENT = new Set(['answer_ask', 'wish', 'reopen_ask', 'decide', 'nudge', 'add_job', 'reschedule'])
 const oauth = new Map<string, { verifier: string, client: GoogleClient, redirect: string, at: number }>()
 
 export function webServer(o: WebOptions): Server {
@@ -99,6 +99,7 @@ export function webServer(o: WebOptions): Server {
     reopen_ask: (b) => { const a = id.parse(b).id; if (hunt.ear.hasIt('reply', a)) throw new Refusal('Your agent already has this reply, so it may be on its way. This changes to Sent once it goes.'); hunt.reopenAsk(a) },
     decide: (b) => { const d = z.object({ job_id: z.number().int(), say: z.enum(['Apply', 'Skip']).nullable() }).parse(b); if (d.say !== 'Apply' && hunt.ear.hasIt('apply', d.job_id)) throw new Refusal('Your agent has already started on this one, so it may be on its way. This changes to Applied once it goes in.'); return hunt.decide(d.job_id, d.say) },
     add_task: (b) => { const t = z.object({ job_id: z.number().int(), what: z.string(), due: z.string().optional(), link: z.string().optional() }).parse(b); if (t.link && !URL.canParse(t.link)) throw new Refusal('That link isn\'t a web address.'); return hunt.addTask(t) },
+    reschedule: (b) => { const r = hunt.reschedule(id.parse(b).id, 'you'); return { id: r.reply.id, to: r.reply.to_whom, text: r.reply.answer, state: r.meeting.state } },
     settle_task: (b) => { const t = id.extend({ how: z.enum(['done', 'dropped', 'open']) }).parse(b); return hunt.settleTask(t.id, t.how, 'you') },
     note_task: (b) => { const t = id.extend({ prep: z.string() }).parse(b); return hunt.noteTask(t.id, t.prep, 'you') },
     note_job: (b) => { const j = id.extend({ prep: z.string() }).parse(b); return hunt.noteJob(j.id, j.prep, 'you') },

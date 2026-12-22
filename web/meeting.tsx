@@ -57,7 +57,16 @@ function ToGoogle({ m }: { m: Meeting }) {
 export const Practice = ({ what, first = 'Nervous?' }: { what: string, first?: ComponentChildren }) => { const say = `Practice ${what} with me`; return <p class="practice">{first} Tell your agent <b>{say}</b>. It asks, you answer, and it helps you tighten what you said. <Copy text={say} /></p> }
 
 export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id: number, meetings: Meeting[], asked: State['asked'], now: string, onClose: () => void, loose: boolean }) {
-  const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read')
+  const m = meetings.find(x => x.id === id), { run, busy, problem } = useAct(), [mode, setMode] = useState<'read' | 'change' | 'cancel'>('read'), [moving, setMoving] = useState<{ id: number, to: string, text: string, title: string } | null>(null)
+  if (moving) return (
+    <Sheet title={moving.title} sub={`Asking ${moving.to} for a new time`} onClose={onClose}>
+      <p>Your agent sends this to {moving.to}, and the times in it are kept free until they pick one:</p>
+      <blockquote class="outgoing">{moving.text.split('\n').map(l => <>{l}<br /></>)}</blockquote>
+      <Problem>{problem}</Problem>
+      <div class="row"><button class="ink" onClick={onClose}>Done</button><button class="plain" disabled={busy} onClick={() => { void run('reopen_ask', { id: moving.id }).then((r) => { if (r) onClose() }) }}>Don't send it yet</button></div>
+      <p class="fine">Don't send it yet puts it on Today as a draft, so you can change the words or drop it.</p>
+    </Sheet>
+  )
   if (!m) return null
   const minutes = Math.round((Date.parse(m.ends) - Date.parse(m.starts)) / 60_000), ahead = Date.parse(m.starts) > Date.parse(now)
   return (
@@ -73,7 +82,9 @@ export function MeetingSheet({ id, meetings, asked, now, onClose, loose }: { id:
         {ahead && m.job_id !== null && <TheyAsk id={m.job_id} />}
         {ahead && asked.length > 0 && <details><summary>What you've been asked before</summary><ul class="asked">{asked.map(a => <li><b>{a.company}</b>{a.asked.split('\n').filter(l => l.trim()).map(l => <p>{l}</p>)}</li>)}</ul></details>}
         {m.cal_error && <Problem>It isn't on your calendar yet. {m.cal_error}</Problem>}
-        <div class="row">{m.job_id && <a class="button quiet" href={`#/jobs/${m.job_id}`}>About the job</a>}{ahead && <><button onClick={() => setMode('change')}>Change it</button><button class="plain" onClick={() => setMode('cancel')}>Cancel it</button></>}</div>
+        <div class="row">{m.job_id && <a class="button quiet" href={`#/jobs/${m.job_id}`}>About the job</a>}{m.job_id !== null && (m.state === 'booked' || m.state === 'missed') && <button class="ink" disabled={busy} onClick={() => { void run('reschedule', { id }).then((r) => { if (r && typeof r === 'object') { const x = r as { id: number, to: string, text: string }; setMoving({ ...x, title: m.title }) } }) }}>Reschedule</button>}{ahead && <><button onClick={() => setMode('change')}>Change it</button><button class="plain" onClick={() => setMode('cancel')}>Cancel it</button></>}</div>
+        {m.job_id !== null && (m.state === 'booked' || m.state === 'missed') && <p class="fine">Reschedule holds three free times inside your hours and has your agent offer them{m.with_whom ? ` to ${m.with_whom}` : ''}{ahead ? ', then takes this one off your calendar' : ''}.</p>}
+        <Problem>{problem}</Problem>
       </>}
       {mode === 'change' && <form onSubmit={(e) => { void run('change_meeting', { id, ...(() => { const { minutes: n, ...d } = filled(formData(e)); return { ...d, minutes: Number(n) } })() }).then((r) => { if (r) setMode('read') }) }}>
         <Field label="What it's called" name="title" defaultValue={m.title} required />

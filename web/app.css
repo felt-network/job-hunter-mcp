@@ -154,3 +154,4 @@ form.trip > .fine { flex-basis: 100%; margin: 0; }
 .contact dl { margin-top: .5rem; } .contact dl > div { display: grid; grid-template-columns: 4.2rem 1fr auto; gap: .5rem; align-items: center; padding: .35rem 0; border-top: 1px solid var(--line); } .contact dt { color: var(--mute); font-size: .9375rem; } .contact dd { display: contents; } .contact dd span { overflow-wrap: break-word; min-width: 0; }
 .log .filed, .ask.claim { margin: .8rem 0 1rem; } .log .filed button { margin-top: .6rem; } .log details.rest { margin-top: 1.2rem; }
 #phone ol.steps { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .7rem; margin: .7rem 0 .9rem; max-width: 62ch; } #phone ol.steps .code { margin-top: .5rem; } #phone ol.steps + .fine { margin-bottom: 1rem; }
+.outgoing { margin: .8rem 0 0; padding-left: .9rem; border-left: 3px solid var(--line); max-width: 60ch; }

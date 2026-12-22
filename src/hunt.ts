@@ -20,6 +20,7 @@ export type EventKind = typeof EVENT_KINDS[number]
 export type AnyKind = EventKind | 'saved' | 'booked' | 'moved' | 'cancelled' | 'missed'
 
 export const FITS = ['strong', 'good', 'stretch'] as const
+const RESCHEDULE_OFFERS = 3, RESCHEDULE_DAYS = 21
 export type Fit = typeof FITS[number]
 export const fitFrom = (score: number): Fit => (score >= 85 ? 'strong' : score >= 70 ? 'good' : 'stretch')
 export type Need = { ask: string, have: string | null, must: boolean, fresh?: boolean }
@@ -1100,6 +1101,28 @@ export class Hunt {
       else if (m.not_confirmed && !doubt && m.job_id !== null) this.addEvent({ job_id: m.job_id, at: this.stamp(), kind: 'note', text: `${c.title ?? m.title}: they confirmed ${sayWhen(starts, zone)}`, who: c.who })
       return this.meeting(id)
     })
+  }
+  reschedule(id: number, who: string): { meeting: Meeting, holds: Hold[], reply: Ask, say: (at: string) => string } {
+    const m = this.meeting(id), rules = this.rules(), zone = rules.time_zone, say = (at: string) => sayWhen(at, zone)
+    if (m.job_id === null) throw new Refusal(`Meeting #${id} isn't for a job, so there is nobody to ask.`)
+    if (m.state === 'cancelled' || m.state === 'done') throw new Refusal(`Meeting #${id} is ${m.state}, so there is nothing to move.`)
+    const minutes = Math.round((Date.parse(m.ends) - Date.parse(m.starts)) / 60_000), from = addDays(localDate(this.clock(), zone), 1), theirDay = localDate(new Date(m.starts), zone), picked: { starts: string, ends: string }[] = []
+    for (const s of this.freeTimes({ minutes, from, to: addDays(from, RESCHEDULE_DAYS), limit: 5000 })) {
+      if (picked.length === RESCHEDULE_OFFERS) break
+      const day = localDate(new Date(s.starts), zone)
+      if (day !== theirDay && !picked.some(p => localDate(new Date(p.starts), zone) === day)) picked.push(s)
+    }
+    if (!picked.length) throw new Refusal(`No free time in your interview hours in the next ${RESCHEDULE_DAYS} days, so nothing was asked. Open more hours on the calendar page, then press it again.`)
+    const person = m.with_whom?.trim() || this.job(m.job_id).company, first = /^\p{Lu}[\p{L}'-]+/u.exec(m.with_whom?.trim() ?? '')?.[0], missed = m.state === 'missed' || m.ends <= this.stamp()
+    const times = picked.map(p => `- ${say(p.starts)}`).join('\n'), signed = rules.name.trim() ? `\n\n${rules.name.trim()}` : ''
+    const text = missed
+      ? `Hi${first ? ` ${first}` : ''}, I'm sorry I missed our call on ${sayDay(m.starts, zone)}. Could we try again? I'm free at any of these times:\n${times}\nIf none of those suit you, tell me a time that does.${signed}`
+      : `Hi${first ? ` ${first}` : ''}, could we move our call on ${say(m.starts)}? I'm free at any of these times:\n${times}\nSorry for the change, and thank you.${signed}`
+    const holds = this.holdTimes({ person, job_id: m.job_id, slots: picked.map(p => ({ starts: p.starts, minutes })) })
+    if (missed) { if (m.state !== 'missed') this.finishMeeting(id, 'missed', `${m.title} missed; asked ${person} to move it`, who) }
+    else this.cancelMeeting(id, `asked ${person} to move it`, who)
+    const ask = this.ask({ question: `Ask ${person} to move ${m.title}`, why: `${who === 'you' ? 'You pressed Reschedule' : 'You asked your agent to move it'}. These times are held for them until they pick one.`, kind: 'reply', to_whom: person, draft: text, jobs: [m.job_id] })
+    return { meeting: this.meeting(id), holds, reply: this.answerAsk(ask.id, text), say }
   }
   cancelMeeting(id: number, why: string, who: string): Meeting {
     const m = this.meeting(id)
