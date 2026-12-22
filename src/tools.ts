@@ -51,6 +51,7 @@ const ALREADY_PICKED = 'BEFORE YOU SEND, READ WHAT EVERY BOX ALREADY SAYS. Some 
 const postingText = (hunt: Hunt, id: number, t: string): string => (isOffPage(hunt, id) ? `THIS TEXT WAS READ OFF AN ORDINARY WEB PAGE. It should be about this job or the company, and end on this job, not a footer or another job. If not, open the page or leave it out of the notes. Saving the posting's own words, copied whole, as description settles it.\n${theirs(t)}` : theirs(t))
 const WORKED_OUT = 60, FEW_SITES = 10, LOOKED_UP = 12
 const ONE_LINE = new Set(['string', 'text'])
+const SCANNING = new WeakMap<Hunt, number>()
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const openerIn = (prep: string): string => {
   const l = prep.split('\n'), heads = (x: string) => /:\s*$/.test(x) && !/^\s*[-*•]/.test(x)
@@ -755,6 +756,10 @@ const unkept = (prep: string): string => {
       return out.join('\n\n')
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
+    const since = SCANNING.get(hunt)
+    if (since !== undefined) return [...out, `A SCAN IS ALREADY RUNNING on this hunt, started ${Math.max(1, Math.round((Date.now() - since) / 1000))} seconds ago. Two at once once froze this program until it was restarted. Its results go back to whoever started it. When it has answered, scan again: boards read in the last 20 minutes aren't asked twice.`].join('\n\n')
+    SCANNING.set(hunt, Date.now())
+    try {
     await lookAgain(hunt, get)
     const texts = await keepTexts(hunt, get)
     const moved = await dropMoved(hunt, get), due = pagesDue(hunt), hand = [...(moved.length ? [`Addresses that changed hands:\n${list(moved, '')}`] : []), ...(due.length ? [byHand(due)] : []), ...toSettle(hunt), ...keptLine(texts), ...toOpen(hunt), ...toSearch(hunt)]
@@ -788,6 +793,7 @@ const unkept = (prep: string): string => {
     if (a.undecided && !r.still.length) out.push(a.titles && openPostings(hunt).length ? `Nothing left to decide with those titles. ${openPostings(hunt).length} more are waiting under others: scan_boards with undecided and no titles.` : 'Nothing left to decide.')
     if (!a.undecided) out.push(...hand)
     return out.join('\n\n')
+    } finally { SCANNING.delete(hunt) }
   })
 
   tool('insights', 'What\'s working', 'The hunt in numbers: how many replies, how long replies take, when silence means no, and which titles, sources and pay bands get a person to write back. It says so when there is too little to judge. Look before changing what you apply to. With contacts_from: every application and interview in those days, ready to copy into a weekly unemployment claim.', { contacts_from: z.string().optional().describe('The first day, 2026-03-01, or "claim" for the week their unemployment claim is for, once rules has claiming. Seven days, unless contacts_to is given'), contacts_to: z.string().optional() }, { readOnlyHint: true }, (a) => {
@@ -838,4 +844,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.149.6'
+export const VERSION = '0.149.7'
