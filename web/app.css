@@ -155,3 +155,5 @@ form.trip > .fine { flex-basis: 100%; margin: 0; }
 .log .filed, .ask.claim { margin: .8rem 0 1rem; } .log .filed button { margin-top: .6rem; } .log details.rest { margin-top: 1.2rem; }
 #phone ol.steps { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .7rem; margin: .7rem 0 .9rem; max-width: 62ch; } #phone ol.steps .code { margin-top: .5rem; } #phone ol.steps + .fine { margin-bottom: 1rem; }
 .outgoing { margin: .8rem 0 0; padding-left: .9rem; border-left: 3px solid var(--line); max-width: 60ch; }
+.hours-form { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; max-width: 34rem; } .hours-form h2 { margin: 0; } .hours-day { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .6rem; } .hours-day label { min-width: 8.5rem; } .hours-form .field { display: block; margin-top: .9rem; } .hours-form .field input, .hours-form .field select { display: block; margin-top: .3rem; }
+.hours-day input[type=time] { width: auto; min-width: 7.5rem; flex: 0 0 auto; } .hours-day label { flex: 1 0 100%; }

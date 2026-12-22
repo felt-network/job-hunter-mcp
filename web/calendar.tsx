@@ -8,9 +8,31 @@ type Cal = { meetings: Meeting[], holds: Kept[], busy: Busy[] }
 const hours = (hm: string) => Number(hm.slice(0, 2)) + Number(hm.slice(3)) / 60
 const short = (x: { starts: string, ends: string }) => { const n = (Date.parse(x.ends) - Date.parse(x.starts)) / 60_000; return n < 28 ? ' tiny sliver' : n < 40 ? ' tiny' : n < 60 ? ' short' : n < 80 ? ' hour' : '' }
 const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function Hours({ r, onClose }: { r: State['rules'], onClose: () => void }) {
+  const { run, busy, problem } = useAct(), [days, setDays] = useState(() => DAY_KEYS.map(k => r.hours[k]))
+  const set = (i: number, h: typeof days[number]) => setDays(days.map((d, j) => (j === i ? h : d)))
+  return (
+    <form class="hours-form" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void run('rules', { hours: Object.fromEntries(DAY_KEYS.map((k, i) => [k, days[i] ?? null])), gap_minutes: Number(f.get('gap')), start_on: Number(f.get('start_on')) }).then((x) => { if (x) onClose() }) }}>
+      <h2>When you can interview</h2>
+      <p class="fine">Reschedule, and any time your agent offers, only use these hours. Days you take off on the calendar are left out too.</p>
+      {DAY_KEYS.map((k, i) => { const h = days[i]; return (
+        <div class="hours-day" key={k}>
+          <label><input type="checkbox" checked={h !== null} onChange={e => set(i, e.currentTarget.checked ? { from: '10:00', until: '17:00' } : null)} /> {FULL[i]}</label>
+          {h && <><input aria-label={`${FULL[i]} from`} type="time" step={900} value={h.from} required onChange={e => set(i, { ...h, from: e.currentTarget.value })} /><span>to</span><input aria-label={`${FULL[i]} until`} type="time" step={900} value={h.until} required onChange={e => set(i, { ...h, until: e.currentTarget.value })} /></>}
+          {h?.also && <span class="fine">and {h.also.from} to {h.also.until}</span>}
+        </div>) })}
+      <label class="field">Minutes kept free before and after each interview <input name="gap" type="number" min={0} max={240} step={5} defaultValue={String(r.gap_minutes)} required /></label>
+      <label class="field">Interviews start on <select name="start_on" defaultValue={String(r.start_on)}><option value="15">the quarter hour</option><option value="30">the hour or half hour</option><option value="60">the hour</option></select></label>
+      <Problem>{problem}</Problem>
+      <div class="row"><button class="ink" disabled={busy}>Save</button><button type="button" class="plain" onClick={onClose}>Back</button></div>
+    </form>
+  )
+}
 
 export function Calendar({ s }: { s: State }) {
-  const r = s.rules, zone = r.time_zone, today = dateKey(s.now), [week, setWeek] = useState(today), [open, setOpen] = useState<number | null>(null), [adding, setAdding] = useState(false), [held, setHeld] = useState<Kept[] | null>(null), { run, busy, problem } = useAct()
+  const r = s.rules, zone = r.time_zone, today = dateKey(s.now), [week, setWeek] = useState(today), [open, setOpen] = useState<number | null>(null), [adding, setAdding] = useState(false), [held, setHeld] = useState<Kept[] | null>(null), [hoursOpen, setHoursOpen] = useState(false), { run, busy, problem } = useAct()
   const from = wallToUtc(week, '00:00', zone), to = wallToUtc(addDays(week, 7), '00:00', zone)
   const { data, error } = useData<Cal>(`/api/calendar?from=${from.toISOString()}&to=${to.toISOString()}`)
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
@@ -32,7 +54,8 @@ export function Calendar({ s }: { s: State }) {
   }
   return (
     <main class="cal">
-      <div class="head"><h1>{monthDay(wallToUtc(shown[0]!, '12:00', zone))} to {shown[0]!.slice(0, 7) === shown.at(-1)!.slice(0, 7) ? Number(shown.at(-1)!.slice(8)) : monthDay(wallToUtc(shown.at(-1)!, '12:00', zone))}</h1><div class="row"><button aria-label="The 7 days before" onClick={() => setWeek(addDays(week, -7))}>Back</button><button aria-label="The 7 days after" onClick={() => setWeek(addDays(week, 7))}>Next</button>{week !== today && <button onClick={() => setWeek(today)}>Today</button>}<button class="ink" onClick={() => setAdding(true)} ><span>Book<span class="roomy"> a meeting</span></span></button></div></div>
+      <div class="head"><h1>{monthDay(wallToUtc(shown[0]!, '12:00', zone))} to {shown[0]!.slice(0, 7) === shown.at(-1)!.slice(0, 7) ? Number(shown.at(-1)!.slice(8)) : monthDay(wallToUtc(shown.at(-1)!, '12:00', zone))}</h1><div class="row"><button aria-label="The 7 days before" onClick={() => setWeek(addDays(week, -7))}>Back</button><button aria-label="The 7 days after" onClick={() => setWeek(addDays(week, 7))}>Next</button>{week !== today && <button onClick={() => setWeek(today)}>Today</button>}<button onClick={() => setHoursOpen(!hoursOpen)} aria-expanded={hoursOpen}>Your hours</button><button class="ink" onClick={() => setAdding(true)} ><span>Book<span class="roomy"> a meeting</span></span></button></div></div>
+      {hoursOpen && <Hours r={r} onClose={() => setHoursOpen(false)} />}
       <p class="key"><span class="k-meet">Interviews and calls</span><span class="k-hold">Kept free until someone picks</span><span class="k-busy">On your calendar</span><span class="k-off">Outside your interview hours</span></p>
       {offered.size > 0 && <p class="also">Also offered, so these hours may fill: {[...offered].flatMap(([who, l]) => anyTime(l, s.now).map(([of, words]) => ({ who, of, words }))).map((o, i) => <>{i > 0 && '; '}<button class="link" onClick={() => setHeld(o.of)}>{o.who}</button>, {o.words}</>)}.</p>}
       <Problem>{error ?? problem}</Problem>
