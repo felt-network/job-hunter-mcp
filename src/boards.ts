@@ -43,11 +43,21 @@ async function leverTurn(): Promise<void> {
 const ashbyPlace = (j: any): string => [j.location, ...(j.secondaryLocations ?? []).map((x: any) => x.location)].filter(Boolean).join(' / ')
 const reallyRemote = (place: string, role: string): boolean => saysRemote({ place, role, remote: null }) || place.split(' / ').some(p => fold(p) in WIDER)
 
+const BREATH_MS = 15
+async function mapBreathing<T, U>(items: T[], each: (item: T) => U): Promise<U[]> {
+  const out: U[] = []
+  let since = performance.now()
+  for (const item of items) {
+    out.push(each(item))
+    if (performance.now() - since > BREATH_MS) { await new Promise<void>(r => setTimeout(r, 0)); since = performance.now() }
+  }
+  return out
+}
 export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Listing[] | null> {
   if (ats === 'ashby') {
     const d = await json(get, `https://api.ashbyhq.com/posting-api/job-board/${enc(board)}?includeCompensation=true`)
     if (d === null) return null
-    return d.jobs.filter((j: any) => j.isListed !== false).map((j: any): Listing => ({
+    return await mapBreathing(d.jobs.filter((j: any) => j.isListed !== false), (j: any): Listing => ({
       key: `ashby:${j.id}`, company: tidy(board), role: j.title.trim(), url: j.jobUrl, place: ashbyPlace(j),
       remote: j.workplaceType === 'Hybrid' ? reallyRemote(ashbyPlace(j), j.title.trim()) : j.workplaceType === 'Remote' || (j.isRemote ?? null), posted: j.publishedAt ?? null, pay: readPay(j.compensation?.compensationTierSummary ?? ''), text: j.descriptionPlain ?? null,
     }))
@@ -55,7 +65,7 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
   if (ats === 'greenhouse') {
     const d = await json(get, `https://boards-api.greenhouse.io/v1/boards/${enc(board)}/jobs?content=true`)
     if (d === null) return null
-    return d.jobs.map((j: any): Listing => {
+    return await mapBreathing(d.jobs, (j: any): Listing => {
       const text = plain(j.content ?? ''), place = (j.location?.name ?? '').replace(/\s*\|\s*-?\d+\.\d+/g, '')
       return { key: `greenhouse:${j.id}`, company: j.company_name ?? tidy(board), role: j.title.trim(), url: postingOf(j.absolute_url) ? j.absolute_url : `https://job-boards.greenhouse.io/${enc(board)}/jobs/${j.id}`, place, remote: /remote|anywhere/i.test(place) ? true : null, posted: j.first_published ?? null, pay: readPay(text), text }
     })
@@ -64,7 +74,7 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
     await leverTurn()
     const d = await json(get, `https://api.lever.co/v0/postings/${enc(board)}?mode=json`)
     if (d === null) return null
-    return d.map((j: any): Listing => ({
+    return await mapBreathing(d, (j: any): Listing => ({
       key: `lever:${j.id}`, company: tidy(board), role: j.text.trim(), url: j.hostedUrl, place: (j.categories?.allLocations ?? [j.categories?.location]).filter(Boolean).join(' / '), remote: j.workplaceType === 'remote' ? true : j.workplaceType === 'unspecified' ? null : false,
       posted: j.createdAt ? new Date(j.createdAt).toISOString() : null, pay: j.salaryRange ? { min: j.salaryRange.min, max: j.salaryRange.max, currency: j.salaryRange.currency, per: /hour/i.test(j.salaryRange.interval ?? '') ? 'hour' : 'year' } : readPay(j.additionalPlain ?? ''),
       text: [j.descriptionPlain, ...(j.lists ?? []).map((l: any) => `${l.text}\n${plain(l.content)}`), j.additionalPlain].filter(Boolean).join('\n\n'),
@@ -72,7 +82,7 @@ export async function readBoard(get: Fetch, ats: Ats, board: string): Promise<Li
   }
   const d = await json(get, `https://apply.workable.com/api/v1/widget/accounts/${enc(board)}?details=true`)
   if (d === null) return null
-  return d.jobs.map((j: any): Listing => { const text = j.description ? plain(j.description) : null, at = (j.locations ?? []).filter((l: any) => !l.hidden).map((l: any) => [l.city, l.region, l.country].filter(Boolean).join(', ')); return {
+  return await mapBreathing(d.jobs, (j: any): Listing => { const text = j.description ? plain(j.description) : null, at = (j.locations ?? []).filter((l: any) => !l.hidden).map((l: any) => [l.city, l.region, l.country].filter(Boolean).join(', ')); return {
     key: `workable:${j.shortcode}`, company: d.name ?? tidy(board), role: j.title.trim(), url: `https://apply.workable.com/${board}/j/${j.shortcode}/`, place: (at.length ? [...new Set(at)] : [[j.city, j.state, j.country].filter(Boolean).join(', ')]).join(' / '), remote: j.telecommuting ?? null, posted: j.published_on ? `${j.published_on}T00:00:00.000Z` : null, pay: text ? readPay(text) : null, text,
   } })
 }
