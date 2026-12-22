@@ -757,7 +757,7 @@ const unkept = (prep: string): string => {
     }
     if (a.list) { const all = boards(hunt); return [...out, `${all.length} boards:\n${list(all.map(b => `${b.ats}/${b.board}${b.company ? `, ${b.company}` : ''}${b.jobs_seen === null ? '' : `, ${b.jobs_seen} open`}${b.error ? `, PROBLEM: ${b.error}` : ''}`), 'None yet. Add companies by name.')}`, ...(pages(hunt).length ? [`To look at by hand:\n${list(pages(hunt).map(pageLine), '')}`] : [])].join('\n\n') }
     const since = SCANNING.get(hunt)
-    if (since !== undefined) return [...out, `A SCAN IS ALREADY RUNNING on this hunt, started ${Math.max(1, Math.round((Date.now() - since) / 1000))} seconds ago. Two at once once froze this program until it was restarted. Its results go back to whoever started it. When it has answered, scan again: boards read in the last 20 minutes aren't asked twice.`].join('\n\n')
+    if (since !== undefined) return [...out, `A SCAN IS ALREADY RUNNING on this hunt, started ${Math.max(1, Math.round((Date.now() - since) / 1000))} seconds ago, and it is done within about ${Math.max(5, Math.ceil((SCAN_FOR + 20_000 - (Date.now() - since)) / 1000))} seconds. Two at once once froze this program until it was restarted, so this one wasn't started. If that scan was yours and its answer never reached you, wait, then call scan_boards with undecided: true: it shows what that scan found that nobody has decided on yet.`].join('\n\n')
     SCANNING.set(hunt, Date.now())
     try {
     await lookAgain(hunt, get)
@@ -844,4 +844,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.149.7'
+export const VERSION = '0.149.8'
