@@ -286,8 +286,9 @@ const APPLIED_LATELY = new RegExp(`\\b(?:you|who|candidates?|applicants?) (?:(?:
 export function limitsIn(text: string): Limit[] {
   const out: Limit[] = []
   const add = (line: string, most: number, n: string | undefined, span: string) => { const days = Math.round(worth(n) * SPAN[span]!); if (most > 0 && most <= 25 && days >= 7 && days <= 731) out.push({ most, days, line: line.replace(/^[-•*]\s*/, '').slice(0, 300) }) }
-  for (const raw of text.split(/\n|(?<=[.!?])\s+/)) {
-    if (!/appl(y|ic)/i.test(raw)) continue
+  const lines = text.split(/\n|(?<=[.!?])\s+/)
+  for (const [i, raw] of lines.entries()) {
+    if (!/appl(y|ic)/i.test(raw) || (i > 0 && ofOneJob(lines[i - 1]!) && sameJobAgain(raw))) continue
     const again = NOT_AGAIN.test(fold(raw)) && !SAME_JOB.test(fold(raw)) && A_WHILE.exec(fold(raw))
     if (again) { add(raw.trim(), 1, again[1], again[2]!); continue }
     const lately = APPLIED_LATELY.exec(fold(raw))
@@ -302,6 +303,21 @@ export function limitsIn(text: string): Limit[] {
     add(line, worth(many[1]), long[1], long[2]!)
   }
   return out
+}
+
+const ofOneJob = (line: string): boolean => SAME_JOB.test(fold(line)) && /\blimit/.test(fold(line))
+const ONCE_PER = new RegExp(`\\b(?:once|one application|1 application)\\b(?: (?!once\\b)\\w+){0,6}? (?:every|per|in|within|each)(?: (?:any|a|the|rolling))? ${N} (day|week|month|year|quarter)s?\\b`)
+const sameJobAgain = (line: string): boolean => ONCE_PER.test(fold(line)) && !/\b(?:applications?|roles?|jobs?|positions?|openings?)\b/.test(fold(line))
+export function jobLimitIn(text: string): { days: number, line: string } | null {
+  const lines = text.split(/\n|(?<=[.!?])\s+/)
+  for (const [i, raw] of lines.entries()) {
+    if (!ofOneJob(raw)) continue
+    const said = [raw, lines[i + 1] ?? ''].find(l => ONCE_PER.test(fold(l))), m = said ? ONCE_PER.exec(fold(said)) : null
+    if (!m) continue
+    const days = Math.round(worth(m[1]) * SPAN[m[2]!]!)
+    if (days >= 7 && days <= 731) return { days, line: (said === raw ? raw : `${raw} ${said}`).trim().replace(/^["'“]|["'”]$/g, '').slice(0, 300) }
+  }
+  return null
 }
 
 export type AiRule = { line: string, stops: boolean, agents: boolean }

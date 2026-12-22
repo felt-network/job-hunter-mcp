@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { asksWhere, matchForm } from '../src/boards.ts'
-import { aboutThem, limitsIn } from '../src/text.ts'
+import { aboutThem, jobLimitIn, limitsIn } from '../src/text.ts'
 import { aHunt } from './helpers.ts'
 
 const ask = (hunt: ReturnType<typeof aHunt>['hunt'], company: string, ...questions: string[]) => matchForm(hunt, questions.map(question => ({ question, required: true, kind: 'text', choices: [] })), null, company).map(m => [m.answer, m.sure])
@@ -118,4 +118,20 @@ test('have you applied here before is answered from the hunt, never from the res
   assert.equal(hint('Foliohub', 'Have you completed standardized assessments as part of a prior Foliohub application or employment process?').hint, null)
   assert.match(hint('Foliohub', 'Have you ever worked for Foliohub?').hint!.say, /^No\. Their resume doesn't name Foliohub/)
   for (const q of ['Have you applied machine learning to real products?', 'Have you applied design systems at scale?']) assert.doesNotMatch(hint('Foliohub', q, []).hint?.say ?? '', /applied there|Sent to them/, q)
+})
+test('a form that refuses one job for a while holds that job until the day it opens, counted from the last application there', () => {
+  const ashby = 'You have reached your application limit for this job. You may apply no more than once every 90 days.'
+  assert.deepEqual([limitsIn(ashby), jobLimitIn(ashby)?.days, jobLimitIn('We read every application within 90 days.')], [[], 90, null])
+  const { hunt, clock } = aHunt('2026-12-22T23:30:00.000Z'), put = (role: string) => hunt.saveJob({ company: 'Larkspur', role, url: `https://example.com/${role.replace(/ /g, '-')}` }, 'agent').job
+  const staff = put('Staff Product Engineer'), senior = put('Senior Product Engineer'), far = put('Solutions Consultant')
+  hunt.log({ job_id: staff.id, kind: 'applied', text: 'Thank you for applying', who: 'agent', at: '2026-10-28T17:00:00Z' })
+  assert.equal(hunt.check({ company: 'Larkspur', role: 'Senior Product Engineer', url: senior.url! }).verdict, 'go')
+  hunt.log({ job_id: senior.id, kind: 'note', text: 'Not sent. The form said: "You have reached your application limit for this job. You may apply no more than once every 90 days."', who: 'agent' })
+  const no = hunt.check({ company: 'Larkspur', role: 'Senior Product Engineer', url: senior.url! })
+  assert.equal(no.verdict, 'stop'); assert.match(no.reasons.join(' '), /Held until 2027-01-26[\s\S]*once every 90 days/)
+  assert.equal(hunt.check({ company: 'Larkspur', role: 'Solutions Consultant', url: far.url! }).verdict, 'go')
+  hunt.log({ job_id: far.id, kind: 'note', text: 'They said they read this job within 90 days and answer every application.', who: 'agent' })
+  assert.equal(hunt.job(far.id).wait_until, null)
+  clock.now = '2027-01-26T18:00:00.000Z'
+  assert.equal(hunt.check({ company: 'Larkspur', role: 'Senior Product Engineer', url: senior.url! }).verdict, 'go')
 })

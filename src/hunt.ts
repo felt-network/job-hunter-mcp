@@ -7,7 +7,7 @@ import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
-import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, goThere } from './text.ts'
+import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, jobLimitIn, goThere } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay, localTime } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -634,6 +634,12 @@ export class Hunt {
       for (const kind of settles) this.run('update asks set dropped_at = ? where answered_at is null and dropped_at is null and kind = ? and id in (select ask_id from ask_jobs where job_id = ?)', this.stamp(), kind, job.id)
       const endedLater = this.jobEvents(job.id).some(x => x.at > at && STAGE_AFTER[x.kind] === job.stage && ENDS.has(x.kind))
       if (!endedLater) this.run('update jobs set stage = ? where id = ?', step(job.stage, e.kind), job.id)
+      const once = e.kind === 'note' && job.applied_at === null ? jobLimitIn(e.text) : null
+      if (once) {
+        const last = this.one<{ at: string | null }>('select max(applied_at) as at from jobs where company_key = ? and id != ? and applied_at is not null', job.company_key, job.id)?.at ?? at
+        const until = localDate(new Date(new Date(last).getTime() + once.days * 86_400_000), zone)
+        if (until > this.today()) this.waitOn(job.id, { until, why: `Their form refused it: "${once.line}"` })
+      }
       return { event, job: this.job(job.id) }
     })
   }
