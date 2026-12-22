@@ -254,7 +254,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
 }
 
 const sayHours = (r: Rules): string => DAY_KEYS.map(k => `${k} ${stretches(r.hours[k]).map(h => `${h.from} to ${h.until}`).join(' and ') || 'none'}`).join(', ')
-const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(m => m.state === 'booked' || m.cal_ref).map((m) => {
+const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(m => m.state === 'booked' || m.cal_ref).map(m => hunt.forCalendar(m)).map((m) => {
   if (m.state === 'cancelled') return `meeting #${m.id}: delete event ${m.cal_ref}`
   return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${forCalendar(m.prep)}` : ''}`
 })
@@ -278,7 +278,7 @@ export function hunterServer(c: Context): McpServer {
   }
   const pushed = async (m: Meeting): Promise<string> => {
     const kind = sync.status().kind
-    if (kind === 'none') return m.state === 'booked' ? `No calendar is connected, so it is only on the dashboard. Put it on their calendar yourself if you can. If not, and they use Google Calendar, give them this link: it opens there filled in, and they press Save.\n${googleLink(m, false)}` : 'No calendar is connected. If it is on their own calendar, tell them to take it off.'
+    if (kind === 'none') return m.state === 'booked' ? `No calendar is connected, so it is only on the dashboard. Put it on their calendar yourself if you can. If not, and they use Google Calendar, give them this link: it opens there filled in, and they press Save.\n${googleLink(hunt.forCalendar(m), false)}` : 'No calendar is connected. If it is on their own calendar, tell them to take it off.'
     if (kind === 'agent') return `Now do this with your own calendar tool, then call calendar with op done:\n${list(calendarTodo(hunt).filter(t => t.startsWith(`meeting #${m.id}:`)), 'Nothing to change.')}`
     await sync.sync()
     const after = hunt.meeting(m.id)
@@ -856,4 +856,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.150.6'
+export const VERSION = '0.151.0'

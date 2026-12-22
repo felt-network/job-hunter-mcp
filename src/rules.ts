@@ -18,6 +18,7 @@ export const rulesShape = {
   start_on: z.union([z.literal(15), z.literal(30), z.literal(60)]).describe('Interviews start on these minute marks: 30 means :00 or :30'),
   gap_minutes: z.number().int().min(0).max(240).describe('Empty minutes kept before and after every interview'),
   alerts: z.array(z.number().int().min(0).max(10080)).max(5).describe('Calendar pop-ups, in minutes before the start'),
+  early_start: z.boolean().describe('When an interview starts at :15 or :45, their calendar shows it from the :00 or :30 before, with the real start in the title, so they arrive early'),
   pay_floor: z.number().int().min(0).nullable().describe('Lowest yearly pay worth applying for, or null for no floor. Only checked against yearly pay'),
   hourly_floor: z.number().min(0).nullable().describe('Lowest hourly pay worth applying for, or null for no floor. Only checked against hourly pay, so someone paid by the hour who would also take a salary needs both'),
   per_company: z.number().int().min(1).max(50).describe('Most applications to one company in company_days'),
@@ -48,7 +49,7 @@ export type RulesChange = z.infer<typeof changeSchema>
 export const sameHours = (days: number[], from: string, until: string): Rules['hours'] => Object.fromEntries(DAY_KEYS.map((k, i) => [k, days.includes(i) ? { from, until } : null])) as Rules['hours']
 
 export const firstRules = (timeZone: string): Rules => ({
-  name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '09:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10],
+  name: '', time_zone: timeZone, hours: sameHours([1, 2, 3, 4, 5], '09:00', '17:00'), days_off: [], start_on: 30, gap_minutes: 15, alerts: [30, 10], early_start: false,
   pay_floor: null, hourly_floor: null, per_company: 3, company_days: 180, titles: [], skip_words: [], places: [], remote: 'any', needs_sponsor: null, never: [],
   agent_applies: 'asks', agent_replies: 'asks', agent_books: 'asks', claiming: null, notes: [],
 })

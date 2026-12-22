@@ -8,7 +8,7 @@ import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
 import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, goThere } from './text.ts'
-import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay } from './time.ts'
+import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay, localTime } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
 export const DONE_STAGES = ['accepted', 'rejected', 'withdrawn', 'closed', 'skipped'] as const
@@ -108,6 +108,8 @@ const overlaps = (a: { starts: string, ends: string }, starts: string, ends: str
 
 export type Wish = { text: string, at: string, read: boolean }
 export type Looking = { at: string, done: { open: number, left_out: Record<string, number>, left: number } | null }
+
+const twelve = (hm: string): string => { const [h, m] = hm.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 
 export class Hunt {
   readonly db: Db
@@ -950,6 +952,12 @@ export class Hunt {
   }
 
   meetings(from: string, to: string): Meeting[] { return this.all(`select * from meetings where ends > ? and starts < ? order by starts`, from, to) }
+  /** The meeting as their calendar shows it: with early_start, an odd start moves back to the :00 or :30 before, and the title keeps the real time. */
+  forCalendar(m: Meeting): Meeting {
+    const zone = this.rules().time_zone, at = new Date(m.starts), off = Number(localTime(at, zone).slice(3)) % 30
+    if (!this.rules().early_start || off === 0) return m
+    return { ...m, starts: new Date(at.getTime() - off * 60_000).toISOString(), title: `${m.title} (starts ${twelve(localTime(at, zone))})` }
+  }
   meeting(id: number): Meeting {
     const m = this.one<Meeting>('select * from meetings where id = ?', id)
     if (!m) throw new Refusal(`There is no meeting #${id}.`)

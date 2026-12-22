@@ -74,12 +74,12 @@ export class CalendarSync {
           if (m.state !== 'booked' || m.cal_state !== 'synced' || !m.cal_ref) continue
           const there = await cal.find(m)
           if (!there.there) { this.hunt.calendarRemoved(m.id); out.deleted.push(m.title) }
-          else if (there.starts !== m.starts || there.ends !== m.ends) { this.hunt.calendarMoved(m.id, there.starts, there.ends); out.moved.push(m.title) }
+          else if (there.starts !== this.hunt.forCalendar(m).starts || there.ends !== m.ends) { this.hunt.calendarMoved(m.id, there.starts, there.ends); out.moved.push(m.title) }
         }
         for (const m of this.hunt.pendingForCalendar()) {
           try {
             if (m.state === 'cancelled') { if (m.cal_ref) { await cal.remove(m); out.removed++ } this.hunt.setCal(m.id, 'synced', m.cal_ref) }
-            else { this.hunt.setCal(m.id, 'synced', await cal.save(m)); out.saved++ }
+            else { this.hunt.setCal(m.id, 'synced', await cal.save(this.hunt.forCalendar(m))); out.saved++ }
           }
           catch (e) { this.hunt.setCal(m.id, 'error', m.cal_ref, (e as Error).message); throw e }
         }

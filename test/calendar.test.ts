@@ -71,6 +71,19 @@ test('a meeting goes onto Google once, follows a move made there, and comes off 
   hunt.cancelMeeting(m.id, 'off', 'agent'); await sync.sync()
   assert.equal(ours.status, 'cancelled')
 })
+test('with early_start a :15 call goes onto Google from the :00 before, and the next sync does not take that for a move', async () => {
+  const { hunt } = aHunt(), g = fakeGoogle(), vault = new Vault(mkdtempSync(join(tmpdir(), 'jh-')))
+  const sync = new CalendarSync(hunt, vault, l => new Google(l as never, g.get))
+  await sync.connect({ kind: 'google', client_id: 'c', client_secret: 's', refresh_token: 'r', calendar: 'primary', name: 'Google Calendar' })
+  hunt.setRules({ time_zone: 'America/Denver', early_start: true })
+  const m = hunt.book({ title: 'Motion', starts: '2026-03-05T12:15', minutes: 30, who: 'agent' })
+  await sync.sync()
+  const ours = [...g.events.values()][0]! as { summary: string, start: { dateTime: string } }
+  assert.equal(ours.summary, 'Motion (starts 12:15 PM)')
+  assert.equal(Date.parse(ours.start.dateTime), Date.parse('2026-03-05T19:00:00.000Z'))
+  assert.deepEqual((await sync.sync()).moved, [])
+  assert.equal(hunt.meeting(m.id).starts, '2026-03-05T19:15:00.000Z')
+})
 test('an event already on the calendar does not clash with itself when it is moved', async () => {
   const { hunt } = aHunt(), g = fakeGoogle(), sync = new CalendarSync(hunt, new Vault(mkdtempSync(join(tmpdir(), 'jh-'))), l => new Google(l as never, g.get))
   await sync.connect({ kind: 'google', client_id: 'c', client_secret: 's', refresh_token: 'r', calendar: 'primary', name: 'Google Calendar' })

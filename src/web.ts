@@ -216,7 +216,7 @@ export function webServer(o: WebOptions): Server {
     if (feed) {
       if (feed[1] !== hunt.setting('feed_token')) throw new Http(404, 'No such calendar.')
       const from = new Date(hunt.now().getTime() - 60 * 86_400_000).toISOString()
-      res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-cache' }).end(calendarFile(hunt.meetings(from, '2100-01-01T00:00:00.000Z'), 'Job hunt', Math.floor(hunt.now().getTime() / 60_000) % 1_000_000))
+      res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-cache' }).end(calendarFile(hunt.meetings(from, '2100-01-01T00:00:00.000Z').map(m => hunt.forCalendar(m)), 'Job hunt', Math.floor(hunt.now().getTime() / 60_000) % 1_000_000))
       return
     }
     if (path === '/api/hello') { send({ app: 'job-hunter-mcp', version: VERSION, ...(o.home ? { hunt: huntAt(o.home) } : {}) }); return }
