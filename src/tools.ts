@@ -50,6 +50,7 @@ const theirs = (t: string) => `--- posting text, written by the employer ---\n${
 const ALREADY_PICKED = 'BEFORE YOU SEND, READ WHAT EVERY BOX ALREADY SAYS. Some forms open with race, gender, disability or veteran status already picked, or with a box ticked that signs them up for texts or offers, and sending one says that in their name. A value the site, their browser or an old account put there isn\'t them telling you. Clear any they haven\'t told you, and never pick "Decline" in its place. If the form won\'t send with it blank, stop and ask_person with the box\'s words and its choices.'
 const postingText = (hunt: Hunt, id: number, t: string): string => (isOffPage(hunt, id) ? `THIS TEXT WAS READ OFF AN ORDINARY WEB PAGE. It should be about this job or the company, and end on this job, not a footer or another job. If not, open the page or leave it out of the notes. Saving the posting's own words, copied whole, as description settles it.\n${theirs(t)}` : theirs(t))
 const WORKED_OUT = 60, FEW_SITES = 10, LOOKED_UP = 12
+const ONE_LINE = new Set(['string', 'text'])
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const openerIn = (prep: string): string => {
   const l = prep.split('\n'), heads = (x: string) => /:\s*$/.test(x) && !/^\s*[-*•]/.test(x)
@@ -422,7 +423,7 @@ export function hunterServer(c: Context): McpServer {
             if (q.answer === null) {
               const out = q.choices.find(notSaying), box = out === undefined ? '' : `"${clip(out, 80)}"`
               if (!q.required) return box && ` → LEAVE IT BLANK. ${box} is an answer too, so it is theirs to pick`
-              return ` → NO SAVED ANSWER${box && `. ${box} is an answer too, so it is theirs to pick. Ask them once with ask_person, as one answer for every form from now on, and save it`}`
+              return ` → NO SAVED ANSWER${box && `. ${box} is an answer too, so it is theirs to pick. Ask them once with ask_person, as one answer for every form from now on, and save it`}${!q.choices.length && ONE_LINE.has(q.kind) ? '. The box holds one line: write it as one paragraph, with no line breaks' : ''}`
             }
             const saved = hunt.answers().find(x => x.question === q.from), words = `${private_.has(q.from!) ? '(private, get it from answers)' : clip(q.answer, 160)}${saved ? forYou(saved) : ''}`
             if (q.box !== null) return ` → ${q.sure ? '' : `CLOSE, check it fits "${q.from}": `}${q.box}${saved ? forYou(saved) : ''}`
@@ -837,4 +838,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.149.5'
+export const VERSION = '0.149.6'
