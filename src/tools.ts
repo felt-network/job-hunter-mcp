@@ -259,6 +259,8 @@ const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(
   return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${forCalendar(m.prep)}` : ''}`
 })
 
+const DID_NOT_HAPPEN = /^\s*(?:(?:it was |we |they |i )?missed(?: it| the call)?|no[- ]?show|(?:it )?didn'?t happen|never happened|didn'?t connect)\b/i
+
 export function hunterServer(c: Context): McpServer {
   const { hunt, sync, who } = c, get = c.get ?? fetch
   const server = new McpServer({ name: 'job-hunter', version: VERSION }, { instructions: INSTRUCTIONS })
@@ -703,6 +705,8 @@ const unkept = (prep: string): string => {
       return `Booked. ${meetingLine(m, zone())}\n${await pushed(m)}${m.link ? '' : '\nThere is no link or phone yet. Add it with book and this id.'}${trip(m)}${!m.prep ? `\n\n${await notesFrom(talk(m))}` : (b => (b ? `\n\nYOUR NOTES WERE WRITTEN WITHOUT THIS. Work it in, then save them again with book, id ${m.id}, prep:\n\n${b}` : ''))(askedBefore(m))}${m.prep ? `${unasked(m.title, m.prep)}${coldLine(m.job_id, m.with_whom, m.prep)}${spoken(m, m.prep)}` : ''}`
     }
     if (a.cancel) { yes(a.said); const m = hunt.cancelMeeting(a.id, a.cancel, who); return `Cancelled. ${await pushed(m)}` }
+    if (a.went && a.went.trim().length < 40 && DID_NOT_HAPPEN.test(a.went)) throw new Refusal('That says the call didn\'t happen, so use missed, with what happened. Nothing was changed.')
+    if (a.missed && a.asked?.trim()) throw new Refusal('A missed call asked nothing, and asked is read as interview questions when the next notes are written. Anything they wrote afterwards goes in log_event. Nothing was changed.')
     if (a.went) { const m = hunt.finishMeeting(a.id, 'done', a.went, who, a.asked, a.hear_by); return `Noted. ${meetingLine(m, zone())}\n${a.asked ? '' : 'What did they ask? Find out while it is fresh: book with this id, went and asked again.\n'}If a thank-you note is owed, send it today and log it as answered.` }
     if (a.missed) { const m = hunt.finishMeeting(a.id, 'missed', a.missed, who); return `Noted as missed. ${meetingLine(m, zone())}\nWrite to them today and offer new times.` }
     const { id, job_id: _j, kind: _k, task: _t, cancel: _c, went: _w, missed: _m, asked: _a, hear_by: _h, fix: _f, said, ...change } = a
@@ -852,4 +856,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.150.5'
+export const VERSION = '0.150.6'

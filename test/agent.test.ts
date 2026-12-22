@@ -261,6 +261,19 @@ test('an agent is told to read the mailbox until it has, and again the next day'
   clock.now = new Date(new Date(clock.now).getTime() + 86_400_000).toISOString()
   assert.match((await say('today')).text, /READ THEIR MAILBOX/)
 })
+test('a call that did not happen is refused as went, and a missed call carries no questions into the next notes', async () => {
+  const { hunt, clock, say } = await anAgent(), job = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
+  const call = hunt.book({ title: 'Acme, first call', starts: '2026-03-04T11:00', minutes: 30, who: 'agent', job_id: job })
+  clock.now = '2026-03-05T18:00:00.000Z'
+  for (const went of ['missed', 'Missed it', "didn't happen", 'no-show']) assert.match((await say('book', { id: call.id, went })).text, /use missed/i)
+  const other = hunt.book({ title: 'Acme, second call', starts: '2026-03-04T15:00', minutes: 30, who: 'agent', job_id: job })
+  assert.match((await say('book', { id: other.id, went: 'We missed the first five minutes to a bad link, then it went well and they want a second round' })).text, /^Noted/)
+  assert.match((await say('book', { id: call.id, missed: 'My PC crashed', asked: 'They wrote that they will not go on' })).text, /missed call asked nothing/i)
+  assert.equal(hunt.meeting(call.id).state, 'booked')
+  await say('book', { id: call.id, missed: 'My PC crashed' })
+  assert.equal(hunt.meeting(call.id).state, 'missed')
+  assert.equal(hunt.asked().length, 0)
+})
 test('what one interviewer asked is there when the notes for the next are written', async () => {
   const { hunt, clock, say } = await anAgent(), jobs = ['Acme', 'Bolt'].map(company => hunt.saveJob({ company, role: 'Welder', description: 'TIG welding, night shift.' }, 'agent').job.id) as [number, number]
   const meet = (job_id: number, title: string, starts: string) => hunt.book({ title, starts, minutes: 30, who: 'agent', job_id })
