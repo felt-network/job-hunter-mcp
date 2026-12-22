@@ -838,3 +838,8 @@ test('an entry that names the wrong company for its job number is refused, and n
   assert.notEqual(hunt.job(job.id).stage, 'rejected')
   assert.match((await say('log_event', { events: [{ job_id: job.id, company: 'depot', kind: 'note', text: 'Checked the board.' }] })).text, /^Logged/)
 })
+test('empty notes given to book are refused out loud, not passed over in silence', async () => {
+  const { hunt, say } = await anAgent()
+  const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY }, 'agent')
+  assert.match((await say('book', { job_id: job.id, prep: '' })).text, /notes are empty/)
+})

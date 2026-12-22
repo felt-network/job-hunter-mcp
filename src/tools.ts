@@ -668,13 +668,13 @@ const unkept = (prep: string): string => {
     if (a.task !== undefined) {
       const t = hunt.openTasks().find(x => x.id === a.task)
       if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
-      if (a.prep) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".${isRecorded(t.what) ? `${coldLine(t.job_id, null, a.prep)}${nothingToSay(a.prep)}` : ''}${unkept(a.prep)}` }
+      if (a.prep !== undefined) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".${isRecorded(t.what) ? `${coldLine(t.job_id, null, a.prep)}${nothingToSay(a.prep)}` : ''}${unkept(a.prep)}` }
       return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, own: t.own, with_whom: 'nobody live, as far as is known', recorded: isRecorded(t.what), line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
     }
     if (a.id === undefined && a.job_id !== undefined && !a.title && !a.starts) {
       const j = hunt.job(a.job_id), next = hunt.jobMeetings(j.id).find(m => m.state === 'booked' && m.ends > hunt.now().toISOString())
       if (next) throw new Refusal(`${meetingLine(next, zone())} is booked there, so the notes go on it.`, `Call book with id ${next.id}.`)
-      if (a.prep) {
+      if (a.prep !== undefined) {
         hunt.noteJob(j.id, a.prep, who)
         const callMayCome = ['talking', 'interviewing', 'offer'].includes(j.stage) || hunt.holds().some(h => h.job_id === j.id)
         const unheard = ['saved', 'applied'].includes(j.stage) ? ` No person at ${j.company} has written back yet, and an automatic "we got it" email doesn't count, so this is enough for now. When a person writes, log it as a reply, and save the notes again.` : ''
@@ -837,4 +837,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.149.4'
+export const VERSION = '0.149.5'
