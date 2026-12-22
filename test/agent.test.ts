@@ -870,3 +870,9 @@ test('empty notes given to book are refused out loud, not passed over in silence
   const { job } = hunt.saveJob({ company: 'Acme', role: 'Engineer', url: ASHBY }, 'agent')
   assert.match((await say('book', { job_id: job.id, prep: '' })).text, /notes are empty/)
 })
+test('a Calendly page in what they wrote tells the agent to hand the person the slot\'s own link, since Calendly refuses a browser a program drives', async () => {
+  const { hunt, say } = await anAgent(), { job } = hunt.saveJob({ company: 'Osean Labs', role: 'Software Engineer' }, 'agent')
+  const said = (await say('log_event', { events: [{ job_id: job.id, kind: 'reply', text: 'Please book a first round here: https://calendly.com/kingcrab9118/osean-first-round.', needs_reply: true }] })).text
+  assert.match(said, /A CALENDLY PAGE[\s\S]*https:\/\/calendly\.com\/kingcrab9118\/osean-first-round\/YYYY-MM-DDTHH:MM:00/)
+  assert.doesNotMatch((await say('log_event', { events: [{ job_id: job.id, kind: 'note', text: 'They will send a calendar invite.' }] })).text, /CALENDLY/)
+})

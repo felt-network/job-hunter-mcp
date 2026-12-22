@@ -320,6 +320,8 @@ export function jobLimitIn(text: string): { days: number, line: string } | null 
   return null
 }
 
+export const calendlyIn = (text: string): string | null => /https?:\/\/(?:www\.)?calendly\.com\/[\w.-]+\/[\w-]+/i.exec(text)?.[0] ?? null
+
 export type AiRule = { line: string, stops: boolean, agents: boolean }
 export const aiRules = (text: string): AiRule[] => [...new Set(text.split(/\n|(?<=[.!?])\s+/).map(l => l.trim()))].flatMap((l) => {
   const own = OWN_WORDS.test(l), addressed = ADDRESSED.test(l), agents = TO_AGENTS.test(l) || addressed
