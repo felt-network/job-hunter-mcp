@@ -54,7 +54,7 @@ const ONE_LINE = new Set(['string', 'text'])
 const SCANNING = new WeakMap<Hunt, number>()
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const openerIn = (prep: string): string => {
-  const l = prep.split('\n'), heads = (x: string) => /:\s*$/.test(x) && !/^\s*[-*•]/.test(x)
+  const l = prep.split('\n'), inside = (x: string) => /^\s*(say it\b|if (they|she|he|it) push)/i.test(x), heads = (x: string) => /^\s*Q:/.test(x) || (/:\s*$/.test(x) && !/^\s*[-*•]/.test(x) && !inside(x))
   return l.flatMap((x, at) => { if (!OPENER.test(x)) return []; const end = l.findIndex((y, i) => i > at && heads(y)); return l.slice(at, end < 0 ? undefined : end) }).join('\n')
 }
 const skipsNow = (hunt: Hunt, prep: string): string => {
@@ -856,4 +856,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.151.0'
+export const VERSION = '0.151.1'

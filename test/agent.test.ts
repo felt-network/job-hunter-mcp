@@ -509,6 +509,13 @@ test('notes for a first talk need an answer to "tell me about yourself", and a s
   assert.doesNotMatch((await say('book', { id: m.id, prep: 'What they do:\n- Gates.' })).text, /NO OPENER/)
 })
 
+test('an opener written the Practice way, with its answer under "Say it in half a minute:", counts as naming the job they do now', async () => {
+  const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id
+  hunt.saveResume('Sam Reed\nReno, NV\n\nEXPERIENCE\nKestrel Fabrication\n\nMar 2024 – Present\n\nLead Welder\n• Gates and rails.\n\nOldco\n\n2014 – 2024\nWelder', 'person')
+  const practice = (now: string) => `They will likely ask:\n- "Tell me about yourself." Practice below.\n\nPractice:\nQ: Tell me about yourself.\nSay it in half a minute:\n- "I have welded for ten years.${now}"\nIf they push:\n- Your best gate.\nQ: Why Acme?\n- Yours.`
+  assert.match((await say('book', { job_id: id, title: 'Acme, first call', starts: '2026-03-05T11:00', with_whom: 'Ann, recruiter', said: 'yes', prep: practice('') })).text, /NEVER SAY WHAT THEY DO NOW/)
+  assert.doesNotMatch((await say('book', { id: 1, prep: practice(' Now I lead the welders at Kestrel.') })).text, /NEVER SAY/)
+})
 test('notes that leave out the job at the top of the resume are called out', async () => {
   const { hunt, say } = await anAgent(), id = hunt.saveJob({ company: 'Acme', role: 'Welder' }, 'agent').job.id, opener = 'If they say "tell me about yourself":\n- "I have welded for ten years, at Oldco and Ironside."\nThey will likely ask:\n- How you keep a weld clean.'
   hunt.saveResume('Sam Reed\nReno, NV\n\nEXPERIENCE\nKestrel Fabrication\n\nMar 2024 – Present\n\nLead Welder\n• Gates and rails.\n\nOldco\n\n2014 – 2024\nWelder', 'person')
