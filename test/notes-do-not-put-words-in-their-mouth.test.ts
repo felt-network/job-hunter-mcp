@@ -35,3 +35,11 @@ test('what counts as their words: their own answers and resume, never a box on o
   assert.match(await book({ job_id, prep: `${NOTES}- The office: you told them you're willing to work on site in Utah every day.` }), SAID)
   assert.match(await book({ job_id, prep: `${NOTES}- Your side business: you've said you'd stop outside work once you start, yours to decide.` }), SAID)
 })
+test('their own words quoted in the line back it, and only the clause after "you said" is the claim, not what the note adds after it', async () => {
+  const { job_id, book, answers } = await tools()
+  await answers({ op: 'save', question: 'An in-office job?', answer: 'not too stoked about an in-office job if we can get something remote', from: 'person' })
+  await answers({ op: 'save', question: 'Contract rate?', answer: "i'm willing to accept contract work at whatever i can get it at", from: 'person' })
+  assert.doesNotMatch(await book({ job_id, prep: `${NOTES}- The office: on 12-18 you said "not too stoked about an in-office job if we can get something remote". Decide before the round.` }), SAID)
+  assert.doesNotMatch(await book({ job_id, prep: `${NOTES}- Rate: you said you'd take contract work at whatever you can get, so a low number isn't a reason to end the call.` }), SAID)
+  assert.match(await book({ job_id, prep: `${NOTES}- Rate: you said you'd take a pay cut to work here, so say yes to anything.` }), SAID)
+})
