@@ -128,6 +128,8 @@ export async function dropMoved(hunt: Hunt, get: Fetch): Promise<string[]> {
   return out
 }
 const hostName = (url: string): string => tidy(new URL(url).hostname.split('.').find(x => !/^(www|careers?|jobs?|apply|work)$/i.test(x))!)
+const ABOUT_ONE = /^(?:www\.)?(?:ycombinator\.com\/companies|wellfound\.com\/company|linkedin\.com\/company|builtin\w*\.(?:com|org)\/company)\/([^/?#]+)/i
+const employerIn = (url: string): string | null => { const u = new URL(url), m = ABOUT_ONE.exec(`${u.hostname}${u.pathname}`); return m ? tidy(decodeURIComponent(m[1]!)) : null }
 
 const read = new Map<string, string>()
 export const textRead = (key: string): string | undefined => read.get(key)
@@ -178,7 +180,7 @@ export async function addBoards(hunt: Hunt, names: string[], get: Fetch = fetch,
     const link = /https?:\/\/\S+/i.exec(name)?.[0], exact = boardOf(link ?? name)
     if (link && !exact) {
       if (!URL.canParse(link)) { missing.push(`${name}: that link isn't a web address`); return }
-      const company = name.replace(link, '').replace(/[\s,:|-]+$/, '').trim() || hostName(link)
+      const company = name.replace(link, '').replace(/[\s,:|-]+$/, '').trim() || employerIn(link) || hostName(link)
       const host = siteHost(link), jobs = host && await trySite(hunt, get, host)
       const readable = (ats: Ats | 'site', board: string, n: number | null) => { hunt.db.prepare('delete from pages where company = ? collate nocase or url = ?').run(company, link); put(ats, board, company, n) }
       if (host && jobs) { readable('site', host, jobs); return }

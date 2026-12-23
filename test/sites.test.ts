@@ -71,6 +71,13 @@ test('a site that shuts programs out, or has no readable postings, stays on the 
   assert.deepEqual([boards(hunt).length, pages(hunt).length], [0, 1])
 })
 
+test('a link to a job site\'s page about one employer is filed under that employer, not the job site. 2026-12-22: Castari\'s YC job link went on the person\'s list as "Ycombinator"', async () => {
+  const hunt = hunter(), { get } = site({})
+  const r = await addBoards(hunt, ['https://www.ycombinator.com/companies/castari/jobs/stDvyPq-founding-engineer', 'https://wellfound.com/company/pave-ai/jobs/4601025-founding-engineer', 'https://www.linkedin.com/company/three-pillars-recruiting/jobs/'], get)
+  assert.deepEqual(pages(hunt).map(p => p.company).sort(), ['Castari', 'Pave Ai', 'Three Pillars Recruiting'])
+  assert.equal(r.by_hand.filter(l => /^(Ycombinator|Wellfound|Linkedin),/.test(l)).length, 0)
+})
+
 test('a posting\'s own markup gives its pay, whether it is remote, and whether it has ended', () => {
   const hour = fromPage(markup('Cook', 'Tampa', { baseSalary: { '@type': 'MonetaryAmount', currency: 'USD', value: { minValue: 18, maxValue: 22, unitText: 'HOUR' } } }), `${AT}/job/1`, NOW)!
   assert.deepEqual(hour.pay, { min: 18, max: 22, currency: 'USD', per: 'hour' })
