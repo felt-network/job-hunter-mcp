@@ -25,6 +25,13 @@ test('a job already saved on that board under its other name does not hide the a
   assert.match(JSON.stringify(hunt.check({ company: 'Bolt.new', role: 'Staff Applied AI Engineer', url: BOLT })), /Already applied to StackBlitz/)
 })
 
+test('a name already told apart by its website keeps its own history', () => {
+  const { hunt } = aHunt()
+  sent(hunt, 'Braintrust', 'Full Stack Engineer')
+  const url = 'https://jobs.ashbyhq.com/Braintrust/11111111-2222-3333-4444-555555555555'
+  assert.equal(hunt.knownAs('Braintrust (braintrust.dev)', url), 'Braintrust (braintrust.dev)')
+})
+
 test('a board whose name matches nothing they applied to changes nothing', () => {
   const { hunt } = aHunt()
   sent(hunt, 'StackBlitz', 'Staff Applied AI Engineer')

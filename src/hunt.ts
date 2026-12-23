@@ -511,7 +511,7 @@ export class Hunt {
     const p = url ? postingOf(url) : null, known = p && at.get(`${p.ats}/${p.board.toLowerCase()}`)
     const b = companyKey(company), a = known ? companyKey(known) : null
     const name = known && a && (a.startsWith(b) || b.startsWith(a)) ? known : company
-    if (!p || this.one('select 1 x from jobs where company_key = ? and applied_at is not null', companyKey(name))) return name
+    if (!p || companyKey(name).includes('@') || this.one('select 1 x from jobs where company_key = ? and applied_at is not null', companyKey(name))) return name
     const named = this.one<{ company: string }>('select company from jobs where company_key = ? and applied_at is not null order by applied_at desc', companyKey(p.board))
     return named?.company ?? name
   }
