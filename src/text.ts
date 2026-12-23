@@ -320,6 +320,17 @@ export function jobLimitIn(text: string): { days: number, line: string } | null 
   return null
 }
 
+const GAP = /\b(?:rather than|without|instead of)\s+(?:a|an|the)\s+[\w ]{0,24}?\btitle\b|\bnever\s+held\b|\b(?:is|are|was|were)\s+not\s+on\s+my\s+(?:resume|record|cv)\b|\b(?:isn't|aren't|wasn't)\s+on\s+my\s+(?:resume|record|cv)\b|\bwould\s+be\s+new\s+to\s+me\b|\bI\s+(?:have\s+not|haven't|have\s+never|haven't\s+ever|don't\s+have|lack)\b/i
+const DASH = /\u2014|\s--\s/
+
+export function tells(words: string): string[] {
+  const out: string[] = []
+  const gap = GAP.exec(words)
+  if (gap) out.push(`"${gap[0]}" names something they lack, which nobody asked. Say what they have and why it fits; a straight question gets a straight answer later`)
+  if (DASH.test(words)) out.push('A long dash: AI writing is full of them and people seldom type one. Use a comma, a colon or a full stop')
+  return out
+}
+
 export const calendlyIn = (text: string): string | null => /https?:\/\/(?:www\.)?calendly\.com\/[\w.-]+\/[\w-]+/i.exec(text)?.[0] ?? null
 
 export type AiRule = { line: string, stops: boolean, agents: boolean }
