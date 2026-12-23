@@ -509,9 +509,11 @@ export class Hunt {
   }
   knownAs(company: string, url: string | null | undefined, at = this.boardNames()): string {
     const p = url ? postingOf(url) : null, known = p && at.get(`${p.ats}/${p.board.toLowerCase()}`)
-    if (!known) return company
-    const a = companyKey(known), b = companyKey(company)
-    return a.startsWith(b) || b.startsWith(a) ? known : company
+    const b = companyKey(company)
+    if (known) { const a = companyKey(known); if (a.startsWith(b) || b.startsWith(a)) return known }
+    if (!p || this.one('select 1 x from jobs where company_key = ? and applied_at is not null', b)) return company
+    const named = this.one<{ company: string }>('select company from jobs where company_key = ? and applied_at is not null order by applied_at desc', companyKey(p.board))
+    return named?.company ?? company
   }
   triesAt(): Map<string, number> {
     const since = new Date(this.clock().getTime() - this.rules().company_days * 86_400_000).toISOString()
