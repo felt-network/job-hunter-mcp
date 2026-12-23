@@ -142,9 +142,15 @@ test('a required yes or no question that names a tool their resume lacks is not 
   const of = async (title: string) => { const { hunt, say } = await anAgent(form([yesNo(title)])); hunt.saveResume('Languages: TypeScript, Python. Cloud: AWS. DevOps: Docker, CI/CD.', 'you'); return (await say('check_before_applying', { company: 'Acme', url: ASHBY })).text }
   const lacking = await of('DevOps: Strong proficiency in AWS, Docker, Kubernetes, Linux and CI/CD pipelines (Azure DevOps preferred).')
   assert.match(lacking, /^ASK/)
-  assert.match(lacking, /YES CLAIMS WHAT THEIR RESUME DOESN'T SHOW[^\n]*" names Kubernetes\./)
-  assert.doesNotMatch(lacking, /" names [^.]*\b(AWS|Docker)\b/)
+  assert.match(lacking, /THEIR RESUME DOESN'T SHOW THIS[^\n]*" names Kubernetes, and nothing saved from them mentions it\. That isn't a No/)
+  assert.doesNotMatch(lacking, /true answer is No/)
+  assert.doesNotMatch(lacking, /" names [^,]*\b(AWS|Docker)\b/)
   assert.doesNotMatch(await of('Hands-on experience with AWS and Docker in production.'), /DOESN'T SHOW/)
+  const similar = await of('Experience with Kubernetes or similar container orchestration?')
+  assert.match(similar, /^ASK[\s\S]*DOESN'T SHOW THIS[\s\S]*something similar/)
+  const learn = await of('Are you willing to learn Kubernetes?')
+  assert.match(learn, /^GO/)
+  assert.doesNotMatch(learn, /DOESN'T SHOW/)
 })
 test('a posting that is gone is a stop, and one whose site won\'t answer is not called gone', async () => {
   assert.match((await (await anAgent({ 'non-user-graphql': { data: { jobPosting: null } } })).say('check_before_applying', { company: 'Acme', url: ASHBY })).text, /^STOP[\s\S]*closed/)

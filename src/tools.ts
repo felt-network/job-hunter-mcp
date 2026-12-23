@@ -51,6 +51,8 @@ const ALREADY_PICKED = 'BEFORE YOU SEND, READ WHAT EVERY BOX ALREADY SAYS. Some 
 const postingText = (hunt: Hunt, id: number, t: string): string => (isOffPage(hunt, id) ? `THIS TEXT WAS READ OFF AN ORDINARY WEB PAGE. It should be about this job or the company, and end on this job, not a footer or another job. If not, open the page or leave it out of the notes. Saving the posting's own words, copied whole, as description settles it.\n${theirs(t)}` : theirs(t))
 const WORKED_OUT = 60, FEW_SITES = 10, LOOKED_UP = 12
 const ONE_LINE = new Set(['string', 'text'])
+const WILLING = /\b(willing|open|eager|able) to (learn|pick up)\b/i
+const SIMILAR = /\b(or (similar|equivalent|comparable|other)|such as|e\.g\.)/i
 const SCANNING = new WeakMap<Hunt, number>()
 const OPENER = /\babout yourself\b|\b(tell|told) \w+ (a (bit|little) |more |something )?about you\b|\byour background\b|\bintroduce yourself\b|\bwho are you\b|\bwalk (me|them|us) through (your|my)\b/i
 const openerIn = (prep: string): string => {
@@ -400,10 +402,10 @@ export function hunterServer(c: Context): McpServer {
           if (sibling) for (const q of asked) if (q.required && !q.file && !q.choices.length && q.answer === null && !q.hint) q.hint = { theirs: true, sibling: true, say: 'ASK THEM, or give it to them. This answer is theirs to write in their own words, because of the rule about AI quoted below. Give it to them with save_jobs hand_over and theirs true, notes only, or ask_person. Don\'t draft it for them to paste' }
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
           const need = unanswered(asked), held = asked.filter(q => q.required && q.hint?.waiting !== undefined)
-          const resumeText = hunt.resume()?.text, claims = resumeText === undefined ? [] : asked.filter(q => q.required && q.choices.some(c => /^yes\b/i.test(c)) && q.choices.some(c => /^no\b/i.test(c))).map(q => ({ q, lacks: namedNotHeld(resumeText, q.question) })).filter(x => x.lacks.length)
+          const resumeText = hunt.resume()?.text, claims = resumeText === undefined ? [] : asked.filter(q => q.required && !WILLING.test(q.question) && q.choices.some(c => /^yes\b/i.test(c)) && q.choices.some(c => /^no\b/i.test(c))).map(q => ({ q, lacks: namedNotHeld(resumeText, q.question) })).filter(x => x.lacks.length)
           if (claims.length) {
             if (verdict === 'go') verdict = 'ask'
-            r.reasons.push(`A YES CLAIMS WHAT THEIR RESUME DOESN'T SHOW. ${claims.map(x => `"${clip(x.q.question, 200)}" names ${x.lacks.join(', ')}`).join('; ')}. Pick Yes only if they've told you they have it, and then it belongs on their resume. Otherwise the true answer is No: weigh whether to send at all, or ask them. Never tick Yes to get past it.`)
+            r.reasons.push(`THEIR RESUME DOESN'T SHOW THIS. ${claims.map(x => `"${clip(x.q.question, 200)}" names ${x.lacks.join(', ')}, and nothing saved from them mentions it.${SIMILAR.test(x.q.question) ? ' It accepts something similar, so a tool they do have may make Yes true: name it when you ask, and let them decide.' : ''}`).join(' ')} That isn't a No: a resume leaves things out. Tick Yes only if their own words name it, and quote those words in your notes. Otherwise ask them before this form goes. Never tick Yes or No to get past it. If they say yes, tell them it's missing from their resume, and let them decide whether to add it.`)
           }
           const where = asked.filter(q => q.required && asksWhere(q.question) && !(q.answer !== null && q.sure)), quoted = where.map(q => `"${clip(q.question, 260)}"`).join(' ')
           if (where.length) {
