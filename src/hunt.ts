@@ -867,9 +867,10 @@ export class Hunt {
     const job = this.job(t.job_id)
     if (t.what.trim() === '') throw new Refusal('Say what they want done.')
     if (!isOpen(job.stage)) throw new Refusal(`${job.company} is marked ${job.stage}, so nothing is owed there.`)
-    const due = t.due ? (DAY_ONLY.test(t.due.trim()) ? new Date(parseWhen(addDays(t.due.trim(), 1), this.rules().time_zone).getTime() - 60_000) : parseWhen(t.due, this.rules().time_zone)).toISOString() : null
+    const clear = t.due?.trim().toLowerCase() === 'none'
+    const due = t.due && !clear ? (DAY_ONLY.test(t.due.trim()) ? new Date(parseWhen(addDays(t.due.trim(), 1), this.rules().time_zone).getTime() - 60_000) : parseWhen(t.due, this.rules().time_zone)).toISOString() : null
     const old = this.openTasks().find(x => x.job_id === t.job_id && likeness(x.what, t.what) >= 0.8)
-    if (old) { this.run('update tasks set what = ?, due = coalesce(?, due), minutes = coalesce(?, minutes), link = coalesce(?, link) where id = ?', t.what.trim(), due, t.minutes ?? null, t.link ?? null, old.id); return this.task(old.id) }
+    if (old) { this.run(`update tasks set what = ?, due = ${clear ? '?' : 'coalesce(?, due)'}, minutes = coalesce(?, minutes), link = coalesce(?, link) where id = ?`, t.what.trim(), due, t.minutes ?? null, t.link ?? null, old.id); return this.task(old.id) }
     return this.task(this.run('insert into tasks (job_id, what, due, minutes, link, made_at) values (?,?,?,?,?,?)', t.job_id, t.what.trim(), due, t.minutes ?? null, t.link ?? null, this.stamp()))
   }
   private task(id: number): Task {
