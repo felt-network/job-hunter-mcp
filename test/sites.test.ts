@@ -149,6 +149,12 @@ test('from a company\'s home page, the way to its jobs is found, whoever runs th
   assert.deepEqual([pages(no.hunt).map(p => p.url), no.get.asked.includes(home)], [[home], false], 'a site that says no is not opened')
 })
 
+test('a closed posting\'s footer link to the job site\'s privacy policy is not the way to their jobs. 2026-12-22: a dead Paylocity link filed paylocity.com/privacy as the careers page', async () => {
+  const dead = 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/3888021', a = (url: string, says: string) => `<a href="${url}">${says}</a>`
+  const hunt = hunter(), r = await addBoards(hunt, [`Hawkes Learning ${dead}`], site({ [dead]: `<p>Job Not Found. We're sorry, that job does not exist or is not currently active.</p>${a('https://www.paylocity.com/privacy/', 'Privacy Policy')}${a('https://www.paylocity.com/sms-terms/', 'SMS Terms and Conditions')}` }).get)
+  assert.ok(!pages(hunt).some(p => /privacy|terms/.test(p.url)), pages(hunt).map(p => p.url).join())
+  assert.ok(!r.by_hand.some(l => /privacy|terms/.test(l)), r.by_hand.join())
+})
 test('an address that now belongs to somebody else is left out, and a company that moved house is not', async () => {
   const moved = (to: string, html: string) => (async (u: string | URL | Request) => { const r = new Response(String(u).startsWith('https://www.relaxdental.com/') && !String(u).includes('robots') ? html : '', { status: String(u).includes('robots') || !String(u).includes('relaxdental') ? 404 : 200 }); Object.defineProperty(r, 'url', { value: to }); return r }) as typeof fetch
   const hunt = hunter(), name = 'Relax Dental https://www.relaxdental.com/'

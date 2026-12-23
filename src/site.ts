@@ -182,6 +182,7 @@ export async function boardsNamedOn(get: Fetch, url: string): Promise<string[]> 
 const CAREERS = /\b(careers?|jobs?|employment|join (us|our team)|work (with|for|at) (us|\w+)|we('|’)?re hiring)\b/i, CAREERS_PATH = /\/(careers?|jobs?|employment|join-us|work-(with|for|at)-us)\b/i, CAREERS_HOST = /^(careers?|jobs?|hr)\d?\./i
 const OPENINGS = /\b(open(ings| positions| roles)|current (openings|jobs|opportunities)|(view|see|search|browse|find|all) .{0,20}(jobs|openings|positions|opportunities)|job (search|openings|listings|board)|apply)\b/i
 const NOT_FOR_THEM = /internal|alumni|student|subscribe|log-?in|sign-?(in|up)|exploration|volunteer|retiree/i, PLAINLY = /^(our )?(careers?|jobs?|employment|join (us|our team)|work (with|for|at) us|job openings|current openings|careers? (at|with) .{2,40})$/i
+const LEGAL = /\b(privacy|terms|cookies?|legal|sms)\b/i
 const VENDOR = /(^|\.)(ultipro|ukg|icims|paylocity|paycomonline|adp|governmentjobs|schooljobs|peopleadmin|myworkdayjobs|applicantpro|isolvedhire|bamboohr|taleo|oraclecloud|successfactors|jobvite|smartrecruiters|eightfold|dayforcehcm|appone|hrmdirect|applitrack|avature|paycor|recruitingbypaycor|csod|silkroad|hirebridge|clearcompany|jazzhr|applytojob|breezy|recruitee|teamtailor|rippling)\.(com|net|eu|ai|hr|io)$/i
 type Anchor = { url: string, says: string }
 const anchors = (html: string, at: string): Anchor[] => [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)]
@@ -196,7 +197,7 @@ export async function movedTo(get: Fetch, link: string, company: string): Promis
 export async function frontDoor(get: Fetch, link: string, company: string): Promise<Door> {
   const open = async (url: string) => { const host = siteHost(url); if (!host || !(await robotsOf(get, host)).may(url)) return null; const r = await words(get, url); return r.text ? r : null }
   const door: Door = { board: null, hosts: [], page: null, stranger: null }, hostOf = (u: string) => new URL(u).hostname
-  const jobsAt = (list: Anchor[], home: string) => list.filter(a => hostOf(a.url) !== home && (VENDOR.test(hostOf(a.url)) || CAREERS_HOST.test(hostOf(a.url))))
+  const jobsAt = (list: Anchor[], home: string) => list.filter(a => hostOf(a.url) !== home && !LEGAL.test(`${a.says} ${new URL(a.url).pathname}`) && (VENDOR.test(hostOf(a.url)) || CAREERS_HOST.test(hostOf(a.url))))
   const look = (list: Anchor[], home: string): boolean => {
     for (const a of list) { const b = boardOf(a.url); if (b) { door.board = b; door.page = a.url; return true } }
     const jobs = jobsAt(list, home), best = jobs.find(a => OPENINGS.test(a.says)) ?? jobs[0]
