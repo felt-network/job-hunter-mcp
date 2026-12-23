@@ -143,3 +143,9 @@ export const lower = (day: string): string => day.replace(/^(To|Yes)/, m => m.to
 const asked = (hash: string): number[] => [...new Set((new URLSearchParams(hash.split('?')[1] ?? '').get('ask') ?? '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0))]
 /** The questions a link asks for, or null when this is the whole of Today. Drafted replies stay on Today, where their own card is. */
 export const sentTo = (s: State, hash: string): number[] | null => { const ids = asked(hash).filter(id => s.asks.find(a => a.id === id)?.kind !== 'reply'); return ids.length ? ids : null }
+
+export function showing(ids: number[], done: number[], most: number): { shown: number[], waiting: number } {
+  let open = 0
+  const shown = ids.filter(id => done.includes(id) || open++ < most)
+  return { shown, waiting: ids.length - shown.length }
+}

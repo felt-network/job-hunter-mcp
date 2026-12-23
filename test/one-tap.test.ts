@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { oneTap } from '../src/text.ts'
-import { atStake, sentTo, worth } from '../web/lib.ts'
+import { atStake, sentTo, showing, worth } from '../web/lib.ts'
 import { callerOf } from './caller.ts'
 import { aHunt } from './helpers.ts'
 
@@ -55,4 +55,10 @@ test('a question worded differently from one already open is shown beside it, so
   assert.doesNotMatch(told, /pronouns/)
   assert.match(told, /drop: 3, then ask #1 again, copying its question exactly[\s\S]*differ in what they ask, even slightly, keep both/)
   assert.doesNotMatch(await say({ question: 'Are you a pilot?', why: 'The form asks.', choices: ['No', 'Yes'] }), /ALREADY OPEN/)
+})
+test('a link to seven questions shows five, and each one answered lets the next one in', () => {
+  const seven = [75, 43, 46, 67, 69, 71, 72]
+  assert.deepEqual(showing(seven, [], 5), { shown: [75, 43, 46, 67, 69], waiting: 2 })
+  assert.deepEqual(showing(seven, [43], 5), { shown: [75, 43, 46, 67, 69, 71], waiting: 1 }, 'the answered one stays in place with its undo')
+  assert.deepEqual(showing(seven, [75, 43, 46, 67, 69], 5), { shown: seven, waiting: 0 })
 })
