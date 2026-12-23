@@ -113,6 +113,14 @@ export function likeness(a: string, b: string): number {
   return (2 * both) / (x.size + y.size)
 }
 
+const ASKING = new Set(['can', 'could', 'should', 'would', 'when', 'where', 'how', 'who', 'why', 'they', 'them', 'their', 'there', 'one', 'use', 'put', 'pick', 'say', 'form', 'ask', 'agent', 'job', 'compani', 'some', 'all', 'about', 'want', 'need', 'not', 'no', 'yes', 'so', 'than', 'then', 'into', 'out', 'up', 'get', 'go', 'like', 'just', 'also', 'too', 'only', 'more', 'most', 'other', 'these', 'those', 'whose', 'here', 'now', 'it', 'its', 'asks', 'asked', 'ai', 'help', 'may', 'own', 'two', 'three', 'ever', 'been', 'has', 'had', 'sentenc', 'word', 'line', 'built', 'start', 'writ', 'answer', 'question', 'each', 'every', 'many', 'much', 'won', 'don', 's', 't', 'll', 're', 've'])
+export const meant = (s: string): Set<string> => new Set(words(s).map(w => w.replace(/e$/, '')).filter(w => !ASKING.has(w) && !ASKING.has(w + 'e')))
+
+export function sameAsk(a: string, b: string): boolean {
+  const x = meant(a), y = meant(b), both = [...x].filter(w => y.has(w)).length
+  return both >= 3 && both / Math.min(x.size, y.size) >= 0.3
+}
+
 export type Ats = 'ashby' | 'greenhouse' | 'lever' | 'workable'
 export type Posting = { ats: Ats, board: string, id: string }
 

@@ -46,3 +46,13 @@ test('a link can open just the questions it names', () => {
   const ask = (id: number, kind = 'question') => ({ id, kind }), s = { asks: [ask(3), ask(5), ask(8, 'reply')] } as unknown as Parameters<typeof sentTo>[0]
   assert.deepEqual([sentTo(s, '#/?ask=5,3'), sentTo(s, '#/?ask=5,5, 99'), sentTo(s, '#/?ask=8'), sentTo(s, '#/?ask='), sentTo(s, '#/'), sentTo(s, '#/?task=3'), sentTo(s, '#/?ask=x,-1,2.5')], [[5, 3], [5, 99], null, null, null, null, null])
 })
+test('a question worded differently from one already open is shown beside it, so it is not asked twice', async () => {
+  const { hunt } = aHunt(), say = await callerOf(hunt, 'ask_person')
+  await say({ question: 'Can I use jobs@smiller.dev for companies whose forms refuse your felt.network address?', why: 'Two forms refuse it.', choices: ['Yes', 'No'] })
+  await say({ question: 'What should your agent pick when a form asks for your pronouns?', why: 'A form asks.' })
+  const told = await say({ question: 'Which email should forms use when they refuse your felt.network address?', why: 'Cigna refuses it.' })
+  assert.match(told, /ALREADY OPEN AND CLOSE[\s\S]*#1 "Can I use jobs@smiller\.dev/)
+  assert.doesNotMatch(told, /pronouns/)
+  assert.match(told, /drop: 3, then ask #1 again, copying its question exactly[\s\S]*differ in what they ask, even slightly, keep both/)
+  assert.doesNotMatch(await say({ question: 'Are you a pilot?', why: 'The form asks.', choices: ['No', 'Yes'] }), /ALREADY OPEN/)
+})
