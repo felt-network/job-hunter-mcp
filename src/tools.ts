@@ -61,7 +61,7 @@ const skipsNow = (hunt: Hunt, prep: string): string => {
   const now = jobNow(hunt.resume()?.text ?? '')
   return !now || !OPENER.test(prep) || now.names.some(n => openerIn(prep).includes(n)) ? '' : now.said
 }
-const HOW_TO_PRACTICE = 'Add a line that only says Practice: before More:, and under it three to six questions with answers they could say, the way prep describes. For a first call with a recruiter: pay (what they ask for, never the least they\'d take), days in an office, when they can start, why they left their last job, and anything the posting requires that their resume and saved answers don\'t show. For anyone testing a skill: the work itself. Where only they know the answer and nothing saved says it, write "Yours" and what to think about. Use ask_person only for a fact the call will need, like how many office days they\'d take, and ask all of those at once.'
+const HOW_TO_PRACTICE = 'Add a line that only says Practice: before More:, and under it three to six questions, each on its own line starting "Q: " with the answer below it, the way prep describes. A numbered question is not read as one. For a first call with a recruiter: pay (what they ask for, never the least they\'d take), days in an office, when they can start, why they left their last job, and anything the posting requires that their resume and saved answers don\'t show. For anyone testing a skill: the work itself. Where only they know the answer and nothing saved says it, write "Yours" and what to think about. Use ask_person only for a fact the call will need, like how many office days they\'d take, and ask all of those at once.'
 const nothingToSay = (prep: string): string => (canPractice(prep) ? '' : `\nTHEY CAN READ THESE NOTES, BUT THERE IS NOTHING IN THEM TO SAY OUT LOUD. ${HOW_TO_PRACTICE} Then save the notes again.`)
 const firstTalk = (hunt: Hunt, jobId: number | null, withWhom: string | null): boolean => jobId !== null && !withWhom?.startsWith('nobody live') && !hunt.jobEvents(jobId).some(e => e.kind === 'interviewed')
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
@@ -858,4 +858,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.153.3'
+export const VERSION = '0.153.4'

@@ -47,3 +47,10 @@ test('a recorded interview is named in today, and a form to fill in is not', asy
   assert.match(await book({ task: talk, prep: NOTES }), NOTHING); assert.doesNotMatch(await book({ task: form, prep: 'Bring last year\'s.' }), NOTHING)
   assert.match(await today(), /SAY OUT LOUD[^]*Record the video interview for Acme/); assert.doesNotMatch(await today(), /- task #\d+, Fill in the tax form/)
 })
+test('the note that asks for practice says how a question is written, so notes with numbered questions are not refused twice. 2026-12-22: the Neighbor notes were', async () => {
+  const { hunt } = aHunt(), { book } = await tools(hunt), job_id = hunt.saveJob({ company: 'Acme', role: 'Mapper' }, 'agent').job.id
+  const numbered = `${NOTES}\nPractice:\n1. What pay are you after?\n   The top of their range.`
+  const said = await book({ job_id, title: 'Acme, intro call', starts: '2026-03-05T15:00', kind: 'call', with_whom: 'Ana, recruiter', link: 'They call', said: 'yes', prep: numbered })
+  assert.match(said, NOTHING); assert.match(said, /starting "Q: "/)
+  assert.doesNotMatch(await book({ id: 1, prep: CARDS }), NOTHING)
+})
