@@ -603,18 +603,19 @@ export function hunterServer(c: Context): McpServer {
   })
 
 const SAID_THEY = /(?<!\b(?:near|to|for|with|from|at|by|than) )\b(?:you(?:'ve| have)? (?:said|told (?:us|them|me|crane))|what you've said|you said before)\b/i, NOT_SAID = /\b(?:nothing|not what) you(?:'ve| have)? (?:said|told (?:us|them|me))\b|\byours to decide\b/gi, PROMISE = /\bI(?:'d| would|'ll| will) stop\b|\bI can start\b|\bif I join\b|\bstops? being\b|\bevery day\b|\bon[- ]site\b|\bin (?:the )?office\b|\brelocat\w*|\bfull[- ]time\b/i
-const unkept = (prep: string): string => {
+const unkept = (prep: string, jobId: number | null): string => {
     const told: string[] = [], known = [hunt.resume()?.text ?? '', ...hunt.answers().map(a => `${a.question} ${a.answer}`)]
     let inStories = false
     for (const l of prep.split('\n').map(x => x.trim()).filter(Boolean)) { if (/^[^.?!]{2,80}:$/.test(l)) inStories = /\bstor(y|ies)\b/i.test(l); else if (inStories && !/\byours to\b/i.test(l)) told.push(l.replace(/^[-*•]\s+/, '')) }
     const lost = told.filter(l => !known.some(k => partOf(k, l)))
     const theirs = [hunt.resume()?.text ?? '', ...hunt.answers().filter(x => x.said_by === 'you').map(x => x.answer)]
     const claimOf = (l: string): string => { const m = SAID_THEY.exec(l); return (m ? l.slice(m.index + m[0].length).split(/[,.;:!?](?:\s|$)/)[0]! : l).replace(/\([^)]*\)/g, ' ') }
-    const backed = (l: string): boolean => theirs.some(k => partOf(k, claimOf(l)))
+    const onForm = jobId === null ? [] : toldOf(hunt.job(jobId)).map(t => `${t.question} ${t.answer}`)
+    const backed = (l: string, told = false): boolean => [...theirs, ...(told ? onForm : [])].some(k => partOf(k, claimOf(l)))
     const silenced = (l: string): boolean => NOT_SAID.test(l) && !SAID_THEY.test(l.replace(NOT_SAID, ' '))
     const unsaid = prep.split('\n').map(x => x.trim().replace(/^[-*•]\s+/, '')).filter(l => {
       const bare = l.replace(/"[^"]*"/g, ' ')
-      if (SAID_THEY.test(bare)) return !silenced(bare) && !backed(l.replace(/"/g, ''))
+      if (SAID_THEY.test(bare)) return !silenced(bare) && !backed(l.replace(/"/g, ''), /\btold (?:them|us)\b|\bon (?:the|their) form\b/i.test(bare))
       return [...l.matchAll(/"([^"]+)"/g)].some(q => PROMISE.test(q[1]!) && !backed(q[1]!))
     })
     const mouth = unsaid.length ? `\nTHESE SAY THE PERSON SAID SOMETHING, AND NOTHING SAVED FROM THEM SAYS IT:\n${list(unsaid, '')}\nOn a call they would be saying it as their own. If they said it, save their exact words with when they said them. If you can't point to where they said it, write it as theirs to decide. Never save words for them that they haven't said.` : ''
@@ -692,7 +693,7 @@ const unkept = (prep: string): string => {
     if (a.task !== undefined) {
       const t = hunt.openTasks().find(x => x.id === a.task)
       if (!t) throw new Refusal(`There is no open task #${a.task}.`, 'today lists them.')
-      if (a.prep !== undefined) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".${isRecorded(t.what) ? `${coldLine(t.job_id, null, a.prep)}${nothingToSay(a.prep)}` : ''}${unkept(a.prep)}` }
+      if (a.prep !== undefined) { hunt.noteTask(t.id, a.prep, who); return `Saved. The notes are on their card for "${t.what}".${isRecorded(t.what) ? `${coldLine(t.job_id, null, a.prep)}${nothingToSay(a.prep)}` : ''}${unkept(a.prep, t.job_id)}` }
       return notesFrom({ id: -1, job_id: t.job_id, prep: t.notes, own: t.own, with_whom: 'nobody live, as far as is known', recorded: isRecorded(t.what), line: `task #${t.id}, "${t.what}" for ${t.job.company}${t.due ? `, due ${sayWhen(t.due, zone())}` : ''},`, save: `task ${t.id}` })
     }
     if (a.id === undefined && a.job_id !== undefined && !a.title && !a.starts) {
@@ -702,7 +703,7 @@ const unkept = (prep: string): string => {
         hunt.noteJob(j.id, a.prep, who)
         const callMayCome = ['talking', 'interviewing', 'offer'].includes(j.stage) || hunt.holds().some(h => h.job_id === j.id)
         const unheard = ['saved', 'applied'].includes(j.stage) ? ` No person at ${j.company} has written back yet, and an automatic "we got it" email doesn't count, so this is enough for now. When a person writes, log it as a reply, and save the notes again.` : ''
-        return `Saved with the job. The person can read them now, and the notes go on the meeting by themselves when you book one.${callMayCome ? `${coldLine(j.id, null, a.prep)}${nothingToSay(a.prep)}` : unheard}${unkept(a.prep)}`
+        return `Saved with the job. The person can read them now, and the notes go on the meeting by themselves when you book one.${callMayCome ? `${coldLine(j.id, null, a.prep)}${nothingToSay(a.prep)}` : unheard}${unkept(a.prep, j.id)}`
       }
       return notesFrom({ id: -1, job_id: j.id, prep: j.notes, own: j.own, with_whom: hunt.holds().find(h => h.job_id === j.id)?.person ?? null, line: `#${j.id} ${j.company}, ${j.role}, BEFORE ANYTHING IS BOOKED,`, save: `job_id ${j.id}` })
     }
@@ -726,7 +727,7 @@ const unkept = (prep: string): string => {
     if (Object.keys(change).length === 0 && !said) return notesFrom(talk(hunt.meeting(id)))
     if (change.starts || change.minutes) yes(said)
     const m = hunt.changeMeeting(id, { ...change, ...(said ? { anyway: said } : {}), who })
-    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${trip(m)}${change.prep ? `${unasked(m.title, change.prep)}${coldLine(m.job_id, m.with_whom, change.prep)}${spoken(m, change.prep)}${unkept(change.prep)}` : ''}`
+    return `Changed. ${meetingLine(m, zone())}\n${await pushed(m)}${trip(m)}${change.prep ? `${unasked(m.title, change.prep)}${coldLine(m.job_id, m.with_whom, change.prep)}${spoken(m, change.prep)}${unkept(change.prep, m.job_id)}` : ''}`
   })
 
   tool('calendar', 'Calendar link', 'The link to the person\'s own calendar. op status: what is connected. op sync: read and write it now. The rest are for when you keep it in step with your own calendar tool: op use_mine turns that on, op todo lists the events to create, change or delete, op done reports an event you made, op busy tells me what else is on their calendar so free times are right.', {

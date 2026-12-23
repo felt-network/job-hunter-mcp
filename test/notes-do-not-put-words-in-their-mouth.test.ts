@@ -28,8 +28,8 @@ test('a line they would say out loud that promises something needs their words b
   assert.doesNotMatch(await book({ job_id, prep: `${NOTES}Q: Would you keep working on your side business?\n- "My partner and I started it, and I lead the engineering."` }), SAID)
 })
 test('what counts as their words: their own answers and resume, never a box on one form, an agent\'s draft, or a skip phrase tacked on', async () => {
-  const { job_id, book, answers, save_jobs } = await tools()
-  await save_jobs({ jobs: [{ id: job_id, form: [{ question: 'Are you able and willing to commute or relocate to Utah for this position?', answer: 'Yes' }] }] })
+  const { hunt, job_id, book, answers } = await tools()
+  hunt.log({ job_id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }); hunt.toldThem(job_id, [{ question: 'Are you able and willing to commute or relocate to Utah for this position?', answer: 'Yes' }])
   assert.match(await book({ job_id, prep: `${NOTES}- The office: you told them you're willing to work on site in Utah every day.` }), SAID)
   await answers({ op: 'save', question: 'How many days in an office?', answer: 'I would work on site in Utah every day.', from: 'approved_draft' })
   assert.match(await book({ job_id, prep: `${NOTES}- The office: you told them you're willing to work on site in Utah every day.` }), SAID)
@@ -42,4 +42,10 @@ test('their own words quoted in the line back it, and only the clause after "you
   assert.doesNotMatch(await book({ job_id, prep: `${NOTES}- The office: on 12-18 you said "not too stoked about an in-office job if we can get something remote". Decide before the round.` }), SAID)
   assert.doesNotMatch(await book({ job_id, prep: `${NOTES}- Rate: you said you'd take contract work at whatever you can get, so a low number isn't a reason to end the call.` }), SAID)
   assert.match(await book({ job_id, prep: `${NOTES}- Rate: you said you'd take a pay cut to work here, so say yes to anything.` }), SAID)
+})
+test('a line saying what a form said is backed by that job\'s own form, question and answer together, so a small yes never backs a bigger claim', async () => {
+  const { hunt, job_id, book } = await tools()
+  hunt.log({ job_id, kind: 'applied', text: 'Thank you for applying.', who: 'agent' }); hunt.toldThem(job_id, [{ question: 'Are you able and willing to commute or relocate to Utah for this position?', answer: 'Yes' }])
+  assert.doesNotMatch(await book({ job_id, prep: `${NOTES}- On their form you told them you're willing to commute or relocate to Utah.` }), SAID)
+  assert.match(await book({ job_id, prep: `${NOTES}- On their form you told them you'd work on site in Lehi every day.` }), SAID)
 })
