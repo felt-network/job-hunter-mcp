@@ -207,7 +207,7 @@ function onePay(words: string): Pay | null {
   return null
 }
 
-const AI = String.raw`(?:AI|A\.I\.|LLMs?|ChatGPT|Claude|Copilot|GPT|generative AI|artificial intelligence|language models?)`
+const AI = String.raw`(?:AI|A\.I\.|LLMs?|ChatGPT|Claude|Copilot|GPT|generative AI|artificial intelligence|(?:large )?language models?)`
 const any = (...parts: string[]) => new RegExp(parts.join('|'), 'i')
 const THEIR_AI = any(
   String.raw`\b(?:don.?t|do not|does not|doesn.?t|will not|won.?t|must not|may not|please avoid|avoid|refrain from|not to|never|no) (?:the )?(?:use|using|usage|help|assistance|aid|rely|relying|permit|allow|accept)\b[^.]{0,30}\b${AI}\b`,
@@ -216,6 +216,8 @@ const THEIR_AI = any(
   String.raw`\b(?:undisclosed|unapproved|unauthori[sz]ed) use of ${AI}\b`,
   String.raw`\b${AI}[- ](?:generated|written|assisted)\b[^.]{0,30}\b(?:applications?|cover letters?|r[eé]sum[eé]s?|answers?|responses?|submissions?)\b[^.]{0,50}\b(?:not|reject\w*|disqualif\w*|discard\w*|discourag\w*|ignored|tell|spot)\b`,
   String.raw`\b${AI}\b.{0,30}\bas your own\b`,
+  String.raw`\b(?:applications?|cover letters?|r[eé]sum[eé]s?|answers?|responses?|submissions?|essays?)\b[^.]{0,20}\b(?:written|generated|created|produced|drafted) (?:by|with|using) (?:an? )?${AI}\b[^.]{0,60}\b(?:not|reject\w*|disqualif\w*|discard\w*|ignored)\b`,
+  String.raw`\b(?:did|have|do) you (?:use|used)\b[^?]{0,30}\b${AI}\b[^?]{0,40}\b(?:write|draft|prepare|complete|fill)\w*\b[^?]{0,30}\b(?:application|answers?|responses?|cover letter|r[eé]sum[eé]|essay)`,
   String.raw`\b(?:not|never|don.?t|do not)\b(?:\s+\w+){0,2}\s+(?:submit|send|use|include|provide)\b[^.]{0,20}\b${AI}[- ](?:generated|written|created|produced)\b`,
   String.raw`\b(?:policy|policies|guidance|guidelines?|guide|rules|principles)\b.{0,80}\b${AI}\b.{0,60}\b(?:(?<!AI |LLM )application|interview|candida|hiring)`,
   String.raw`\bcandidates?.{0,3} (?:use of )?${AI}\b.{0,20}\b(?:guide|guidelines|guidance|policy|usage|use)\b`,
