@@ -18,6 +18,9 @@ export function rarestOnResume(resume: string, texts: string[], most = 6): strin
     .filter(x => x.n > 0).sort((a, b) => a.n - b.n || a.name.localeCompare(b.name)).slice(0, most).map(x => x.name)
 }
 
+export const namedNotHeld = (resume: string, line: string): string[] =>
+  THINGS.filter(([, at, mine]) => at.test(line) && !(mine ?? at).test(resume)).map(([name]) => name)
+
 export function notOnResume(resume: string, posting: string): string[] {
   const out = new Set<string>()
   for (const line of asksFor(posting)) {

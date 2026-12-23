@@ -11,7 +11,7 @@ import { nextResume, proposeResume, turnedDown } from './resume.ts'
 import { changed, inTime, isOffPage, isWaiting, keepTexts, LOOK_PATIENCE, lookAgain, markOffPage, sayChanged, stillFits, tookOff } from './waiting.ts'
 import { behind, broughtUpToDate, noLongerPosted, type Posted, posted, unseen } from './posted.ts'
 import { appliedAt, othersAt, linkOf, onBoard, theirOwn, opened, ownPage, addBoards, asksWhere, boards, dropMoved, grown, unfollow, dropPage, lookedAt, matchForm, type Listing, type Page, pages, pagesDue, readForm, unanswered, follow, readPosting, rememberPosted, scan, searches, textRead, openPostings, PLACES_NAMED, passOn, NO_VISA, SCAN_FOR } from './boards.ts'
-import { notOnResume } from './named.ts'
+import { namedNotHeld, notOnResume } from './named.ts'
 import { onTheirOwn } from './own.ts'
 import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
@@ -400,6 +400,11 @@ export function hunterServer(c: Context): McpServer {
           if (sibling) for (const q of asked) if (q.required && !q.file && !q.choices.length && q.answer === null && !q.hint) q.hint = { theirs: true, sibling: true, say: 'ASK THEM, or give it to them. This answer is theirs to write in their own words, because of the rule about AI quoted below. Give it to them with save_jobs hand_over and theirs true, notes only, or ask_person. Don\'t draft it for them to paste' }
           if (r.same_posting && likeness(r.same_posting.role, form.title) < 1) extra.push(`The posting's own title is "${form.title}". Job #${r.same_posting.id} says "${r.same_posting.role}": correct it with save_jobs.`)
           const need = unanswered(asked), held = asked.filter(q => q.required && q.hint?.waiting !== undefined)
+          const resumeText = hunt.resume()?.text, claims = resumeText === undefined ? [] : asked.filter(q => q.required && q.choices.some(c => /^yes\b/i.test(c)) && q.choices.some(c => /^no\b/i.test(c))).map(q => ({ q, lacks: namedNotHeld(resumeText, q.question) })).filter(x => x.lacks.length)
+          if (claims.length) {
+            if (verdict === 'go') verdict = 'ask'
+            r.reasons.push(`A YES CLAIMS WHAT THEIR RESUME DOESN'T SHOW. ${claims.map(x => `"${clip(x.q.question, 200)}" names ${x.lacks.join(', ')}`).join('; ')}. Pick Yes only if they've told you they have it, and then it belongs on their resume. Otherwise the true answer is No: weigh whether to send at all, or ask them. Never tick Yes to get past it.`)
+          }
           const where = asked.filter(q => q.required && asksWhere(q.question) && !(q.answer !== null && q.sure)), quoted = where.map(q => `"${clip(q.question, 260)}"`).join(' ')
           if (where.length) {
             if (verdict === 'go' && where.some(q => asksWhere(q.question) === 'work')) verdict = 'ask'
@@ -872,4 +877,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.153.8'
+export const VERSION = '0.153.9'

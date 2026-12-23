@@ -137,6 +137,15 @@ test('a form that asks about the office is settled before anything is written, u
   assert.doesNotMatch(await of(office, 'No'), /SETTLE THIS FIRST/)
   for (const q of ['Which US state do you currently live in?', 'Are you willing to travel for on-site customer visits?', 'Do you live in the United States?']) assert.doesNotMatch(await of(q), /SETTLE THIS FIRST/, q)
 })
+test('a required yes or no question that names a tool their resume lacks is not a plain go, and names the tool', async () => {
+  const yesNo = (title: string) => ({ isRequired: true, descriptionHtml: '', field: { title, type: 'ValueSelect', selectableValues: [{ label: 'Yes' }, { label: 'No' }] } })
+  const of = async (title: string) => { const { hunt, say } = await anAgent(form([yesNo(title)])); hunt.saveResume('Languages: TypeScript, Python. Cloud: AWS. DevOps: Docker, CI/CD.', 'you'); return (await say('check_before_applying', { company: 'Acme', url: ASHBY })).text }
+  const lacking = await of('DevOps: Strong proficiency in AWS, Docker, Kubernetes, Linux and CI/CD pipelines (Azure DevOps preferred).')
+  assert.match(lacking, /^ASK/)
+  assert.match(lacking, /YES CLAIMS WHAT THEIR RESUME DOESN'T SHOW[^\n]*" names Kubernetes\./)
+  assert.doesNotMatch(lacking, /" names [^.]*\b(AWS|Docker)\b/)
+  assert.doesNotMatch(await of('Hands-on experience with AWS and Docker in production.'), /DOESN'T SHOW/)
+})
 test('a posting that is gone is a stop, and one whose site won\'t answer is not called gone', async () => {
   assert.match((await (await anAgent({ 'non-user-graphql': { data: { jobPosting: null } } })).say('check_before_applying', { company: 'Acme', url: ASHBY })).text, /^STOP[\s\S]*closed/)
   const { text } = await (await anAgent({ 'non-user-graphql': new Response('', { status: 503 }) })).say('check_before_applying', { company: 'Acme', url: ASHBY })
