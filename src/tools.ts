@@ -602,12 +602,22 @@ export function hunterServer(c: Context): McpServer {
     return `${hunt.hoursUnsaid() ? `NOBODY HAS SAID ${hunt.hoursUnsaid()}. Those days are left out. Ask, and save it with rules.\n\n` : ''}Free for ${minutes} minutes, starting ${step === 60 ? 'on the hour' : step === 30 ? 'on the hour or half hour' : 'on a quarter hour'}, in the person's time zone (${z0}):\n${list([...days].map(([d, t]) => `${d}: ${t.join(', ')}`), 'Nothing is free in that range. Try later days.')}${hunt.looseOffers().length ? `\nALSO OFFERED TO SOMEBODY AS A STRETCH, so choose other times if you can:\n${list(hunt.looseOffers().map(h => `${stretchLine(h, z0)} to ${h.person}`), '')}` : ''}\n${basis} Days off in the rules are left out. Public holidays aren't, and nor are days like Christmas Eve: don't offer one unless the person has said they're free.`
   })
 
+const SAID_THEY = /\b(?:you(?:'ve| have)? (?:said|told (?:us|them|me|crane))|what you've said|you said before)\b/i, NOT_SAID = /\b(?:nothing|not what) you(?:'ve| have)? said\b|\byours to decide\b/gi, PROMISE = /\bI(?:'d| would| will|'ll| won't| wouldn't| can| can't)\b|\bif I join\b|\bstops? being\b|\bevery day\b|\bon[- ]site\b|\bin (?:the )?office\b|\brelocat\w*/i
 const unkept = (prep: string): string => {
     const told: string[] = [], known = [hunt.resume()?.text ?? '', ...hunt.answers().map(a => `${a.question} ${a.answer}`)]
     let inStories = false
     for (const l of prep.split('\n').map(x => x.trim()).filter(Boolean)) { if (/^[^.?!]{2,80}:$/.test(l)) inStories = /\bstor(y|ies)\b/i.test(l); else if (inStories && !/\byours to\b/i.test(l)) told.push(l.replace(/^[-*•]\s+/, '')) }
     const lost = told.filter(l => !known.some(k => partOf(k, l)))
-    return lost.length ? `\nONE MORE THING. These are in this one\'s notes and nowhere else, so the next company\'s notes won\'t have them:\n${list(lost, '')}\nIf they came from the person, save each story now with answers, from person, the whole of it, their words with the spelling fixed and nothing added, with a question like "A repair I\'m proud of".` : ''
+    const theirs = [hunt.resume()?.text ?? '', ...hunt.answers().filter(x => x.said_by === 'you').map(x => x.answer)]
+    const claimOf = (l: string): string => { const m = SAID_THEY.exec(l); return (m ? l.slice(m.index + m[0].length) : l).replace(/\([^)]*\)/g, ' ') }
+    const backed = (l: string): boolean => theirs.some(k => partOf(k, claimOf(l)))
+    const silenced = (l: string): boolean => NOT_SAID.test(l) && !SAID_THEY.test(l.replace(NOT_SAID, ' '))
+    const unsaid = prep.split('\n').map(x => x.trim().replace(/^[-*•]\s+/, '')).filter(l => {
+      if (SAID_THEY.test(l)) return !silenced(l) && !backed(l)
+      return [...l.matchAll(/"([^"]+)"/g)].some(q => PROMISE.test(q[1]!) && !backed(q[1]!))
+    })
+    const mouth = unsaid.length ? `\nTHESE SAY THE PERSON SAID SOMETHING, AND NOTHING SAVED FROM THEM SAYS IT:\n${list(unsaid, '')}\nOn a call they would be saying it as their own. If they said it, save their exact words with when they said them. If you can't point to where they said it, write it as theirs to decide. Never save words for them that they haven't said.` : ''
+    return mouth + (lost.length ? `\nONE MORE THING. These are in this one\'s notes and nowhere else, so the next company\'s notes won\'t have them:\n${list(lost, '')}\nIf they came from the person, save each story now with answers, from person, the whole of it, their words with the spelling fixed and nothing added, with a question like "A repair I\'m proud of".` : '')
   }
   const toldBefore = (): string | null => { const long = hunt.answers().filter(a => !a.private && a.answer.length > WORKED_OUT && basicRank(a.question) === Infinity); return long.length ? `STORIES AND ANSWERS THEY\'VE ALREADY WORKED OUT. Use these before you write new ones:\n${list(long.map(a => `${a.question}: ${a.answer}`), '')}` : null }
   type Talk = Pick<Meeting, 'id' | 'job_id' | 'prep' | 'own' | 'with_whom'> & { line: string, save: string, recorded?: boolean }
@@ -858,4 +868,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.153.4'
+export const VERSION = '0.153.5'
