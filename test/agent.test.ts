@@ -876,3 +876,24 @@ test('a Calendly page in what they wrote tells the agent to hand the person the 
   assert.match(said, /A CALENDLY PAGE[\s\S]*https:\/\/calendly\.com\/kingcrab9118\/osean-first-round\/YYYY-MM-DDTHH:MM:00/)
   assert.doesNotMatch((await say('log_event', { events: [{ job_id: job.id, kind: 'note', text: 'They will send a calendar invite.' }] })).text, /CALENDLY/)
 })
+test('a calendar the agent keeps is told to make each event with no meeting room of its own, because the call happens in the other side\'s room and a second one on the event is a room they could open alone. Measured 12-16 and 12-22: Google\'s create_event adds a Meet link unless told not to', async () => {
+  const { hunt, say } = await anAgent(), { job } = hunt.saveJob({ company: 'Osean Labs', role: 'Software Engineer' }, 'agent')
+  await say('calendar', { op: 'use_mine' })
+  const said = (await say('book', { job_id: job.id, title: 'Osean Labs, first round', starts: '2030-03-05T13:30', link: 'https://meet.google.com/abc-defg-hij', said: 'yes, book it' })).text
+  assert.match(said, /create "Osean Labs, first round"[^\n]*with no meeting room of its own/)
+  assert.match((await say('calendar', { op: 'todo' })).text, /with no meeting room of its own/)
+})
+test('a Calendly page in what they wrote puts booking in the person\'s open tasks, the list the dashboard\'s "Yours to do" reads (web.ts tasks: hunt.openTasks()). Osean Labs 2026-12-22: with no task the invite sat a day as "Their turn" while the time was the person\'s to pick', async () => {
+  const { hunt, say } = await anAgent(), { job } = hunt.saveJob({ company: 'Osean Labs', role: 'Software Engineer' }, 'agent')
+  const quiet = hunt.saveJob({ company: 'Quiet Co', role: 'Engineer' }, 'agent').job
+  await say('log_event', { events: [{ job_id: quiet.id, kind: 'reply', text: 'They will send a calendar invite.' }] })
+  assert.deepEqual(hunt.openTasks().filter(t => t.job_id === quiet.id), [])
+  const said = (await say('log_event', { events: [{ job_id: job.id, kind: 'reply', text: 'Please book a first round here: https://calendly.com/kingcrab9118/osean-first-round.', needs_reply: true }] })).text
+  const mine = hunt.openTasks().filter(t => t.job_id === job.id)
+  assert.equal(mine.length, 1)
+  assert.match(mine[0]!.what, /^Book a time with Osean Labs/)
+  assert.equal(mine[0]!.link, 'https://calendly.com/kingcrab9118/osean-first-round')
+  assert.match(said, /task #\d+ is on their dashboard/)
+  await say('log_event', { events: [{ job_id: job.id, kind: 'note', text: 'Again: https://calendly.com/kingcrab9118/osean-first-round' }] })
+  assert.equal(hunt.openTasks().filter(t => t.job_id === job.id).length, 1)
+})

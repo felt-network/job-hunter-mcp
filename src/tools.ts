@@ -17,7 +17,7 @@ import type { CalendarSync } from './calendar/sync.ts'
 import { type Answer, APPROVED_DRAFT, MY_CALL, EVENT_KINDS, type Fit, FITS, type Hold, Hunt, type Job, type Meeting, Refusal, STAGES, type Need, needsOf, saysItArrived, stands } from './hunt.ts'
 import { claimDue, claimFiled, claimWeek, contactsText } from './contacts.ts'
 import { endsAt, insights, insightsText, quietBefore, talks } from './insights.ts'
-import { importText, readTable } from './import.ts'
+import { importText, readTable, isOpen } from './import.ts'
 import { siteHost } from './site.ts'
 import { changeShape, type Rules, type RulesChange } from './rules.ts'
 import { offerOf } from './offer.ts'
@@ -256,7 +256,7 @@ Ask for the rest as it comes up, a few at a time, and never again once it's save
 const sayHours = (r: Rules): string => DAY_KEYS.map(k => `${k} ${stretches(r.hours[k]).map(h => `${h.from} to ${h.until}`).join(' and ') || 'none'}`).join(', ')
 const calendarTodo = (hunt: Hunt): string[] => hunt.pendingForCalendar().filter(m => m.state === 'booked' || m.cal_ref).map(m => hunt.forCalendar(m)).map((m) => {
   if (m.state === 'cancelled') return `meeting #${m.id}: delete event ${m.cal_ref}`
-  return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${forCalendar(m.prep)}` : ''}`
+  return `meeting #${m.id}: ${m.cal_ref ? `change event ${m.cal_ref} to` : 'create'} "${m.title}", ${m.starts} to ${m.ends}${m.cal_ref ? '' : `, with no meeting room of its own (a calendar tool adds one unless told not to, and the call is in the other side's room)`}${m.link ? `, location ${m.link}` : ''}, pop-ups ${(JSON.parse(m.alerts) as number[]).join(' and ')} minutes before${m.prep ? `, description: ${forCalendar(m.prep)}` : ''}`
 })
 
 const DID_NOT_HAPPEN = /^\s*(?:(?:it was |we |they |i )?missed(?: it| the call)?|no[- ]?show|(?:it )?didn'?t happen|never happened|didn'?t connect)\b/i
@@ -481,7 +481,8 @@ export function hunterServer(c: Context): McpServer {
       const unread = a.kind === 'answered' && hunt.rules().agent_replies === 'asks' && !hunt.repliesToSend().some(r => r.job.id === a.job_id), off = (a.kind === 'closed' || a.kind === 'skipped') && isWaiting(hunt, a.job_id), r = hunt.log({ ...a, who })
       if (off) tookOff(hunt, a.job_id, a.text)
       if (unasked) hunt.sentUnasked(a.job_id)
-      const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : null
+      const booking = to_do ? null : calendlyIn(a.text)
+      const task = to_do ? hunt.addTask({ ...to_do, job_id: a.job_id }) : booking && isOpen(r.job.stage) ? hunt.addTask({ job_id: a.job_id, what: `Book a time with ${r.job.company} on their Calendly`, link: booking }) : null
       if (to_do_done !== undefined) hunt.settleTask(to_do_done, 'done', who)
       const silent = a.kind === 'applied' && !before && !a.told?.length && hunt.rules().agent_applies !== 'never'
       const limits = a.kind === 'note' ? limitsIn(a.text) : [], room = limits.length ? hunt.room(r.job.company, limits) : null
@@ -856,4 +857,4 @@ const forgiving = <S extends z.ZodRawShape>(shape: S): S => Object.fromEntries(O
   const one = z.preprocess(asList, inner), kept = at.description ? one.describe(at.description) : one
   return [k, at instanceof z.ZodOptional ? (at.description ? kept.optional().describe(at.description) : kept.optional()) : kept]
 })) as unknown as S
-export const VERSION = '0.151.3'
+export const VERSION = '0.152.0'
