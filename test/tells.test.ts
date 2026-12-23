@@ -12,9 +12,14 @@ test('words that name a gap the reader never asked about are caught, so the agen
   ]) assert.match(tells(said).join('\n'), /names something they lack/, said)
 })
 
-test('a dash an AI writes and a person seldom types is caught', () => {
-  assert.match(tells('I built it in a week — and it worked.').join('\n'), /dash/)
-  assert.match(tells('I built it in a week -- and it worked.').join('\n'), /dash/)
+test('an honest no to a question that asks about that experience stays, so the check never teaches an agent to dodge or fake a yes. rue 2026-12-22, from G2\'s "experience selling data to AI labs?"', () => {
+  assert.deepEqual(tells('No. I haven\'t sold data to AI labs; I have built the agents that use it.', 'Do you have experience selling data to AI labs?'), [])
+  assert.deepEqual(tells('No, I have never held a manager title.', 'Have you managed a team before?'), [])
+  assert.match(tells('I haven\'t used Go in production.', 'Why do you want to work here?').join('\n'), /keep the honest answer/)
+})
+
+test('a long dash is one person\'s taste, not a rule for everyone, so the public check leaves it alone', () => {
+  assert.deepEqual(tells('I built it in a week — and it worked.'), [])
 })
 
 test('plain words about what the person has done come back with nothing to fix', () => {

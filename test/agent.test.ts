@@ -876,11 +876,12 @@ test('a Calendly page in what they wrote tells the agent to hand the person the 
   assert.match(said, /A CALENDLY PAGE[\s\S]*https:\/\/calendly\.com\/kingcrab9118\/osean-first-round\/YYYY-MM-DDTHH:MM:00/)
   assert.doesNotMatch((await say('log_event', { events: [{ job_id: job.id, kind: 'note', text: 'They will send a calendar invite.' }] })).text, /CALENDLY/)
 })
-test('answers op check reads words the agent wrote before they go on a form, and names a volunteered gap or an AI dash, or says nothing needs fixing', async () => {
+test('answers op check reads words the agent wrote before they go on a form, and names a volunteered gap, leaves an honest no to a direct question alone, and says what is left to check', async () => {
   const { say } = await anAgent()
   const bad = (await say('answers', { op: 'check', answer: 'My product experience comes from founding rather than a PM title.' })).text
   assert.match(bad, /names something they lack/)
-  assert.match((await say('answers', { op: 'check', answer: 'I founded Friday and co-founded Magic.' })).text, /^Nothing to fix/)
+  assert.match((await say('answers', { op: 'check', answer: 'I founded Friday and co-founded Magic.' })).text, /^No volunteered gap found\. That's all this checks: whether each claim is true is yours to check/)
+  assert.match((await say('answers', { op: 'check', question: 'Have you sold data to AI labs?', answer: 'No, I haven\'t.' })).text, /^No volunteered gap found/)
 })
 
 test('a calendar the agent keeps is told to make each event with no meeting room of its own, because the call happens in the other side\'s room and a second one on the event is a room they could open alone. Measured 12-16 and 12-22: Google\'s create_event adds a Meet link unless told not to', async () => {
