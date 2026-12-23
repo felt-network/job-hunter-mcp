@@ -16,6 +16,15 @@ test('a posting on a board named for a company they applied to under that name i
   assert.match(hunt.sentThere(hunt.knownAs('Bolt.new', BOLT)) ?? '', /Staff Applied AI Engineer/)
 })
 
+test('a job already saved on that board under its other name does not hide the application', () => {
+  const { hunt } = aHunt()
+  sent(hunt, 'StackBlitz', 'Staff Applied AI Engineer')
+  const { job } = hunt.saveJob({ company: 'Bolt.new', role: 'Senior Applied AI Engineer', url: 'https://job-boards.greenhouse.io/stackblitz/jobs/4005254009' }, 'agent')
+  hunt.db.prepare('update jobs set company = ?, company_key = ? where id = ?').run('Bolt.new', 'boltnew', job.id)
+  assert.equal(hunt.knownAs('Bolt.new', BOLT), 'StackBlitz')
+  assert.match(JSON.stringify(hunt.check({ company: 'Bolt.new', role: 'Staff Applied AI Engineer', url: BOLT })), /Already applied to StackBlitz/)
+})
+
 test('a board whose name matches nothing they applied to changes nothing', () => {
   const { hunt } = aHunt()
   sent(hunt, 'StackBlitz', 'Staff Applied AI Engineer')
