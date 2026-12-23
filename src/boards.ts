@@ -2,7 +2,7 @@ import ready from '../data/starter-boards.json' with { type: 'json' }
 import { agrees, basicAnswer, boxFor, mayTell, mayTick, notSaying } from './basics.ts'
 import { type Everyone, type Ask, asks, searchWorkable } from './workable.ts'
 import { closeness, sampled, type Text } from './closest.ts'
-import { notOnResume } from './named.ts'
+import { notOnResume, rarestOnResume } from './named.ts'
 import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
 import { inCodes, shutsOut, stateNamed, stateOf, statesIn } from './states.ts'
@@ -357,7 +357,7 @@ async function formsOf(hunt: Hunt, from: Listing[], get: Fetch): Promise<Map<str
   return out
 }
 
-export type Scan = { read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, untold: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, ready: number[], later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { asked: number, jobs: number, days: number, trouble: string | null } | null }
+export type Scan = { words: string[], read: number, kept: number, unread: number, slow_down: boolean, failed: { board: string, error: string }[], open: number, left_out: Record<string, number>, near: Near[], exact: number, seen_before: number, untold: number, found: (Listing & { no: number, known: string | null, broader: boolean })[], still: (Listing & { no: number })[], waiting: number, ready: number[], later: { company: string, jobs: number }[], held: { company: string, jobs: number }[], by_resume: boolean, tried: number, searched: { asked: number, jobs: number, days: number, trouble: string | null } | null }
 const FEW = 5
 export const NO_VISA = 'won\'t sponsor a visa'
 
@@ -408,7 +408,7 @@ export const PLACES_NAMED = 10
 const BEEN = 'at an employer they have been in touch with', COPIES = 'the same job posted for another place'
 export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[], since?: string, again?: boolean, undecided?: boolean, new_employers?: boolean, limit: number, within?: number, reuse?: boolean }, get: Fetch = fetch): Promise<Scan> {
   const names = hunt.boardNames(), stop = Date.now() + (q.within ?? SCAN_FOR), oldest = boards(hunt).filter(holding(hunt, q.undecided ?? false)).sort((a, b) => (a.read_at ?? '').localeCompare(b.read_at ?? ''))
-  const told = new Set<string>(), out: Scan = { read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, untold: 0, found: [], still: [], waiting: 0, ready: [], later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), spot = (l: Listing) => `${companyKey(l.company)}|${fold(l.role)}|${fold(l.place.split(/[,/]/)[0]!)}`, listed = new Set<string>(), sample = new Map<string, Text[]>()
+  const told = new Set<string>(), out: Scan = { words: [], read: 0, kept: 0, unread: 0, slow_down: false, failed: [], open: 0, left_out: {}, near: [], exact: 0, seen_before: 0, untold: 0, found: [], still: [], waiting: 0, ready: [], later: [], held: [], by_resume: false, tried: 0, searched: null }, passed = new Map<string, Near>(), met = new Set<string>(), spot = (l: Listing) => `${companyKey(l.company)}|${fold(l.role)}|${fold(l.place.split(/[,/]/)[0]!)}`, listed = new Set<string>(), sample = new Map<string, Text[]>()
   const keep = (list: Listing[]) => { for (const l of list) listed.add(spot(l)); sampled(sample, list) }
   const ranked: { l: Listing, rank: number, broader: boolean }[] = [], wide: { l: Listing, rank: number }[] = [], phrases = q.words ?? [], enough = Math.min(2, phrases.length), titles = (q.undecided ? null : q.titles) ?? (phrases.length ? [] : hunt.rules().titles), only = q.undecided ? q.titles ?? null : null
   const name = (l: { role: string, company: string }) => { const title = plainTitle(l.role).replace(/( [mwfdx]){2,}$/, ''), key = [...new Set(words(title))].sort().join(' '); if (title) { const n = passed.get(key) ?? { title, jobs: 0, at: [] }; n.jobs++; if (!n.at.includes(l.company)) n.at.push(l.company); passed.set(key, n) } }
@@ -518,6 +518,7 @@ export async function scan(hunt: Hunt, q: { titles?: string[], words?: string[],
     for (const l of [...ranked.map(r => r.l), ...out.still]) l.lacks = lacks.get(l.key)!
     of = l => (close.get(l.key) ?? middle) * 0.6 ** Math.min(3, lacks.get(l.key)!.filter(x => x !== 'Excel').length) * 0.5 ** tried(l) * fade(l) * (willing(l) ? 1.6 : 1) * 2 ** (l.says?.length ?? 0)
     out.by_resume = true
+    out.words = rarestOnResume(resume.text, [...sample.values()].flat().map(t => t.text ?? ''))
     ranked.sort((a, b) => stale(a.l) - stale(b.l) || Math.floor(a.rank / 100) - Math.floor(b.rank / 100) || of(b.l) - of(a.l))
     out.still.sort((a, b) => stale(a) - stale(b) || of(b) - of(a))
   }

@@ -12,6 +12,12 @@ const THINGS: [string, RegExp, RegExp?][] = [
 const EXTRA = /\b(nice to have|bonus|a plus|is a plus|plus points|preferred|preferably|ideally|not required|optional|desired|desirable)\b/i
 const ANY_OF = /\b(or|such as|like|similar|equivalent|e\.g\.?|any|one of|including|etc)\b/i
 
+export function rarestOnResume(resume: string, texts: string[], most = 6): string[] {
+  return THINGS.filter(([, at, mine]) => (mine ?? at).test(resume))
+    .map(([name, at]) => ({ name, n: texts.filter(t => at.test(t)).length }))
+    .filter(x => x.n > 0).sort((a, b) => a.n - b.n || a.name.localeCompare(b.name)).slice(0, most).map(x => x.name)
+}
+
 export function notOnResume(resume: string, posting: string): string[] {
   const out = new Set<string>()
   for (const line of asksFor(posting)) {
