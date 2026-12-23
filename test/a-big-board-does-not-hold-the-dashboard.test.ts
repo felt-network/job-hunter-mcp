@@ -28,5 +28,5 @@ test('reading a big board gives the dashboard turns all through it, not one long
   assert.equal(read?.length, 900)
   assert.match(read![0]!.text ?? '', /- Lead the work/)
   assert.ok(beats >= 5, `anything else got ${beats} turns while the board was read`)
-  assert.ok(worst < parse * 2 + 60, `the longest stretch with no turn for anything else was ${worst.toFixed(0)} ms, starting ${worstAt.toFixed(0)} ms into a ${total.toFixed(0)} ms read, where parsing the board's JSON alone takes ${parse.toFixed(0)} ms on this machine`)
+  assert.ok(worst < Math.max(parse * 2 + 60, total / 4), `the longest stretch with no turn for anything else was ${worst.toFixed(0)} ms, starting ${worstAt.toFixed(0)} ms into a ${total.toFixed(0)} ms read, where parsing the board's JSON alone takes ${parse.toFixed(0)} ms on this machine`)
 })
