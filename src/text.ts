@@ -219,6 +219,7 @@ const AI = String.raw`(?:AI|A\.I\.|LLMs?|ChatGPT|Claude|Copilot|GPT|generative A
 const any = (...parts: string[]) => new RegExp(parts.join('|'), 'i')
 const THEIR_AI = any(
   String.raw`\b(?:don.?t|do not|does not|doesn.?t|will not|won.?t|must not|may not|please avoid|avoid|refrain from|not to|never|no) (?:the )?(?:use|using|usage|help|assistance|aid|rely|relying|permit|allow|accept)\b[^.]{0,30}\b${AI}\b`,
+  String.raw`\b(?:not|never|don.?t) (?:write|draft|compose|answer|generate|create|complete|fill)\b[^.;:]{0,40}\b(?:with|using|via|through)\b[^.;:]{0,20}\b${AI}\b`,
   String.raw`\bwithout (?:any |the )?(?:use of |using |help of |help from )?${AI}\b(?! it\b)`,
   String.raw`\b${AI}\b[^.]{0,60}(?:not (?:be )?(?:allowed|permitted|accepted)|prohibited|not previously|disqualif|will be rejected)`,
   String.raw`\b(?:undisclosed|unapproved|unauthori[sz]ed) use of ${AI}\b`,
