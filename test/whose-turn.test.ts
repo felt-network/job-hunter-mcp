@@ -94,3 +94,33 @@ test('what has been happening says when a no came after a talk, and leaves notes
   assert.deepEqual(r.filter(e => e.kind === 'rejected').map(e => [e.company, e.got_to]).sort(), [['Acme', 'talked'], ['Beta', 'form']])
   assert.ok(r.every(e => e.kind !== 'note'))
 })
+test('when they go quiet after your answer it is your turn again: once, and sooner if the times you offered ran out', () => {
+  const { hunt, clock } = aHunt(), names = () => hunt.ourTurnAgain().map(t => [t.job.company, t.person, t.lapsed !== null])
+  const id = talking(hunt, 'Acme', '2026-03-01T09:00'), other = talking(hunt, 'Bolt', '2026-03-01T09:00')
+  clock.now = '2026-03-02T17:00:00.000Z'
+  hunt.log({ job_id: id, kind: 'answered', text: 'Offered Wednesday', who: 'agent' }); hunt.log({ job_id: other, kind: 'answered', text: 'Sent the rate', who: 'agent' })
+  hunt.offerLoosely({ person: 'Clover', job_id: id, between: [{ from: '2026-03-04T11:00', until: '2026-03-04T12:00' }] })
+  assert.deepEqual(names(), [])
+  clock.now = '2026-03-05T17:00:00.000Z'; assert.deepEqual(names(), [['Acme', 'Clover', true]])
+  clock.now = '2026-03-08T17:00:00.000Z'; assert.deepEqual(names(), [['Acme', 'Clover', true]])
+  clock.now = '2026-03-09T17:00:00.000Z'; assert.deepEqual(names(), [['Acme', 'Clover', true], ['Bolt', 'Clover', false]])
+  hunt.log({ job_id: id, kind: 'follow_up', text: 'New times', who: 'agent' }); hunt.log({ job_id: other, kind: 'answered', text: 'Any news?', who: 'agent' })
+  clock.now = '2026-03-25T17:00:00.000Z'; assert.deepEqual(names(), [])
+  hunt.log({ job_id: id, kind: 'reply', text: 'Sorry, still keen', person: 'Clover', who: 'agent' }); clock.now = '2026-03-25T18:00:00.000Z'
+  hunt.log({ job_id: id, kind: 'answered', text: 'Any day', who: 'agent' })
+  clock.now = '2026-04-01T18:00:00.000Z'; assert.deepEqual(names(), [['Acme', 'Clover', false]])
+})
+test('after an interview nobody is chased for ten days, a thank-you does not use the turn up, and a missed call is left to the person', () => {
+  const { hunt, clock } = aHunt(), names = () => hunt.ourTurnAgain().map(t => t.job.company)
+  const met = talking(hunt, 'Acme', '2026-03-01T09:00'), missed = talking(hunt, 'Bolt', '2026-03-01T09:00')
+  clock.now = '2026-03-02T17:00:00.000Z'
+  hunt.log({ job_id: met, kind: 'interviewed', text: 'Half an hour', person: 'Clover', who: 'agent' })
+  hunt.log({ job_id: missed, kind: 'answered', text: 'Wednesday works', who: 'agent' })
+  const call = hunt.book({ title: 'Bolt, call', starts: '2026-03-04T11:00', minutes: 30, job_id: missed, who: 'agent' })
+  clock.now = '2026-03-02T18:00:00.000Z'; hunt.log({ job_id: met, kind: 'answered', text: 'Thank you', who: 'agent' })
+  clock.now = '2026-03-04T20:00:00.000Z'; hunt.finishMeeting(call.id, 'missed', 'Slept in', 'you')
+  clock.now = '2026-03-11T17:00:00.000Z'; assert.deepEqual(names(), [])
+  clock.now = '2026-03-13T17:00:00.000Z'; assert.deepEqual(names(), ['Acme'])
+  hunt.log({ job_id: met, kind: 'follow_up', text: 'Where do things stand?', who: 'agent' })
+  clock.now = '2026-04-10T17:00:00.000Z'; assert.deepEqual(names(), [])
+})

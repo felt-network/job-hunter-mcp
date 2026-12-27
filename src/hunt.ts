@@ -68,6 +68,7 @@ export type Meeting = {
 export type Hold = { id: number, job_id: number | null, person: string, starts: string, ends: string, made_at: string, state: 'offered' | 'taken' | 'released', loose: number }
 export type Busy = { cal: string, uid: string, starts: string, ends: string, title: string, all_day: number }
 
+const TURNS = new Set(['reply', 'interviewed', 'answered', 'follow_up', 'booked', 'moved', 'cancelled', 'missed'])
 export const TABS = ['open', 'saved', 'waiting', 'talking', 'interviewing', 'offer', 'quiet', 'rejected', 'ended'] as const
 export type Tab = typeof TABS[number]
 
@@ -435,6 +436,20 @@ export class Hunt {
   }
   waitsOver(): Job[] {
     return this.all<Job>(`select * from jobs where wait_until <= ? and applied_at is null and stage = 'saved' order by wait_until`, this.today())
+  }
+  ourTurnAgain(): { job: Job, person: string | null, since: string, lapsed: string | null }[] {
+    const now = this.clock().getTime(), ago = (days: number) => new Date(now - days * 86_400_000).toISOString()
+    const skip = new Set([...this.openAsks().filter(a => a.kind === 'reply').flatMap(a => a.jobs.map(j => j.id)), ...this.repliesToSend().map(r => r.job.id), ...this.toNudge().map(n => n.job.id), ...this.upcomingJobs(), ...this.owedReplies().map(e => e.job.id), ...this.unsettled().map(e => e.job.id), ...this.openTasks().map(t => t.job.id), ...[...this.holds(), ...this.looseOffers(), ...this.unfinishedMeetings()].map(x => x.job_id)])
+    return this.all<Job>(`select * from jobs where stage in ('talking', 'interviewing') and hear_by is null and last_at > ? order by last_at`, ago(45)).filter(j => !skip.has(j.id)).flatMap(job => {
+      const talk = this.jobEvents(job.id).filter(e => TURNS.has(e.kind)), at = talk.findLastIndex(e => e.kind === 'reply' || e.kind === 'interviewed'), theirs = talk[at]
+      if (!theirs) return []
+      const ours = talk.slice(at + 1), since = (ours.at(-1) ?? theirs).at, person = talk.findLast(e => e.person)?.person ?? null
+      if (ours.some(e => e.kind !== 'answered' && e.kind !== 'follow_up')) return []
+      if (theirs.kind === 'interviewed') return ours.some(e => e.kind === 'follow_up') || since > ago(10) ? [] : [{ job, person, since, lapsed: null }]
+      if (ours.length !== 1) return []
+      const lapsed = this.one<{ ends: string | null }>(`select max(ends) ends from holds where job_id = ? and state = 'offered' and made_at >= ?`, job.id, theirs.at)?.ends ?? null
+      return lapsed || since <= ago(7) ? [{ job, person, since, lapsed }] : []
+    })
   }
   knowNothing(): { job: Job, starts: string | null }[] {
     const next = new Map(this.meetings(this.stamp(), '2100-01-01T00:00:00.000Z').filter(m => m.state === 'booked').toReversed().map(m => [m.job_id, m.starts]))
