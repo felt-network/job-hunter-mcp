@@ -7,7 +7,7 @@ import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
-import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, jobLimitIn, goThere } from './text.ts'
+import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, sameNumber, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, jobLimitIn, goThere } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay, localTime } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -499,9 +499,11 @@ export class Hunt {
       : sent.some(j => likeness(j.role, role) === 1) ? 'already applied to'
         : sent.filter(j => j.applied_at !== null).length >= rules.per_company ? 'company at its limit' : sent.length > 0 && this.room(company, limitsIn(text ?? ''))?.full ? 'company at its limit' : null
   }
-  twin(company: string, role: string): string | null {
+  twin(company: string, role: string, url?: string): string | null {
     const j = this.sentTo(company).find(j => likeness(j.role, role) >= 0.8)
-    return j ? `looks like job #${j.id}, ${j.role}, already sent` : null
+    if (j) return `looks like job #${j.id}, ${j.role}, already sent`
+    const s = url && this.all<Job>('select * from jobs where company_key = ? and url is not null and posting_key != ?', companyKey(company), postingKey(url)).find(k => likeness(k.role, role) === 1 && sameNumber(k.url!, url))
+    return s ? `looks like job #${s.id}, ${s.role}, saved from another link` : null
   }
   whoIsHere(names: string[]): { name: string, jobs: Job[], close: Job[] }[] {
     const all = this.all<Job>('select * from jobs order by applied_at'), words = (s: string) => ` ${fold(s)} `
@@ -697,7 +699,7 @@ export class Hunt {
   join(double: number, keep: number, who: string): Job {
     const d = this.job(double), k = this.job(keep)
     if (d.id === k.id) throw new Refusal('That is one job, not two.')
-    if (d.url && k.url && d.posting_key !== k.posting_key) throw new Refusal(`These are two postings: ${d.url} and ${k.url}.`, 'If one of the links is wrong, put it right with save_jobs first.')
+    if (d.url && k.url && d.posting_key !== k.posting_key && !(d.company_key === k.company_key && likeness(d.role, k.role) === 1 && sameNumber(d.url, k.url))) throw new Refusal(`These are two postings: ${d.url} and ${k.url}.`, 'If one of the links is wrong, put it right with save_jobs first.')
     return inTx(this.db, () => {
       const had = this.jobEvents(k.id), same = (e: HuntEvent) => had.some(x => x.kind === e.kind && (x.text === e.text || (e.source_ref !== null && x.source_ref === e.source_ref)))
       for (const e of this.jobEvents(d.id)) if (e.kind !== 'saved' && !(e.kind === 'applied' && k.applied_at) && !same(e)) this.run('update events set job_id = ? where id = ?', k.id, e.id)

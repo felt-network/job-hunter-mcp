@@ -218,6 +218,17 @@ test('two different postings can\'t be made one, and the link moves to the job t
   assert.deepEqual([hunt.join(a.id, bare.id, 'you')].map(j => [j.url, j.stage, j.applied_at]), [[ASHBY, 'applied', a.applied_at]])
   assert.equal(hunt.check({ company: 'Acme', url: ASHBY }).verdict, 'stop')
 })
+test('one posting on two sites is seen by the number both links carry, and can be made one', () => {
+  const { hunt } = aHunt(), save = (url: string, role = 'AI Product Builder', company = 'The Fernhill Group') => hunt.saveJob({ company, role, url }, 'agent').job
+  const own = 'https://jobs.fernhill.com/us/en/job/26015319/AI-Product-Builder', board = 'https://fernhill.wd5.myworkdayjobs.com/careers/job/Home/AI-Product-Builder_26015319'
+  const first = save(own)
+  assert.match(hunt.twin('Fernhill Group', 'AI Product Builder', board) ?? '', new RegExp(`job #${first.id}, AI Product Builder, saved from another link`))
+  for (const [role, url, company] of [['AI Product Builder', board.replace('26015319', '26015320'), 'Fernhill Group'], ['Cook', board, 'Fernhill Group'], ['AI Product Builder', board, 'Oakline']] as const) assert.equal(hunt.twin(company, role, url), null)
+  const other = save(board.replace('26015319', '26015320'))
+  assert.throws(() => hunt.join(other.id, first.id, 'agent'), /two postings/)
+  const double = save(board)
+  assert.deepEqual([hunt.join(double.id, first.id, 'agent')].map(j => [j.id, j.url]), [[first.id, own]])
+})
 test('a job can be removed, unless a meeting with them is still ahead', () => {
   const { hunt } = aHunt(), a = sent(hunt, 'Acme', 'Engineer', ASHBY), b = hunt.saveJob({ company: 'Oakline', role: 'Driver' }, 'agent').job
   hunt.ask({ question: 'Own a van?', why: 'Form', jobs: [a.id] }); hunt.ask({ question: 'Nights?', why: 'Form', jobs: [a.id, b.id] })

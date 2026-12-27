@@ -475,6 +475,10 @@ test('a job they were turned down for can be saved again, and says so', async ()
   assert.match((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Cook' }] })).text, new RegExp(`^- saved [\\s\\S]*MAY BE HERE TWICE\\. It looks like job #${id}, Cook, already sent`))
   assert.doesNotMatch((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Baker' }] })).text, /TWICE/)
 })
+test('a posting already waiting on the list says so when it comes back from another site. 2026-12-26: Cigna, saved twice', async () => {
+  const { hunt, say } = await anAgent(), { id } = hunt.saveJob({ company: 'Fernhill', role: 'Cook', url: 'https://jobs.fernhill.com/job/26015319/cook' }, 'agent').job
+  assert.match((await say('save_jobs', { jobs: [{ company: 'Fernhill', role: 'Cook', url: 'https://fernhill.wd5.myworkdayjobs.com/careers/job/Home/Cook_26015319' }] })).text, new RegExp(`^- saved [\\s\\S]*MAY BE HERE TWICE\\. It looks like job #${id}, Cook, saved from another link`))
+})
 test('sent, and what the form was told, go in together', async () => {
   const { hunt, say } = await anAgent(), { id } = hunt.saveJob({ company: 'Fernhill', role: 'Cook' }, 'agent').job
   const r = await say('log_event', { events: [{ job_id: id, kind: 'applied', text: 'Thanks for applying to Fernhill!', told: [{ question: 'Desired salary', answer: '$60,000' }] }] })

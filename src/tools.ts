@@ -355,7 +355,7 @@ export function hunterServer(c: Context): McpServer {
       if (id !== undefined) { if (j.description) markOffPage(hunt, id, false); if (told) hunt.toldThem(id, told); if (hand_over) hunt.handOver(id, hand_over.why, hand_over.form, hand_over.text); const now = Object.keys(j).length ? hunt.changeJob(id, j) : hunt.job(id); return { j: now, made: false, line: `changed ${jobLine(now, zone())}${low(now)}` } }
       if (!j.company || !j.role) throw new Refusal('A new job needs a company and a role.')
       const text = j.description ?? (j.url ? textRead(postingKey(j.url)) : undefined)
-      const before = hunt.twin(j.company, j.role), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
+      const before = hunt.twin(j.company, j.role, j.url), r = hunt.saveJob({ ...j, company: j.company, role: j.role, ...(text ? { description: text } : {}) }, who)
       return { j: r.job, made: r.made, line: `${r.made ? 'saved' : 'already here:'} ${jobLine(r.job, zone())}${r.made && before ? `\n  MAY BE HERE TWICE. It ${before}. If it's the same application, take_back with double ${r.job.id} and keep the other.` : ''}${r.made && j.url && hunt.passedOn(postingKey(j.url)) ? `\n  ${hunt.passedOn(postingKey(j.url))}` : ''}${low(r.job)}` }
     })
     await Promise.all(lines.filter(x => x.made).slice(0, LOOKED_UP).map(async (x) => {
