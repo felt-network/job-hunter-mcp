@@ -357,6 +357,20 @@ export const aiRules = (text: string): AiRule[] => [...new Set(text.split(/\n|(?
   if (l === '' || NOT_THEIRS.test(l) || (DUTY.test(l) && !own) || !(own || agents || THEIR_AI.test(l))) return []
   return [{ line: l.slice(0, 300), stops: own || (agents && !addressed) || (!agents && !(LATER.test(l) || FINE.test(l) || POINTER.test(l))), agents }]
 })
+const MAIL_TO = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
+const MAILS_IT = /\b(?:e-?mail|send|submit|forward)\b/i
+const THE_APPLICATION = /\b(?:appl(?:y|ying|ications?)|resum[eé]s?|résumés?|cvs?|cover letters?|portfolios?|introductions?|notes?)\b/i
+const MAIL_FIRST = /^\W*(?:important:?\s*)?(?:please\s+)?e-?mail\b/i
+const NOT_TO_APPLY = /accommodat|disabilit|accessib|assistance|adjustment|fraud|scam|phish|suspicious|impersonat|agenc|recruiters?\b|third.part|unsolicited|privacy|personal (?:data|information)|opt.?out|\bquestions?\b|\bdo not (?:e-?mail|send)|\bdon['’]t (?:e-?mail|send)|\bstatus\b/i
+const SKIPS_FORM = /\b(?:do not|don['’]t|instead of|rather than|no need|skip|ignore)\b[^.!?]{0,60}\b(?:form|apply (?:here|through|via))\b/i
+export function mailInstead(text: string): string[] {
+  const lines = text.split(/\n|(?<=[.!?])\s+/).map(l => l.trim())
+  return [...new Set(lines.flatMap((l, i) => {
+    if (!MAIL_TO.test(l) || NOT_TO_APPLY.test(l) || !(MAIL_FIRST.test(l) || (MAILS_IT.test(l) && THE_APPLICATION.test(l)))) return []
+    const next = lines[i + 1] ?? ''
+    return [`${l}${SKIPS_FORM.test(next) ? ` ${next}` : ''}`.slice(0, 400)]
+  }))]
+}
 const noteLines = (s: string | null): string[] => (s ?? '').split('\n').map(l => l.trim().replace(/^[-*•]\s+/, '')).filter(l => fold(l) !== '')
 const holds = (text: string, line: string): boolean => ` ${fold(text)} `.includes(` ${fold(line)} `)
 export const ownLines = (own: string | null): string[] => (own ? JSON.parse(own) as string[] : [])
