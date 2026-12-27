@@ -74,6 +74,16 @@ test('one employer under two names is one employer when the job board is the sam
   assert.match(hunt.check({ company: 'Mercy', role: 'School Nurse', url: 'https://mercy.example/jobs/1' }).reasons.join(), /under another name: Mercy Health, Float Nurse/)
 })
 
+test('a company that hires on Workday is one employer under its short and its full name, and another brand on that Workday is not', () => {
+  const { hunt } = aHunt(), at = (site: string, n: number) => `https://harborlight.wd5.myworkdayjobs.com/en-US/${site}/job/Remote/Nurse_R${n}`
+  hunt.setRules({ per_company: 1 }); const { id } = hunt.saveJob({ company: 'Harborlight', role: 'Float Nurse', url: at('careers', 1) }, 'agent').job
+  hunt.log({ job_id: id, kind: 'applied', text: 'Thank you for applying', who: 'agent' })
+  const ask = (company: string, url: string) => hunt.check({ company, role: 'School Nurse', url }).reasons.join()
+  assert.match(ask('Harborlight Insurance Company', at('careers', 2)), /^1 application to Harborlight in the last 180 days, and the limit is 1/)
+  assert.equal(ask('Mercy', at('mercy', 3)), '')
+  assert.doesNotMatch(ask('Harborlight Insurance Company', 'https://other.wd5.myworkdayjobs.com/careers/job/Remote/Nurse_R4'), /Already applied/)
+})
+
 test('two companies with one name are told apart, and one company on one careers page is left alone', async () => {
   const gh = (b: string, n: number) => `https://job-boards.greenhouse.io/${b}/jobs/${n}`, ask = (url: string) => hunt.check({ company: 'Harbor', role: 'Product Engineer', url })
   const { hunt } = aHunt(), sent = (url: string | undefined, role: string, source?: string) => {

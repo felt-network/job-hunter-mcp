@@ -140,6 +140,13 @@ export function postingOf(url: string): Posting | null {
   return null
 }
 
+const WORKDAY = /^https?:\/\/([a-z0-9-]+)\.wd\d+\.myworkday(?:jobs|site)\.com\//i
+/** The employer's own place on a hiring system. A Workday can carry sister companies, so there the names have to agree too. */
+export const employerAt = (url: string): { at: string, sisters: boolean, board: string } | null => {
+  const p = postingOf(url), w = p ? null : WORKDAY.exec(url)
+  return p ? { at: `${p.ats}/${p.board.toLowerCase()}`, sisters: false, board: p.board } : w ? { at: `workday/${w[1]!.toLowerCase()}`, sisters: true, board: w[1]! } : null
+}
+
 export const SEARCHED = 'workable-view:'
 /** Workable's own job board names a job its own way, and never says which employer's board it is on. */
 export const viewedAt = (url: string): string | null => /^https?:\/\/jobs\.workable\.com\/view\/([A-Za-z0-9]+)/i.exec(url)?.[1] ?? null

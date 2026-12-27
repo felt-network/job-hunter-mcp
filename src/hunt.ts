@@ -7,7 +7,7 @@ import { sponsors } from './sponsor.ts'
 import { landOf, US } from './land.ts'
 import { shutsOut, stateOf } from './states.ts'
 import { type Offer, offerOf } from './offer.ts'
-import { postingOf, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, sameNumber, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, jobLimitIn, goThere } from './text.ts'
+import { postingOf, employerAt, aboutThem, named, companyKey, fold, likeness, otherQuestion, postingKey, sameNumber, siteInName, sameSite, notTheirs, covers, droppedOwn, nowOwn, partOf, type Limit, limitsIn, jobLimitIn, goThere } from './text.ts'
 import { addDays, DAY_KEYS, type DayKey, daysBetween, hoursOn, localDate, parseWhen, sayWhen, stretches, wallToUtc, weekday, sayDay, localTime } from './time.ts'
 
 export const OPEN_STAGES = ['saved', 'applied', 'talking', 'interviewing', 'offer'] as const
@@ -521,14 +521,14 @@ export class Hunt {
   }
   boardNames(): Map<string, string> {
     const seen = new Map<string, Map<string, number>>()
-    for (const j of this.all<{ company: string, url: string }>('select company, url from jobs where url is not null order by id')) { const p = postingOf(j.url), at = p && `${p.ats}/${p.board.toLowerCase()}`; if (at) { const n = seen.get(at) ?? new Map<string, number>(); n.set(j.company, (n.get(j.company) ?? 0) + 1); seen.set(at, n) } }
+    for (const j of this.all<{ company: string, url: string }>('select company, url from jobs where url is not null order by id')) { const at = employerAt(j.url)?.at; if (at) { const n = seen.get(at) ?? new Map<string, number>(); n.set(j.company, (n.get(j.company) ?? 0) + 1); seen.set(at, n) } }
     return new Map([...seen].map(([at, n]) => [at, [...n].sort((a, b) => b[1] - a[1])[0]![0]]))
   }
   knownAs(company: string, url: string | null | undefined, at = this.boardNames()): string {
-    const p = url ? postingOf(url) : null, known = p && at.get(`${p.ats}/${p.board.toLowerCase()}`)
+    const p = url ? employerAt(url) : null, known = p && at.get(p.at)
     const b = companyKey(company), a = known ? companyKey(known) : null
     const name = known && a && (a.startsWith(b) || b.startsWith(a)) ? known : company
-    if (!p || companyKey(name).includes('@') || this.one('select 1 x from jobs where company_key = ? and applied_at is not null', companyKey(name))) return name
+    if (!p || p.sisters || companyKey(name).includes('@') || this.one('select 1 x from jobs where company_key = ? and applied_at is not null', companyKey(name))) return name
     const named = this.one<{ company: string }>('select company from jobs where company_key = ? and applied_at is not null order by applied_at desc', companyKey(p.board))
     return named?.company ?? name
   }
@@ -578,7 +578,7 @@ export class Hunt {
     const apart = this.elsewhere(n.company, n.url), full = apart ? 'ask' : 'stop'
     const since = new Date(this.clock().getTime() - rules.company_days * 86_400_000).toISOString()
     const recent = atCompany.filter(j => j.applied_at !== null && j.applied_at >= since && j.id !== same?.id)
-    if (recent.length >= rules.per_company) worse(full, `${recent.length} applications to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
+    if (recent.length >= rules.per_company) worse(full, `${recent.length} application${recent.length === 1 ? '' : 's'} to ${n.company} in the last ${rules.company_days} days, and the limit is ${rules.per_company}.`)
     else if (recent.length > 0) reasons.push(`Already applied to ${n.company} ${recent.length === 1 ? 'once' : `${recent.length} times`} in the last ${rules.company_days} days: ${recent.map(j => `${j.role} (sent ${day(j.applied_at!)}, ${stands(j)})`).join('; ')}.`)
     const theirs = this.room(n.company, n.limits ?? limitsIn(same?.description ?? ''))
     if (theirs && !same?.applied_at) { if (theirs.full) worse(full, this.sayRoom(n.company, theirs)); else reasons.push(this.sayRoom(n.company, theirs)) }
