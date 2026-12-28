@@ -204,6 +204,7 @@ export function ageOf(posted: string, now: Date | string): { days: number, words
 export type Pay = { min: number, max: number, currency: string, per: 'year' | 'hour' }
 
 const AREA = /\b(?:tier|zone|region|area|geo)\s?(?:\d|[A-E])\b/gi
+const NOT_SALARY = /^\s?(?:in |of )?(?:(?:annual|yearly|one-time|new[- ]hire|initial) )?(?:(?:equity|stock|RSU|option) (?:grants?|awards?|refresh(?:ers?)?)|RSUs\b|(?:sign(?:ing)?[- ]?on|signing|retention|referral|relocation) (?:bonus|award|package|stipend))/i
 export function readPay(words: string): Pay | null {
   const at = [...words.matchAll(AREA)].map(m => m.index), areas = at.length > 1 ? at.map((i, n) => onePay(words.slice(i, Math.min(i + 260, at[n + 1] ?? Infinity)))) : []
   const [a, ...rest] = areas.filter(p => p !== null)
@@ -213,6 +214,7 @@ export function readPay(words: string): Pay | null {
 function onePay(words: string): Pay | null {
   const text = words.replace(/\b(USD|GBP|EUR)\s?(?=\d)/g, (_, c: string) => Object.keys(SIGN).find(k => SIGN[k] === c)!)
   for (const m of text.matchAll(new RegExp(PAY, 'g'))) {
+    if (NOT_SALARY.test(text.slice(m.index + m[0].length))) continue
     const num = (raw: string, k: string | undefined) => Number(raw.replace(/[,.](?=\d{3}\b)/g, '')) * (k ? 1000 : 1)
     const top = m[4] === undefined ? undefined : num(m[4], m[5])
     const low = num(m[2]!, m[3] ?? (top !== undefined && num(m[2]!, undefined) < 1000 && m[5] ? 'k' : undefined))
