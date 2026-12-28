@@ -47,6 +47,18 @@ test('the agent is told which were never opened, and who may open them', () => {
   assert.match(said, /JOB SITES FOR WHAT THEY DO[^]*Rails Job Board, for Ruby on Rails: https:\/\/jobs\.rubyonrails\.org\/ NEVER OPENED/)
   assert.match(said, /asks whether you're human, leave it to them/)
 })
+test('a site whose terms bar programs from collecting its jobs is handed to the person, never listed for the agent to open', () => {
+  const { hunt } = aHunt(), said = () => todayText({ hunt, sync: { status: () => ({ kind: 'none', read_only: [] }) } as never, who: 'agent', dashboard: () => null })
+  hunt.saveResume('Sam Lee. Four years building e-learning software for colleges, then two years at a bank in Provo.', 'the person')
+  assert.deepEqual(corners(hunt).map(c => [c.site, c.theirs]), [['EdTechJobs', true]])
+  assert.match(said(), /JOB SITES ONLY THE PERSON MAY OPEN[^]*EdTechJobs, for education technology: https:\/\/edtechjobs\.io\/ NEVER LOOKED AT/)
+  assert.match(said(), /don't open, fetch or search them[^]*looked: \["EdTechJobs"\]/)
+  assert.doesNotMatch(said(), /open each one below now/)
+  hunt.saveResume('Sam Lee. Four years building e-learning software in Ruby on Rails, then two years at a bank in Provo.', 'the person')
+  const [mine, theirs] = said().split('JOB SITES ONLY THE PERSON MAY OPEN')
+  assert.match(mine!, /open each one below now[^]*Rails Job Board/); assert.doesNotMatch(mine!, /edtechjobs/)
+  assert.match(theirs!, /edtechjobs\.io/)
+})
 test('a site they say is not for them stays away, and Undo brings it back', async () => {
   const { hunt, clock } = aHunt(), scan = await callerOf(hunt, 'scan_boards')
   hunt.saveResume('Sam Lee. Elixir for six years. Languages: Elixir, TypeScript, Python, SQL. Built billing and scheduling for clinics.', 'the person')
